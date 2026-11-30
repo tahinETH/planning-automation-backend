@@ -802,6 +802,7 @@ def main() -> int:
     queue_file = Path(args.queue_file)
     next_run_mono = 0.0  # run immediately on startup when VPN is open
     last_error: str | None = None
+    prev_vpn_ok = False
 
     logger.info(
         "CPM collector başlatıldı: collectorId=%s api=%s interval=%ds heartbeat=%ds",
@@ -812,6 +813,10 @@ def main() -> int:
     )
     while True:
         vpn_ok = args.skip_vpn_check or _check_vpn_route(args.sql_server)
+        if vpn_ok and not prev_vpn_ok:
+            # Pull immediately as soon as VPN transitions from closed -> open.
+            next_run_mono = 0.0
+        prev_vpn_ok = vpn_ok
         now_mono = time.monotonic()
         next_sched_dt = datetime.now(ISTANBUL) + timedelta(seconds=max(0, int(next_run_mono - now_mono)))
 
