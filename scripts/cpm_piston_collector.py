@@ -76,13 +76,19 @@ def _resolve_runtime_paths(cert_path_arg: str | None, openssl_conf_arg: str | No
 
 
 def _check_vpn_route(sql_host: str) -> bool:
-    if sys.platform != "darwin":
-        return True
-    try:
-        output = subprocess.check_output(["/sbin/route", "-n", "get", sql_host], text=True, timeout=5)
-    except Exception:
-        return False
-    return any(line.strip().startswith("interface: ppp") for line in output.splitlines())
+    if sys.platform == "darwin":
+        try:
+            output = subprocess.check_output(["/sbin/route", "-n", "get", sql_host], text=True, timeout=5)
+        except Exception:
+            return False
+        return any(line.strip().startswith("interface: ppp") for line in output.splitlines())
+    if sys.platform.startswith("linux"):
+        try:
+            output = subprocess.check_output(["ip", "route", "get", sql_host], text=True, timeout=5)
+        except Exception:
+            return False
+        return " dev ppp" in f" {output}"
+    return True
 
 
 def _safe_error(exc: Exception, secrets: tuple[str, ...]) -> str:
