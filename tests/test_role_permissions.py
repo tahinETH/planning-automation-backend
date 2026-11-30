@@ -33,7 +33,7 @@ def write(client, candidate, role="user", method="patch", transaction_id="role-c
 
 
 @pytest.mark.parametrize("method", ["put", "patch"])
-@pytest.mark.parametrize("change", ["parameter", "eligibility", "shift", "process-shift", "order", "order-add", "order-clear", "new-type", "holiday-shift"])
+@pytest.mark.parametrize("change", ["parameter", "eligibility", "drilling-eligibility", "deburring-eligibility", "shift", "process-shift", "order", "order-add", "order-clear", "new-type", "holiday-shift"])
 def test_role01_user_can_save_reviewed_inputs_without_changing_production(workspace, method, change):
     original = db.planning_state()
     seed = copy.deepcopy(original["seed"])
@@ -44,6 +44,16 @@ def test_role01_user_can_save_reviewed_inputs_without_changing_production(worksp
         product["eligibleMachines"] = list(dict.fromkeys([*product.get("eligibleMachines", []), machine["id"]]))
         product["alternativeMachines"] = list(product["eligibleMachines"])
         machine["rates"][product["product"]] = 1800
+    if change == "drilling-eligibility":
+        drilling = next(proc for proc in seed["processMasterData"]["products"][0]["processes"] if proc["process"] == "drilling")
+        drilling["resourcePriority"] = ["D-02", "D-01"]
+        drilling["inactiveResourceIds"] = ["D-01"]
+        drilling["unitsPerShift"] = {"D-02": 793, "D-01": 1586}
+    if change == "deburring-eligibility":
+        deburring = next(proc for prod in seed["processMasterData"]["products"] for proc in prod["processes"] if proc["process"] == "deburring")
+        deburring["resourcePriority"] = ["B-01-S2", "B-01-S1"]
+        deburring["inactiveResourceIds"] = ["B-01-S1"]
+        deburring["unitsPerShift"] = {"B-01-S2": 1338, "B-01-S1": 1338}
     if change == "shift": seed["machines"][0]["shiftFactor"] = 2
     if change == "process-shift": seed["processMasterData"]["resources"][0]["defaultShifts"] = 1
     if change == "order": seed["orders"][0]["quantity"] += 20
@@ -61,7 +71,7 @@ def test_role01_user_can_save_reviewed_inputs_without_changing_production(worksp
 
 
 @pytest.mark.parametrize("method", ["put", "patch"])
-@pytest.mark.parametrize("change", ["holiday", "maintenance", "ordinary-calendar", "setup", "weights", "stock", "delete-type", "machine-name", "machine-window", "new-machine", "route", "process-rate"])
+@pytest.mark.parametrize("change", ["holiday", "maintenance", "ordinary-calendar", "setup", "weights", "stock", "delete-type", "machine-name", "machine-window", "new-machine", "route", "gkm-rate", "drilling-setup", "drilling-invalid-resource", "drilling-zero-rate", "product-group"])
 def test_role02_user_cannot_change_admin_configuration_even_with_an_allowed_edit(workspace, method, change):
     original = db.planning_state()
     seed = copy.deepcopy(original["seed"])
@@ -77,7 +87,22 @@ def test_role02_user_cannot_change_admin_configuration_even_with_an_allowed_edit
     if change == "machine-window": seed["machines"][0]["planEnd"] += 1
     if change == "new-machine": seed["machines"].append({**seed["machines"][0], "id": "NEW-MACHINE"})
     if change == "route": seed["processMasterData"]["products"][0]["route"] = ["turning"]
-    if change == "process-rate": seed["processMasterData"]["products"][0]["processes"][0]["unitsPerShift"] = {"D-01": 9999}
+    if change == "gkm-rate":
+        gkm = next(proc for proc in seed["processMasterData"]["products"][0]["processes"] if proc["process"] == "gkm")
+        gkm["unitsPerShift"] = {**gkm["unitsPerShift"], "V-01": 9999}
+    if change == "drilling-setup":
+        drilling = next(proc for proc in seed["processMasterData"]["products"][0]["processes"] if proc["process"] == "drilling")
+        drilling["setupKey"] = "Ø9,9"
+    if change == "drilling-invalid-resource":
+        drilling = next(proc for proc in seed["processMasterData"]["products"][0]["processes"] if proc["process"] == "drilling")
+        drilling["resourcePriority"] = ["V-01"]
+        drilling["unitsPerShift"] = {"V-01": 1000}
+    if change == "drilling-zero-rate":
+        drilling = next(proc for proc in seed["processMasterData"]["products"][0]["processes"] if proc["process"] == "drilling")
+        drilling["resourcePriority"] = ["D-01"]
+        drilling["unitsPerShift"] = {"D-01": 0}
+    if change == "product-group":
+        seed["processMasterData"]["products"][0]["productGroup"] = "changed-group"
     response = write(workspace, seed, method=method)
     assert response.status_code == 403, response.text
     assert db.planning_state() == original

@@ -139,6 +139,11 @@ def test_mgmt_excel01_visible_cells_control_all_process_rates_and_preserve_other
             machine = next(row for row in parsed["data"]["machineRates"] if row["id"] == change["resource"])
             assert machine["rates"][change["product"]] == 123.5
             assert parse_parameter_sheet(changed, False)["changes"] == parsed["changes"]
+        elif process in ("drilling", "deburring"):
+            assert parse_parameter_sheet(changed, False)["changes"] == parsed["changes"]
+            candidate = copy.deepcopy(db.planning_state()["seed"])
+            candidate["processMasterData"] = parsed["data"]["processMasterData"]
+            assert write(workspace, candidate, "user", "put").status_code == 200
         else:
             with pytest.raises(DataPackageError, match="yalnız yönetici"):
                 parse_parameter_sheet(changed, False)

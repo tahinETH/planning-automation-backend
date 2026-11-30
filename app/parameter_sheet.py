@@ -76,8 +76,8 @@ def parse_parameter_sheet(content, admin=False):
                 raise DataPackageError(f"Satır {line}: öncelik pozitif tam sayı olmalıdır.")
             if status not in ("Aktif", "Pasif") or isinstance(rate, bool) or not isinstance(rate, (int, float)) or not math.isfinite(rate) or not 0 <= rate <= 1_000_000_000:
                 raise DataPackageError(f"Satır {line}: durum Aktif/Pasif, hız 0–1.000.000.000 adet/vardiya olmalıdır. Formül kullanmayın.")
-            if not admin and key[1] != "turning" and row != original[key]:
-                raise DataPackageError("Torna dışındaki proses parametrelerini yalnız yönetici değiştirebilir.")
+            if not admin and key[1] not in ("turning", "drilling", "deburring") and row != original[key]:
+                raise DataPackageError("Torna, Delme ve Çapak Alma dışındaki proses parametrelerini yalnız yönetici değiştirebilir.")
             rows[key] = row
         if rows.keys() != original.keys():
             raise DataPackageError("Atama satırı silinemez. Kullanılmayacak atamayı Pasif yapın.")

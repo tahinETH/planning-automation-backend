@@ -1306,39 +1306,15 @@ var process_master_data_default = {
     {
       product: "R902719812",
       family: "piston",
+      route: [
+        "turning",
+        "gkm"
+      ],
       processes: [
         {
-          process: "drilling",
+          process: "gkm",
           sequence: 1,
           waitWorkdaysBefore: 0,
-          setupKey: "\xD82,5",
-          resourcePriority: [
-            "D-01",
-            "D-02"
-          ],
-          unitsPerShift: {
-            "D-01": 1586,
-            "D-02": 793
-          }
-        },
-        {
-          process: "deburring",
-          sequence: 2,
-          waitWorkdaysBefore: 0,
-          setupKey: "--",
-          resourcePriority: [
-            "B-01-S1",
-            "B-01-S2"
-          ],
-          unitsPerShift: {
-            "B-01-S1": 1338,
-            "B-01-S2": 1338
-          }
-        },
-        {
-          process: "gkm",
-          sequence: 3,
-          waitWorkdaysBefore: 1,
           setupKey: "GKM",
           resourcePriority: [
             "V-01",
@@ -6208,10 +6184,15 @@ function previewQueuedProcessPlacement(seed, result, baseline, selected, resourc
   const process2 = operation.process;
   if (process2 === "turning") throw new Error("Bu i\u015Flem yaln\u0131zca Torna sonras\u0131ndaki prosesler i\xE7in kullan\u0131labilir.");
   const queues = /* @__PURE__ */ new Map();
-  for (const item of baseline.operations.filter((item2) => item2.process === process2 && !item2.actual && !item2.current && !selectedIds.has(item2.id))) {
+  const baselinePrevious = /* @__PURE__ */ new Map();
+  for (const item of baseline.operations.filter((item2) => item2.process === process2 && !item2.actual && !item2.current)) {
     queues.set(item.resourceId, [...queues.get(item.resourceId) ?? [], item]);
   }
-  for (const queue of queues.values()) queue.sort((a, b) => a.start - b.start || a.id.localeCompare(b.id));
+  for (const [queueResourceId, queue] of queues) {
+    queue.sort((a, b) => a.start - b.start || a.id.localeCompare(b.id));
+    for (let index = 1; index < queue.length; index += 1) baselinePrevious.set(queue[index].id, queue[index - 1]);
+    queues.set(queueResourceId, queue.filter((item) => !selectedIds.has(item.id)));
+  }
   const destination = queues.get(resourceId) ?? [];
   const nextIndex = destination.findIndex((item) => item.end > requestedStart + 1e-8);
   const insertionIndex = nextIndex < 0 ? destination.length : nextIndex;
@@ -6226,9 +6207,11 @@ function previewQueuedProcessPlacement(seed, result, baseline, selected, resourc
       let cursor = 0;
       return queue.map((item, queueOrder) => {
         const moving = selectedIds.has(item.id);
-        const anchor = item.id === operation.id ? requestedStart : Math.max(moving ? item.readyAt : item.start, cursor);
-        cursor = anchor + 1 / 86400;
         const previous = seed.processOperationOverrides?.find((value) => value.batchId === item.batchId && value.process === process2);
+        const preceding = queueOrder > 0 ? queue[queueOrder - 1] : void 0;
+        const relaxForReturnSetup = !moving && preceding !== void 0 && !selectedIds.has(preceding.id) && baselinePrevious.get(item.id)?.id === preceding.id && (preceding.protectedSetupHoursAfter ?? 0) > 0 && !previous?.preservedStart;
+        const anchor = item.id === operation.id ? requestedStart : relaxForReturnSetup ? Math.max(previous?.requestedStart ?? item.readyAt, cursor) : Math.max(moving ? item.readyAt : item.start, cursor);
+        cursor = anchor + 1 / 86400;
         const currentMachine = item.source === "current-turning" ? seed.machines.find((machine) => `current:${machine.id}` === item.batchId) : void 0;
         return { ...previous, ...moving ? { routeMode: "manual", resumeAfterCurrent: false, preservedStart: void 0, preservedEnd: void 0 } : {}, batchId: item.batchId, process: process2, resourceId: queueResourceId, requestedStart: anchor, updatedAt, queueOrder, sourceProduct: item.product, sourceCurrentJobKey: currentMachine ? currentJobRouteIdentity(currentMachine) : void 0 };
       });

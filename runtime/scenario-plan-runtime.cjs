@@ -1562,39 +1562,15 @@ var process_master_data_default = {
     {
       product: "R902719812",
       family: "piston",
+      route: [
+        "turning",
+        "gkm"
+      ],
       processes: [
         {
-          process: "drilling",
+          process: "gkm",
           sequence: 1,
           waitWorkdaysBefore: 0,
-          setupKey: "\xD82,5",
-          resourcePriority: [
-            "D-01",
-            "D-02"
-          ],
-          unitsPerShift: {
-            "D-01": 1586,
-            "D-02": 793
-          }
-        },
-        {
-          process: "deburring",
-          sequence: 2,
-          waitWorkdaysBefore: 0,
-          setupKey: "--",
-          resourcePriority: [
-            "B-01-S1",
-            "B-01-S2"
-          ],
-          unitsPerShift: {
-            "B-01-S1": 1338,
-            "B-01-S2": 1338
-          }
-        },
-        {
-          process: "gkm",
-          sequence: 3,
-          waitWorkdaysBefore: 1,
           setupKey: "GKM",
           resourcePriority: [
             "V-01",
