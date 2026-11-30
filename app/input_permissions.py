@@ -19,6 +19,8 @@ PRODUCT_FIELDS = {
     "batchSize", "dailyRate", "shiftRate", "parameterDailyRate", "diameter", "setupFamily",
     "moq", "source", "customer", "targetWarehouse", "shipmentMultiple", "setupScrapPercent", "productionScrapPercent",
 }
+PLANNER_DOWNSTREAM_PROCESSES = {"drilling", "deburring"}
+PLANNER_PROCESS_FIELDS = {"resourcePriority", "inactiveResourceIds", "unitsPerShift"}
 
 
 def _without(value, fields):
@@ -60,14 +62,58 @@ def assert_user_configuration(current: dict | None, candidate: dict, *, operatio
         previous = old_products.get(key, {"product": key})
         if _without(previous, PRODUCT_FIELDS) != _without(row, PRODUCT_FIELDS):
             raise InputPermissionError("Proses ve rota parametrelerini yalnız yönetici değiştirebilir.")
+    old_resources = _rows((current.get("processMasterData") or {}).get("resources"), "id")
     previous_master, next_master = deepcopy(current.get("processMasterData")), deepcopy(candidate.get("processMasterData"))
     for master in (previous_master, next_master):
         if isinstance(master, dict):
             for resource in master.get("resources", []):
                 resource.pop("defaultShifts", None)
+    if isinstance(previous_master, dict) and isinstance(next_master, dict):
+        old_master_products = _rows(previous_master.get("products"), "product")
+        new_master_products = _rows(next_master.get("products"), "product")
+        if list(old_master_products) == list(new_master_products):
+            for code, new_product in new_master_products.items():
+                old_product = old_master_products[code]
+                old_procs = old_product.get("processes")
+                new_procs = new_product.get("processes")
+                if not isinstance(old_procs, list) or not isinstance(new_procs, list) or len(old_procs) != len(new_procs):
+                    continue
+                for old_entry, new_entry in zip(old_procs, new_procs):
+                    if not isinstance(old_entry, dict) or not isinstance(new_entry, dict):
+                        continue
+                    process = old_entry.get("process")
+                    if process not in PLANNER_DOWNSTREAM_PROCESSES or new_entry.get("process") != process:
+                        continue
+                    if old_entry == new_entry:
+                        continue
+                    priority = new_entry.get("resourcePriority")
+                    inactive = new_entry.get("inactiveResourceIds", [])
+                    rates = new_entry.get("unitsPerShift")
+                    valid_ids = {rid for rid, res in old_resources.items() if res.get("process") == process}
+                    if (
+                        not isinstance(priority, list)
+                        or not priority
+                        or len(set(priority)) != len(priority)
+                        or any(not isinstance(rid, str) or rid not in valid_ids for rid in priority)
+                    ):
+                        raise InputPermissionError("Delme ve Çapak Alma iş merkezi önceliği geçerli ve tekrarsız tezgahlardan oluşmalıdır.")
+                    if (
+                        not isinstance(inactive, list)
+                        or len(set(inactive)) != len(inactive)
+                        or any(not isinstance(rid, str) or rid not in priority for rid in inactive)
+                    ):
+                        raise InputPermissionError("Pasif iş merkezleri seçili iş merkezi listesinde yer almalıdır.")
+                    if (
+                        not isinstance(rates, dict)
+                        or set(rates) != set(priority)
+                        or any(isinstance(v, bool) or not isinstance(v, (int, float)) or not math.isfinite(v) or v <= 0 for v in rates.values())
+                    ):
+                        raise InputPermissionError("Her seçili iş merkezi için pozitif adet / vardiya girilmelidir.")
+                    for field in PLANNER_PROCESS_FIELDS:
+                        old_entry.pop(field, None)
+                        new_entry.pop(field, None)
     if previous_master != next_master:
         raise InputPermissionError("Proses, rota ve iş merkezi tanımlarını yalnız yönetici değiştirebilir.")
-    old_resources = _rows((current.get("processMasterData") or {}).get("resources"), "id")
     for resource in (candidate.get("processMasterData") or {}).get("resources", []):
         if resource.get("defaultShifts") == old_resources.get(resource["id"], {}).get("defaultShifts"):
             continue
