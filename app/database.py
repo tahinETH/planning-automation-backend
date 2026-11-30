@@ -193,7 +193,7 @@ def init_database() -> None:
             );
             CREATE TABLE IF NOT EXISTS app_user_roles (
               email TEXT PRIMARY KEY COLLATE NOCASE,
-              role TEXT NOT NULL CHECK(role IN ('admin','user')),
+              role TEXT NOT NULL CHECK(role IN ('admin','operator','viewer','user')),
               updated_at TEXT NOT NULL
             );
             CREATE TABLE IF NOT EXISTS feedbacks (
@@ -226,6 +226,23 @@ def init_database() -> None:
         request_columns = {row["name"] for row in db.execute("PRAGMA table_info(type_management_requests)").fetchall()}
         if "review_basis" not in request_columns:
             db.execute("ALTER TABLE type_management_requests ADD COLUMN review_basis TEXT")
+        roles_schema = db.execute(
+            "SELECT sql FROM sqlite_master WHERE type='table' AND name='app_user_roles'"
+        ).fetchone()
+        if roles_schema and "'operator'" not in (roles_schema["sql"] or ""):
+            db.executescript(
+                """
+                CREATE TABLE app_user_roles_migrated (
+                  email TEXT PRIMARY KEY COLLATE NOCASE,
+                  role TEXT NOT NULL CHECK(role IN ('admin','operator','viewer','user')),
+                  updated_at TEXT NOT NULL
+                );
+                INSERT INTO app_user_roles_migrated(email, role, updated_at)
+                SELECT email, role, updated_at FROM app_user_roles;
+                DROP TABLE app_user_roles;
+                ALTER TABLE app_user_roles_migrated RENAME TO app_user_roles;
+                """
+            )
         columns = {row["name"] for row in db.execute("PRAGMA table_info(feedbacks)").fetchall()}
         if "priority" not in columns:
             db.execute("ALTER TABLE feedbacks ADD COLUMN priority INTEGER NOT NULL DEFAULT 2")

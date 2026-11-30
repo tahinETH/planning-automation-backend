@@ -11,7 +11,8 @@ from app import collaboration as collab
 from app.auth import CurrentUser
 
 A = CurrentUser('operator-a', 'A', 'a@example.test', 'admin')
-B = CurrentUser('operator-b', 'B', 'b@example.test', 'user')
+B = CurrentUser('operator-b', 'B', 'b@example.test', 'viewer')
+O = CurrentUser('operator-o', 'Erdinç Operatör', 'o@example.test', 'operator')
 
 
 @pytest.mark.parametrize('protection,label', [
@@ -159,6 +160,32 @@ def test_col07_publication_requires_admin_and_reviewed_world(factory):
     with pytest.raises(HTTPException) as e: collab.publish_scenario(saved['id'], request, A)
     assert e.value.status_code == 409
     assert collab.collaboration_status()['publicationId'] is None
+
+
+def test_col07b_operator_can_publish_own_and_shared_drafts_without_admin_settings_rights(factory):
+    original = db.planning_state()
+    own = collab.save_scenario({**scenario(factory['seed']), 'name': 'Erdinç planı', 'worldRevision': original['updatedAt']}, O)
+    preview = collab.publication_preview(own['id'], dict(revision=own['revision'], worldRevision=original['updatedAt'], previousId=None), O)
+    published = collab.publish_scenario(own['id'], preview, O)
+    assert published['activePublication']['approvedBy'] == {'id': O.id, 'name': O.name}
+    assert published['activePublication']['scenarioName'] == 'Erdinç planı'
+    assert db.planning_state()['seed'].get('setupSettings') == original['seed'].get('setupSettings')
+    for field in collab.FACTS:
+        assert db.planning_state()['seed'].get(field) == original['seed'].get(field)
+
+    world_after_own = db.planning_state()
+    berkay_draft = collab.save_scenario({**scenario(world_after_own['seed']), 'id': 'berkay-draft', 'name': 'Berkay önerisi', 'worldRevision': world_after_own['updatedAt']}, B)
+    berkay_draft = collab.share_scenario(berkay_draft['id'], berkay_draft['revision'], True, B)
+    with pytest.raises(HTTPException) as denied:
+        collab.publication_preview(berkay_draft['id'], dict(revision=berkay_draft['revision'], worldRevision=world_after_own['updatedAt'], previousId=published['publicationId']), B)
+    assert denied.value.status_code == 403
+
+    forked = collab.fork_scenario(berkay_draft['id'], O)
+    fork_preview = collab.publication_preview(forked['id'], dict(revision=forked['revision'], worldRevision=world_after_own['updatedAt'], previousId=published['publicationId']), O)
+    fork_published = collab.publish_scenario(forked['id'], fork_preview, O)
+    assert fork_published['activePublication']['approvedBy'] == {'id': O.id, 'name': O.name}
+    assert fork_published['activePublication']['scenarioId'] == forked['id']
+    assert collab.collaboration_status()['publicationId'] == fork_published['publicationId']
 
 
 def test_col08_reviewed_publication_preserves_facts_and_is_idempotent(factory):

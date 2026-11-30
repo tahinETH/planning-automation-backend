@@ -37,7 +37,12 @@ def test_mgmt_type01_owner_scope_role_guard_and_idempotent_create(workspace):
     assert request(workspace) == item
     response, _ = review(workspace, item["id"], role="user")
     assert response.status_code == 403
-    app.dependency_overrides[current_user] = lambda: CurrentUser(id="another", name="Another", email="another@example.test", role="user")
+    assert workspace.post(
+        f"/api/type-requests/{item['id']}/review",
+        json={"expectedRevision": item["revision"], "expectedWorldRevision": db.planning_state()["updatedAt"], "decision": "retire", "note": "Operator cannot decide"},
+        headers=auth("operator"),
+    ).status_code == 403
+    app.dependency_overrides[current_user] = lambda: CurrentUser(id="another", name="Another", email="another@example.test", role="viewer")
     try:
         assert workspace.get("/api/type-requests", headers=auth()).json()["items"] == []
         assert workspace.get(f"/api/type-requests/{item['id']}", headers=auth()).status_code == 404

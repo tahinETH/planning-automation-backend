@@ -482,8 +482,8 @@ def _only_plan_neutral_since(db, start, end):
 
 
 def publication_preview(scenario_id, value, user):
-    if not user.is_admin:
-        raise HTTPException(403, "Planı yalnız yönetici yayınlayabilir.")
+    if not user.can_publish_plan:
+        raise HTTPException(403, "Ortak planı yalnız yönetici veya operatör yayınlayabilir.")
     with connection() as db:
         db.execute("BEGIN IMMEDIATE")
         scenario = _record(db, scenario_id, user)
@@ -509,8 +509,8 @@ def publication_preview(scenario_id, value, user):
 
 def publish_scenario(scenario_id, value, user):
     from .database import save_planning_state
-    if not user.is_admin:
-        raise HTTPException(403, "Planı yalnız yönetici yayınlayabilir.")
+    if not user.can_publish_plan:
+        raise HTTPException(403, "Ortak planı yalnız yönetici veya operatör yayınlayabilir.")
     with connection() as db:
         db.execute("BEGIN IMMEDIATE")
         current = _world(db)
@@ -535,7 +535,7 @@ def publish_scenario(scenario_id, value, user):
         if age > 600 or accepted.get("engineHash") != manifest["runtimeSha256"]:
             raise HTTPException(409, "Plan önizlemesi güncel değil. Önizlemeyi yenileyin.")
         saved = save_planning_state(accepted["seed"], current["updatedAt"], mode="planning", actor_id=user.id,
-            actor_name=user.name, can_manage_settings=True, flow_settings_version=1, route_placement_version=1,
+            actor_name=user.name, can_manage_settings=user.is_admin, flow_settings_version=1, route_placement_version=1,
             production_split_version=1, process_wait_settings_version=1, stock_planning_version=1, monthly_planning_version=1, internal_connection=db)
         publication_id = preview["id"]
         db.execute("""INSERT INTO published_plans(id,scope,scenario_id,scenario_revision,actor_id,created_at,

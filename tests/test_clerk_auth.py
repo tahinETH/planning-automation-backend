@@ -157,3 +157,66 @@ def test_clerk_rs256_token_tolerates_small_clock_skew_and_rejects_large_skew() -
     finally:
         for name, value in originals.items():
             _set_setting(name, value)
+
+
+def test_clerk_public_metadata_resolves_operator_viewer_and_legacy_user_roles(tmp_path, monkeypatch) -> None:
+    from types import SimpleNamespace
+    from app import database as db
+
+    monkeypatch.setattr(db, "settings", SimpleNamespace(database_path=tmp_path / "clerk-roles.sqlite", upload_dir=tmp_path / "uploads"))
+    db.init_database()
+    private_key = rsa.generate_private_key(public_exponent=65537, key_size=2048)
+    public_key = private_key.public_key().public_bytes(
+        serialization.Encoding.PEM,
+        serialization.PublicFormat.SubjectPublicKeyInfo,
+    ).decode()
+    originals = {
+        "auth_test_mode": settings.auth_test_mode,
+        "clerk_issuer": settings.clerk_issuer,
+        "clerk_jwt_key": settings.clerk_jwt_key,
+        "clerk_authorized_parties": settings.clerk_authorized_parties,
+    }
+    now = datetime.now(timezone.utc)
+
+    def sign(sub: str, email: str, role: str | None) -> HTTPAuthorizationCredentials:
+        claims = {
+            "sub": sub,
+            "primaryEmail": email,
+            "azp": "https://planning.example.com",
+            "iss": "https://test.clerk.accounts.dev",
+            "iat": now,
+            "exp": now + timedelta(minutes=5),
+        }
+        if role is not None:
+            claims["public_metadata"] = {"role": role}
+        return HTTPAuthorizationCredentials(
+            scheme="Bearer",
+            credentials=jwt.encode(claims, private_key, algorithm="RS256"),
+        )
+
+    try:
+        _set_setting("auth_test_mode", False)
+        _set_setting("clerk_issuer", "https://test.clerk.accounts.dev")
+        _set_setting("clerk_jwt_key", public_key)
+        _set_setting("clerk_authorized_parties", ("https://planning.example.com",))
+
+        operator = current_user(sign("user_op", "erdinc@example.com", "operator"))
+        assert operator.role == "operator"
+        assert operator.is_admin is False
+        assert operator.can_publish_plan is True
+
+        viewer = current_user(sign("user_vw", "berkay@example.com", "viewer"))
+        assert viewer.role == "viewer"
+        assert viewer.is_admin is False
+        assert viewer.can_publish_plan is False
+
+        legacy = current_user(sign("user_legacy", "legacy@example.com", "user"))
+        assert legacy.role == "viewer"
+        assert legacy.can_publish_plan is False
+
+        unassigned = current_user(sign("user_none", "none@example.com", None))
+        assert unassigned.role == "viewer"
+        assert unassigned.can_publish_plan is False
+    finally:
+        for name, value in originals.items():
+            _set_setting(name, value)
