@@ -26,7 +26,7 @@ def client(monkeypatch):
     monkeypatch.setitem(settings.__dict__, "openrouter_api_key", "")
     provider_stream.reset_provider_fallback()
     monkeypatch.setattr(service, "planning_state", lambda: {"seed": {"orders": [{"id": "r1", "product": "R01", "quantity": 120}]}, "updatedAt": "2026-09-06T10:00:00Z"})
-    app.dependency_overrides[current_user] = lambda: CurrentUser("ravi-test-user", "Test", "", "user")
+    app.dependency_overrides[current_user] = lambda: CurrentUser("ravi-test-user", "Test", "", "viewer")
     service._active.clear()
     service._recent.clear()
     yield TestClient(app)
@@ -86,7 +86,7 @@ def test_real_tool_loop_navigation_and_context(client, monkeypatch):
     assert json.loads(calls[1][-1]["content"])["rows"][0]["quantity"] == 120
     context_message = calls[0][-2]["content"]
     assert '"dirty": true' in context_message and '"previousView": "orders"' in context_message
-    assert '"authenticatedRole": "user"' in calls[0][0]["content"]
+    assert '"authenticatedRole": "viewer"' in calls[0][0]["content"]
 
 
 def test_requests_cannot_inject_roles_or_oversized_history(client):
@@ -121,7 +121,7 @@ def test_visible_recovery_guidance_reaches_provider_without_granting_authority(c
     response = client.post("/api/ravi/chat", json=payload)
     assert response.status_code == 200
     supplied = json.loads(captured[0]["content"].splitlines()[-1])
-    assert supplied["authenticatedRole"] == "user"
+    assert supplied["authenticatedRole"] == "viewer"
     topics = supplied["relevantKnowledge"]
     assert [t["id"] for t in topics[:2]] == ["save-recovery", "plan-workspaces"]
     assert len(topics) <= 3
@@ -146,7 +146,7 @@ def test_personal_plan_guidance_is_available_for_short_screen_questions():
         assert topics[0]["id"] == "plan-workspaces"
         assert "Paylaşmak ortak planı değiştirmez" in topics[0]["body"]
         assert "Bana kopyala" in topics[0]["body"]
-        assert "planın adını yöneticiye bildirir" in topics[0]["body"]
+        assert "planın adını yetkili kişiye bildirir" in topics[0]["body"]
         assert "sol paneldeki Kişisel taslak" in topics[0]["body"]
         assert "Senaryolar → Planlarım → Yükle" in topics[0]["body"]
         assert "İncelenen planı yayınla" in topics[0]["body"]
@@ -558,9 +558,12 @@ def test_piston_type_deletion_and_downstream_excel_guidance_uses_visible_control
 def test_role_guidance_keeps_type_request_submission_separate_from_manager_decisions():
     topic = knowledge.for_model(knowledge.read_topic("role-permissions"))
 
-    assert "Kullanıcı tip kaldırma talebi gönderebilir" in topic["body"]
-    assert "Talep hakkında yalnız yönetici karar verir" in topic["body"]
+    assert "Yönetici, Operatör ve Kullanıcı" in topic["body"]
+    assert "Operatör, Kullanıcı rolünün tüm haklarına ek olarak" in topic["body"]
+    assert "tip kaldırma talebi gönderebilir" in topic["body"]
+    assert "talep hakkında yalnız yönetici karar verir" in topic["body"]
     assert "Parametreler → Yönetici talepleri" in topic["userSources"]
+    assert "Hesap alanı → Yönetici / Operatör / Kullanıcı" in topic["userSources"]
 
 
 def test_system_prompt_enforces_brief_first_and_manual_area_switch():

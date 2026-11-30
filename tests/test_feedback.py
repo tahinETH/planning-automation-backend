@@ -18,7 +18,7 @@ def test_app_update_edit_delete_permissions_validation_and_persistence():
         admin = {"Authorization": f"Bearer {create_test_session('test-password')}"}
         # Use the authenticated role dependency; do not trust a client-supplied role.
         from app.auth import CurrentUser, current_user
-        app.dependency_overrides[current_user] = lambda: CurrentUser(id="reader", name="Reader", email="reader@example.com", role="user")
+        app.dependency_overrides[current_user] = lambda: CurrentUser(id="reader", name="Reader", email="reader@example.com", role="viewer")
         try:
             for method in [client.patch, client.delete]:
                 kwargs = {"json": {"title": "Denied", "bullets": ["Denied"]}} if method == client.patch else {}
@@ -56,7 +56,7 @@ def test_feedback_lifecycle():
         assert client.get("/api/feedbacks").status_code == 401
         assert client.get("/api/app-updates").status_code == 401
         assert client.get("/api/me", headers=headers).json()["role"] == "admin"
-        assert client.get("/api/me", headers=user_headers).json()["role"] == "user"
+        assert client.get("/api/me", headers=user_headers).json()["role"] == "viewer"
         assert client.post("/api/app-updates", headers=user_headers, json={"title": "Yetkisiz", "bullets": ["Yayınlanmamalı"]}).status_code == 403
         assert client.post("/api/production-sync/pull", headers=user_headers).status_code == 403
         assert client.post("/api/data-packages/export", headers=user_headers, json={"scope": "settings", "data": {}}).status_code == 403
@@ -234,7 +234,7 @@ def test_database_role_can_promote_an_authenticated_user():
     Path(os.environ["DATABASE_PATH"]).unlink(missing_ok=True)
     with TestClient(app) as client:
         user_headers = {"Authorization": f"Bearer {create_test_session('test-password', 'user')}"}
-        assert client.get("/api/me", headers=user_headers).json()["role"] == "user"
+        assert client.get("/api/me", headers=user_headers).json()["role"] == "viewer"
         with connection() as db:
             db.execute(
                 "INSERT INTO app_user_roles(email,role,updated_at) VALUES(?,?,datetime('now'))",

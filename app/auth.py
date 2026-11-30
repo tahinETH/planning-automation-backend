@@ -4,7 +4,7 @@ from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 from functools import lru_cache
 import logging
-from typing import Any, Literal
+from typing import Any, Callable, Literal
 
 import jwt
 from fastapi import Depends, HTTPException
@@ -20,7 +20,8 @@ logger = logging.getLogger(__name__)
 TEST_ISSUER = "selsa-planlama-test"
 TEST_AUDIENCE = "selsa-planlama-frontend"
 CLERK_JWT_LEEWAY_SECONDS = 5
-AppRole = Literal["admin", "user"]
+AppRole = Literal["admin", "operator", "viewer"]
+LegacyAppRole = Literal["admin", "operator", "viewer", "user"]
 
 
 @dataclass(frozen=True)
@@ -34,16 +35,53 @@ class CurrentUser:
     def is_admin(self) -> bool:
         return self.role == "admin"
 
+    @property
+    def can_publish_plan(self) -> bool:
+        return self.role in ("admin", "operator")
 
-def create_test_session(password: str, role: AppRole = "admin") -> str:
+
+def _normalize_role(value: Any) -> AppRole | None:
+    if not isinstance(value, str):
+        return None
+    normalized = value.strip().lower()
+    if normalized == "admin":
+        return "admin"
+    if normalized == "operator":
+        return "operator"
+    if normalized in ("viewer", "user"):
+        return "viewer"
+    return None
+
+
+def resolve_role(user_id: str, claimed_role: Any, db_role: Any) -> AppRole:
+    claimed = _normalize_role(claimed_role)
+    if claimed == "admin" or user_id in settings.clerk_admin_user_ids:
+        return "admin"
+    raw_stored = db_role() if callable(db_role) else db_role
+    stored = _normalize_role(raw_stored)
+    if stored == "admin":
+        return "admin"
+    if claimed == "operator" or stored == "operator":
+        return "operator"
+    return "viewer"
+
+
+def create_test_session(password: str, role: LegacyAppRole = "admin") -> str:
     """Issue a local token only for automated tests."""
     if not settings.auth_test_mode or password != settings.admin_password:
         raise HTTPException(status_code=401, detail="Şifre yanlış")
     now = datetime.now(timezone.utc)
+    full_name = (
+        "Test Yöneticisi"
+        if role == "admin"
+        else "Test Operatörü"
+        if role == "operator"
+        else "Test Kullanıcısı"
+    )
     return jwt.encode(
         {
             "sub": f"test-{role}",
-            "fullName": "Test Yöneticisi" if role == "admin" else "Test Kullanıcısı",
+            "fullName": full_name,
             "primaryEmail": f"{role}@example.com",
             "metadata": {"role": role},
             "iat": now,
@@ -120,7 +158,7 @@ def current_user(credentials: HTTPAuthorizationCredentials | None = Depends(bear
     metadata_candidates = (claims.get("metadata"), claims.get("public_metadata"), claims.get("publicMetadata"))
     claimed_role = next((metadata.get("role") for metadata in metadata_candidates if isinstance(metadata, dict) and metadata.get("role")), None)
     email = _claim_text(claims, "primaryEmail") or _claim_text(claims, "email")
-    role: AppRole = "admin" if claimed_role == "admin" or user_id in settings.clerk_admin_user_ids or app_user_role(email) == "admin" else "user"
+    role = resolve_role(user_id, claimed_role, lambda: app_user_role(email))
     name = _claim_text(claims, "fullName") or _claim_text(claims, "name") or email or "Selsa Kullanıcısı"
     return CurrentUser(id=user_id, name=name, email=email, role=role)
 
