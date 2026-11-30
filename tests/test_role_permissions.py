@@ -22,11 +22,11 @@ def workspace(tmp_path, monkeypatch):
     return TestClient(app)
 
 
-def write(client, candidate, role="user", method="patch"):
+def write(client, candidate, role="user", method="patch", transaction_id="role-check"):
     current = db.planning_state()
     payload = dict(expectedUpdatedAt=current["updatedAt"], mode="planning", flowSettingsVersion=1, routePlacementVersion=1, productionSplitVersion=1, processWaitSettingsVersion=1, stockPlanningVersion=1, monthlyPlanningVersion=1)
     if method == "patch":
-        payload.update(version=1, transactionId="role-check", baseHash=current["stateHash"], delta=build_delta(current["seed"], candidate))
+        payload.update(version=1, transactionId=transaction_id, baseHash=current["stateHash"], delta=build_delta(current["seed"], candidate))
     else:
         payload["seed"] = candidate
     return getattr(client, method)("/api/planning-state", json=payload, headers={"Authorization": "Bearer " + create_test_session("test-password", role)})
@@ -126,10 +126,63 @@ def test_mgmt_role02_planner_can_preview_and_save_official_customer_excel(worksp
 def test_role04_clerk_role_does_not_remove_database_admin_override(workspace):
     token = create_test_session("test-password", "user")
     credentials = HTTPAuthorizationCredentials(scheme="Bearer", credentials=token)
-    assert current_user(credentials).role == "user"
+    assert current_user(credentials).role == "viewer"
+    assert current_user(credentials).can_publish_plan is False
     with db.connection(shared=True) as connection:
-        connection.execute("INSERT INTO app_user_roles(email,role,updated_at) VALUES(?,?,?)", ("user@example.com", "admin", "2026-11-09"))
+        connection.execute("INSERT INTO app_user_roles(email,role,updated_at) VALUES(?,?,?)", ("user@example.com", "operator", "2026-11-30"))
+    assert current_user(credentials).role == "operator"
+    assert current_user(credentials).is_admin is False
+    assert current_user(credentials).can_publish_plan is True
+    with db.connection(shared=True) as connection:
+        connection.execute("UPDATE app_user_roles SET role=? WHERE email=?", ("admin", "user@example.com"))
     assert current_user(credentials).role == "admin"
+    assert current_user(credentials).is_admin is True
+    assert current_user(credentials).can_publish_plan is True
+
+
+@pytest.mark.parametrize("method", ["put", "patch"])
+def test_role07_operator_keeps_viewer_input_rights_and_cannot_change_admin_settings(workspace, method):
+    original = db.planning_state()
+    allowed = copy.deepcopy(original["seed"])
+    allowed["orders"][0]["quantity"] += 15
+    assert write(workspace, allowed, role="operator", method=method, transaction_id="op-allowed").status_code == 200
+
+    current = db.planning_state()
+    blocked = copy.deepcopy(current["seed"])
+    blocked["setupSettings"]["sameDiameterHours"] += 1
+    assert write(workspace, blocked, role="operator", method=method, transaction_id="op-blocked").status_code == 403
+    assert db.planning_state() == current
+
+    op_headers = {"Authorization": "Bearer " + create_test_session("test-password", "operator")}
+    assert workspace.get("/api/me", headers=op_headers).json()["role"] == "operator"
+    assert workspace.post("/api/app-updates", headers=op_headers, json={"title": "Denied", "bullets": ["Denied"]}).status_code == 403
+    assert workspace.post("/api/production-sync/pull", headers=op_headers).status_code == 403
+    assert workspace.post("/api/data-packages/export", headers=op_headers, json={"scope": "settings", "data": {}}).status_code == 403
+    assert workspace.post("/api/data-packages/export", headers=op_headers, json={"scope": "complete", "data": {}}).status_code == 403
+
+
+def test_role08_init_database_migrates_legacy_app_user_roles_constraint(tmp_path, monkeypatch):
+    monkeypatch.setattr(db, "settings", SimpleNamespace(database_path=tmp_path / "legacy-roles.sqlite", upload_dir=tmp_path / "uploads"))
+    with db.connection(shared=True) as conn:
+        conn.executescript(
+            """
+            CREATE TABLE app_user_roles (
+              email TEXT PRIMARY KEY COLLATE NOCASE,
+              role TEXT NOT NULL CHECK(role IN ('admin','user')),
+              updated_at TEXT NOT NULL
+            );
+            INSERT INTO app_user_roles VALUES ('admin@example.test', 'admin', '2026-11-01');
+            INSERT INTO app_user_roles VALUES ('legacy@example.test', 'user', '2026-11-01');
+            """
+        )
+    db.init_database()
+    assert db.app_user_role("admin@example.test") == "admin"
+    assert db.app_user_role("legacy@example.test") == "user"
+    with db.connection(shared=True) as conn:
+        conn.execute("INSERT INTO app_user_roles VALUES ('erdinc@example.test', 'operator', '2026-11-30')")
+        conn.execute("INSERT INTO app_user_roles VALUES ('berkay@example.test', 'viewer', '2026-11-30')")
+    assert db.app_user_role("erdinc@example.test") == "operator"
+    assert db.app_user_role("berkay@example.test") == "viewer"
 
 
 @pytest.mark.parametrize("fail_commit", [False, True])

@@ -4795,7 +4795,8 @@ function routedDeliveryReadyAt(seed, routeCompletionSerial, family, lastProcess 
 
 // lib/shared-charge.ts
 function chargeIdNamespace() {
-  return BigInt(`0x${crypto.randomUUID().replace(/-/g, "")}`).toString(36);
+  const value = BigInt(`0x${crypto.randomUUID().replace(/-/g, "")}`);
+  return String(BigInt(1e7) + value % BigInt(9e7));
 }
 function allocateSharedQuantity(quantity, resources) {
   if (!Number.isSafeInteger(quantity) || quantity <= 0 || !resources.length) return void 0;
@@ -5686,16 +5687,16 @@ function scheduleStage(seed, master, process2, sources, operationsByKey, warning
   }).sort((left, right) => {
     if (Boolean(left.currentJob) !== Boolean(right.currentJob)) return left.currentJob ? -1 : 1;
     if (Boolean(left.override?.resumeAfterCurrent) !== Boolean(right.override?.resumeAfterCurrent)) return left.override?.resumeAfterCurrent ? -1 : 1;
+    const leftOrder = left.override?.queueOrder ?? Number.MAX_SAFE_INTEGER;
+    const rightOrder = right.override?.queueOrder ?? Number.MAX_SAFE_INTEGER;
+    if (leftOrder !== rightOrder) return leftOrder - rightOrder;
+    const leftScheduleAt = Math.max(left.scheduleReadyAt, left.override?.requestedStart ?? left.scheduleReadyAt, Number.isFinite(machineFree(left)) ? machineFree(left) : 0);
+    const rightScheduleAt = Math.max(right.scheduleReadyAt, right.override?.requestedStart ?? right.scheduleReadyAt, Number.isFinite(machineFree(right)) ? machineFree(right) : 0);
+    if (Math.abs(leftScheduleAt - rightScheduleAt) > 1e-8) return leftScheduleAt - rightScheduleAt;
     if (process2 === "drilling") {
       const difference = usableResources(left.source, left.parameter).length - usableResources(right.source, right.parameter).length;
       if (difference) return difference;
     }
-    const leftScheduleAt = Math.max(left.scheduleReadyAt, left.override?.requestedStart ?? left.scheduleReadyAt, Number.isFinite(machineFree(left)) ? machineFree(left) : 0);
-    const rightScheduleAt = Math.max(right.scheduleReadyAt, right.override?.requestedStart ?? right.scheduleReadyAt, Number.isFinite(machineFree(right)) ? machineFree(right) : 0);
-    const leftOrder = left.override?.queueOrder ?? Number.MAX_SAFE_INTEGER;
-    const rightOrder = right.override?.queueOrder ?? Number.MAX_SAFE_INTEGER;
-    if (leftOrder !== rightOrder) return leftOrder - rightOrder;
-    if (Math.abs(leftScheduleAt - rightScheduleAt) > 1e-8) return leftScheduleAt - rightScheduleAt;
     const rank = (source) => source === "wip" ? 0 : source === "current-turning" ? 1 : 2;
     const eitherWip = left.source.source === "wip" || right.source.source === "wip";
     if (!isPistonDownstream) {
@@ -5754,9 +5755,9 @@ function scheduleStage(seed, master, process2, sources, operationsByKey, warning
     }
     if (isPistonDownstream && !first.currentJob && !first.override) {
       const firstUsable = usableResources(first.source, first.parameter);
-      const firstCount = firstUsable.length;
-      if (firstCount > 0) {
+      if (firstUsable.length > 0) {
         const freeAt = Math.min(...firstUsable.map((id) => Math.max(first.scheduleReadyAt, queueByResource.get(id)?.tail ?? first.scheduleReadyAt, processResource(master, id)?.availableStart ?? 0)));
+        const shiftHours = getSetupSettings(seed).shiftHours;
         const readySetupRank = (candidate) => {
           const setup = { product: candidate.source.product, family: candidate.source.masterProduct.family, setupKey: candidate.parameter.setupKey };
           const firstSetupHours = calculateDownstreamSetup(process2, void 0, setup, seed.flowSettings).hours;
@@ -5771,16 +5772,58 @@ function scheduleStage(seed, master, process2, sources, operationsByKey, warning
           }
           return best;
         };
+        const earliestFeasibleStart = (candidate) => {
+          const setup = { product: candidate.source.product, family: candidate.source.masterProduct.family, setupKey: candidate.parameter.setupKey };
+          let bestStart = Number.POSITIVE_INFINITY;
+          for (const id of usableResources(candidate.source, candidate.parameter)) {
+            const res = processResource(master, id);
+            const rate = candidate.parameter.unitsPerShift[id];
+            if (!res || !Number.isFinite(rate) || rate <= 0) continue;
+            const queue = queueByResource.get(id);
+            const reqStart = Math.max(candidate.scheduleReadyAt, queue?.tail ?? candidate.scheduleReadyAt, res.availableStart ?? candidate.scheduleReadyAt);
+            if (candidate.rule?.mode === "dynamic" && candidate.predecessor) {
+              const setupH = calculateDownstreamSetup(process2, queue, setup, seed.flowSettings).hours;
+              const runH = candidate.source.quantity / rate * shiftHours;
+              try {
+                const start = dynamicFlowTiming(seed, processCalendarSeed(seed, id), res, candidate.predecessor, reqStart, setupH, runH, candidate.source.quantity, candidate.rule.minutes).start;
+                if (start < bestStart) bestStart = start;
+              } catch {
+              }
+            } else if (reqStart < bestStart) {
+              bestStart = reqStart;
+            }
+          }
+          return bestStart;
+        };
         const readyIndices = [];
         for (let i = 0; i < pending.length; i += 1) {
           const candidate = pending[i];
           if (candidate.currentJob || candidate.override) break;
-          if (process2 === "drilling" && usableResources(candidate.source, candidate.parameter).length !== firstCount) break;
           if (candidate.scheduleReadyAt <= freeAt + 1e-8) readyIndices.push(i);
         }
         if (readyIndices.length > 1) {
+          const startCache = /* @__PURE__ */ new Map();
+          const startOf = (idx) => {
+            let value = startCache.get(idx);
+            if (value === void 0) {
+              value = earliestFeasibleStart(pending[idx]);
+              startCache.set(idx, value);
+            }
+            return value;
+          };
+          const minActualStart = Math.min(...readyIndices.map(startOf));
           readyIndices.sort((a, b) => {
             const left = pending[a], right = pending[b];
+            const leftStart = startOf(a), rightStart = startOf(b);
+            const leftImmediate = leftStart <= minActualStart + 1e-6;
+            const rightImmediate = rightStart <= minActualStart + 1e-6;
+            if (leftImmediate !== rightImmediate) return leftImmediate ? -1 : 1;
+            if (!leftImmediate && Math.abs(leftStart - rightStart) > 1e-6) return leftStart - rightStart;
+            if (process2 === "drilling") {
+              const leftConstrained = usableResources(left.source, left.parameter).length === 1;
+              const rightConstrained = usableResources(right.source, right.parameter).length === 1;
+              if (leftConstrained !== rightConstrained) return leftConstrained ? -1 : 1;
+            }
             const leftDue = sourceDueSerial(seed, left.source) ?? Number.MAX_SAFE_INTEGER;
             const rightDue = sourceDueSerial(seed, right.source) ?? Number.MAX_SAFE_INTEGER;
             if (leftDue !== rightDue) return leftDue - rightDue;
@@ -5957,7 +6000,7 @@ function scheduleStage(seed, master, process2, sources, operationsByKey, warning
           const equalStart = chosenPool.filter((item2) => item2.option.start <= earliestStart + 1e-8);
           stageChoice = (equalStart.length ? equalStart : chosenPool).sort((left, right) => left.option.setupHours - right.option.setupHours || left.option.priority - right.option.priority || left.option.end - right.option.end || left.option.resource.id.localeCompare(right.option.resource.id))[0].option;
         } else {
-          stageChoice = ranked.sort((left, right) => left.option.setupHours - right.option.setupHours || left.option.end - right.option.end || left.option.priority - right.option.priority || left.option.resource.id.localeCompare(right.option.resource.id))[0].option;
+          stageChoice = ranked.sort((left, right) => left.option.setupHours - right.option.setupHours || left.option.start - right.option.start || left.option.end - right.option.end || left.option.priority - right.option.priority || left.option.resource.id.localeCompare(right.option.resource.id))[0].option;
         }
       }
     }
@@ -6457,6 +6500,12 @@ function resetDownstreamProcessPlan(seed, result, process2) {
   if (!productionProcessOrder(seed).filter((p) => p !== "turning").includes(process2)) throw new Error("Yaln\u0131zca Delme, \xC7apak Alma veya GKM ayr\u0131 planlanabilir.");
   const nextSeed = structuredClone(initialProcessEditSeed(seed, process2));
   nextSeed.processOperationOverrides = (nextSeed.processOperationOverrides ?? []).filter((override) => override.process !== process2 || nextSeed.processCurrentJobs?.some((job) => job.batchId === override.batchId && job.process === process2) || nextSeed.productionInterruptions?.some((item) => isProductionInterruption(item) && !item.completedAt && item.chargeId === override.batchId && item.process === process2) || activeLotInterruptions(nextSeed, nextSeed.wipLots?.find((lot) => lot.id === override.batchId)).length > 0);
+  return { seed: nextSeed, plan: buildDownstreamProcessPlan(nextSeed, result) };
+}
+function resetAllDownstreamProcessPlans(seed, result) {
+  const downstream = new Set(productionProcessOrder(seed).filter((process2) => process2 !== "turning"));
+  const nextSeed = structuredClone(seed);
+  nextSeed.processOperationOverrides = (nextSeed.processOperationOverrides ?? []).filter((override) => !downstream.has(override.process) || nextSeed.processCurrentJobs?.some((job) => job.batchId === override.batchId && job.process === override.process) || nextSeed.productionInterruptions?.some((item) => isProductionInterruption(item) && !item.completedAt && item.chargeId === override.batchId && item.process === override.process) || activeLotInterruptions(nextSeed, nextSeed.wipLots?.find((lot) => lot.id === override.batchId)).length > 0);
   return { seed: nextSeed, plan: buildDownstreamProcessPlan(nextSeed, result) };
 }
 function startProcessCurrentJob(seed, result, operationId, requestedStart, confirmedInterruption = false) {
@@ -8811,7 +8860,7 @@ function rollForwardUnfinishedProduction(seed, asOf = inputDateSerial3(factoryDa
 }
 function requireTurningRemainderAction(assigned, completed, action) {
   if (action !== void 0 && action !== null && action !== "" && action !== "keep" && action !== "scrap") throw new Error("Ge\xE7ersiz kalan miktar i\u015Flemi.");
-  if (!Number.isInteger(completed) || completed <= 0 || completed > assigned) throw new Error("Fiili tamamlanan adet toplam adedi a\u015Fmayan pozitif tam say\u0131 olmal\u0131d\u0131r.");
+  if (!Number.isSafeInteger(completed) || completed <= 0) throw new Error("Fiili tamamlanan adet s\u0131f\u0131rdan b\xFCy\xFCk tam say\u0131 olmal\u0131d\u0131r.");
   if (completed < assigned && action !== "keep" && action !== "scrap") {
     const recovery = action == null ? " Eski sekmeden gelen bu i\u015Flem kaydedilmedi. Bekleyen iste\u011Fi Bu i\u015Flemi daha sonra incele \u2192 Yedekle ve beklemeden \xE7\u0131kar ile koruyun. Sonra sayfay\u0131 yenileyip i\u015Flemi yeniden a\xE7\u0131n." : "";
     throw new Error(`Kalan miktar i\xE7in Tornada devam et veya Iskartaya ay\u0131r se\xE7in.${recovery}`);
@@ -8829,11 +8878,10 @@ function completeMachineCurrentJob(seed, result, machineId, completedAt, complet
   const originalQuantity = current.originalQuantity ?? current.quantity;
   if (!Number.isSafeInteger(originalQuantity) || originalQuantity <= 0) throw new Error("Mevcut i\u015Fin toplam adedi ge\xE7ersiz.");
   const actualQuantity = completedQuantity ?? originalQuantity;
-  if (!Number.isInteger(actualQuantity) || actualQuantity <= 0) throw new Error("Fiili tamamlanan adet s\u0131f\u0131rdan b\xFCy\xFCk tam say\u0131 olmal\u0131d\u0131r.");
-  if (actualQuantity > originalQuantity) throw new Error("Fiili tamamlanan adet mevcut i\u015Fin toplam adedini a\u015Famaz.");
+  if (!Number.isSafeInteger(actualQuantity) || actualQuantity <= 0) throw new Error("Fiili tamamlanan adet s\u0131f\u0131rdan b\xFCy\xFCk tam say\u0131 olmal\u0131d\u0131r.");
   requireTurningRemainderAction(originalQuantity, actualQuantity, remainderAction);
-  if (hasActiveProductionInterruption(nextSeed, current.batchId, current.interruptionId) && actualQuantity !== current.quantity && !(remainderAction === "scrap" && originalQuantity === current.quantity)) throw new Error("Yar\u0131m kalan \u015Farj\u0131n kalan adedini tamamlay\u0131n; yeniden ara vermek i\xE7in Mevcut i\u015Fi de\u011Fi\u015Ftir kullan\u0131n.");
-  const loss = remainderAction === "scrap" ? originalQuantity - actualQuantity : 0;
+  if (hasActiveProductionInterruption(nextSeed, current.batchId, current.interruptionId) && actualQuantity < current.quantity && !(remainderAction === "scrap" && originalQuantity === current.quantity)) throw new Error("Yar\u0131m kalan \u015Farj\u0131n kalan adedini tamamlay\u0131n; yeniden ara vermek i\xE7in Mevcut i\u015Fi de\u011Fi\u015Ftir kullan\u0131n.");
+  const loss = remainderAction === "scrap" && actualQuantity < originalQuantity ? originalQuantity - actualQuantity : 0;
   const partial = actualQuantity < originalQuantity && !loss;
   if (partial && result.batches.some((batch) => batch.machineId === machineId && batch.locked)) throw new Error("Kalan i\u015Fi ilk s\u0131raya eklemek i\xE7in tezgah kuyru\u011Fundaki kilitleri \xF6nce kald\u0131r\u0131n.");
   const splitId = partial ? `split-${crypto.randomUUID()}` : void 0;
@@ -9382,7 +9430,6 @@ function completeWipOperation(seed, input) {
   if (source.nextProcess !== input.process) throw new Error(`S\u0131radaki operasyon ${source.nextProcess ?? "tan\u0131ml\u0131 de\u011Fil"}.`);
   assertProcessNotCompleted(source, input.process);
   if (!Number.isSafeInteger(input.quantity) || input.quantity <= 0) throw new Error("Tamamlanan adet pozitif tam say\u0131 olmal\u0131d\u0131r.");
-  if (input.quantity > source.availableQuantity && seed.productionArea !== "cubuk-filtre") throw new Error("Tamamlanan adet, yar\u0131 mam\xFCl bakiyesini a\u015Fmayan pozitif tam say\u0131 olmal\u0131d\u0131r.");
   if (input.quantity > source.availableQuantity && !input.countCorrectionReason?.trim()) throw new Error("Adet bakiyeyi a\u015F\u0131yor. Say\u0131m d\xFCzeltmesi nedenini yaz\u0131n.");
   if (input.remainderAction && input.remainderAction !== "keep" && input.remainderAction !== "scrap") throw new Error("Kalan miktar i\u015Flemini se\xE7in.");
   if (!Number.isFinite(input.startedAt) || !Number.isFinite(input.completedAt) || input.completedAt < input.startedAt) throw new Error("Operasyon ba\u015Flang\u0131\xE7 ve biti\u015F tarihlerini kontrol edin.");
@@ -12026,6 +12073,23 @@ function createProductionActions({ seed, result, commitOperationalChange: commit
       return false;
     }
   }
+  function replanAllDownstreamProcesses() {
+    try {
+      const next = resetAllDownstreamProcessPlans(seed, result);
+      commitOperationalChange(
+        next.seed,
+        result,
+        "T\xFCm prosesler otomatik plana d\xF6nd\xFCr\xFCld\xFC \xB7 Torna plan\u0131 korundu",
+        { type: "wip", message: "T\xFCm proses kuyruklar\u0131 otomatik planland\u0131; \xE7al\u0131\u015Fan i\u015Fler ve Torna plan\u0131 korundu." },
+        "T\xFCm proseslerin otomatik planlamas\u0131 geri al\u0131nabilir"
+      );
+      if (dirty) setDirty(true);
+      return true;
+    } catch (error) {
+      setOperationAlert({ id: Date.now(), message: error instanceof Error ? error.message : "Prosesler otomatik plana d\xF6nd\xFCr\xFClemedi." });
+      return false;
+    }
+  }
   function saveCurrentJob(machineId, input, remainingAsOf) {
     try {
       const next = updateMachineCurrentJob(seed, result, machineId, input, remainingAsOf);
@@ -12278,6 +12342,7 @@ function createProductionActions({ seed, result, commitOperationalChange: commit
     rescheduleDownstreamOperation,
     placeDownstreamQueueOperation,
     replanDownstreamProcess,
+    replanAllDownstreamProcesses,
     replaceTurningJob,
     recordOutsidePlanProduction: recordOutsidePlanProduction2,
     saveCurrentJob,
@@ -12837,16 +12902,10 @@ function mergeScenarioWithLiveOperations(scenarioSeed, liveSeed) {
 }
 function mergePublishedOverrides(draft, live) {
   if (draft.planningResetVersion === 1) return mergeResetProcessOverrides(draft, live);
-  const physical = /* @__PURE__ */ new Set();
-  for (const lot of live.wipLots ?? []) {
-    physical.add(lot.id);
-    if (lot.sourceBatchId) physical.add(lot.sourceBatchId);
-  }
-  for (const job of live.processCurrentJobs ?? []) physical.add(job.batchId);
-  const isPhysical = (batchId) => batchId.startsWith("current:") || physical.has(batchId);
+  const currentKeys = new Set((live.processCurrentJobs ?? []).map(processOverrideKey));
   return [
-    ...(live.processOperationOverrides ?? []).filter((item) => isPhysical(item.batchId)),
-    ...(draft.processOperationOverrides ?? []).filter((item) => !isPhysical(item.batchId))
+    ...(live.processOperationOverrides ?? []).filter((item) => currentKeys.has(processOverrideKey(item))),
+    ...(draft.processOperationOverrides ?? []).filter((item) => !currentKeys.has(processOverrideKey(item)))
   ];
 }
 function projectPlanningRunInputs(world, run) {

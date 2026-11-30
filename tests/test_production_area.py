@@ -73,7 +73,8 @@ def test_cf_p03_request_scope_is_concurrent_and_roles_remain_server_owned(client
     with ThreadPoolExecutor(max_workers=4) as executor:
         assert list(executor.map(read, areas)) == [480, 16000] * 10
     assert production_area.get() == "torna"
-    assert client.get("/api/me", headers=headers("cubuk-filtre", "user")).json()["role"] == "user"
+    assert client.get("/api/me", headers=headers("cubuk-filtre", "user")).json()["role"] == "viewer"
+    assert client.get("/api/me", headers=headers("cubuk-filtre", "operator")).json()["role"] == "operator"
     response = client.put("/api/planning-state", headers=headers("cubuk-filtre", "user"), json={"seed": {**seed("cubuk-filtre", 16000), "holidays": [{"serial": 47000}]}, "expectedUpdatedAt": client.get("/api/planning-state", headers=headers("cubuk-filtre")).json()["updatedAt"]})
     assert response.status_code == 403
 
