@@ -69,6 +69,39 @@ def scenario(seed=None):
     return dict(id='plan-a', name='My plan', createdAt='2026-10-21T09:00:00Z', notes='', seed=seed or {'orders': [], 'machines': []}, result={'summary': {'plannedBatchCount': 0}})
 
 
+@pytest.mark.parametrize("has_open_work", [False, True])
+def test_saved_direct_gkm_route_is_migrated_at_startup_when_safe(factory, has_open_work):
+    code = "R902719812"
+    seed = copy.deepcopy(factory["seed"])
+    seed["orders"][0]["product"] = code
+    if has_open_work:
+        seed["wipLots"][0].update(product=code, stage="drilling-queue")
+        seed["wipLots"][0].pop("nextProcess", None)
+    with db.connection() as conn:
+        conn.execute("UPDATE planning_state SET seed_json=? WHERE state_key='default'", (json.dumps(seed),))
+
+    before = db.planning_state()
+    db.migrate_saved_direct_gkm_route()
+    after = db.planning_state()
+    if has_open_work:
+        assert after == before
+        return
+
+    def product(seed):
+        return next(row for row in seed["processMasterData"]["products"] if row["product"] == code)
+
+    assert product(after["seed"])["route"] == ["turning", "gkm"]
+    assert product(after["seed"])["processes"] == [{
+        **product(before["seed"])["processes"][-1], "sequence": 1, "waitWorkdaysBefore": 0,
+    }]
+    assert after["seed"]["planNeedsRecalculation"] is True
+    changed_fields = {key for key in before["seed"] | after["seed"] if before["seed"].get(key) != after["seed"].get(key)}
+    assert changed_fields == {"processMasterData", "planNeedsRecalculation"}
+    assert after["updatedAt"] != before["updatedAt"]
+    db.migrate_saved_direct_gkm_route()
+    assert db.planning_state() == after
+
+
 def test_col01_private_save_cannot_write_orders_or_factory():
     baseline = db.save_planning_state({'orders': [{'id': 'official', 'dueDate': '2026-10-30'}], 'machines': []}, can_manage_settings=True)
     baseline = db.planning_state()

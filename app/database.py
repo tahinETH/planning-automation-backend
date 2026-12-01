@@ -324,6 +324,58 @@ def _loads(value: str) -> Any:
     return json.loads(value)
 
 
+def migrate_saved_direct_gkm_route() -> None:
+    """Upgrade the live catalog atomically during application startup."""
+    with connection() as db:
+        db.execute("BEGIN IMMEDIATE")
+        row = db.execute("SELECT seed_json FROM planning_state WHERE state_key='default'").fetchone()
+        if row is None:
+            return
+        seed = _loads(row["seed_json"])
+        if not _migrate_saved_direct_gkm_route(seed):
+            return
+        timestamp = now_iso()
+        serialized = json.dumps(seed, ensure_ascii=False)
+        db.execute("UPDATE planning_state SET seed_json=?, updated_at=? WHERE state_key='default'",
+                   (serialized, timestamp))
+        _insert_planning_history(db, seed, serialized, timestamp, prefix="route-migration")
+
+
+def _migrate_saved_direct_gkm_route(seed: dict[str, Any]) -> bool:
+    if production_area.get() == "cubuk-filtre" or seed.get("productionArea") == "cubuk-filtre":
+        return False
+    master = seed.get("processMasterData")
+    if not isinstance(master, dict) or not isinstance(master.get("products"), list):
+        return False
+
+    def matches(row):
+        return isinstance(row, dict) and str(row.get("product", "")).strip().upper() == "R902719812"
+
+    product = next((row for row in master["products"] if matches(row)), None)
+    if not product or product.get("route"):
+        return False
+    from .collaboration import run_domain
+    # The browser and startup use the same decision. Historic facts stay in
+    # SQLite, so only the affected product and its open records cross the runtime.
+    relevant = {
+        "processMasterData": {"products": [product]},
+        "orders": [row for row in seed.get("orders") or [] if matches(row)],
+        "manualBatches": [row for row in seed.get("manualBatches") or [] if matches(row)],
+        "savedBatches": [row for row in seed.get("savedBatches") or [] if matches(row)],
+        "machines": [row for row in seed.get("machines") or [] if matches(row.get("currentJob"))],
+        "wipLots": [row for row in seed.get("wipLots") or [] if matches(row)],
+        "processCurrentJobs": [row for row in seed.get("processCurrentJobs") or [] if matches(row)],
+    }
+    result = run_domain({"action": "migrateSavedDirectGkmRoute", "seed": relevant})
+    if not result["result"]["changed"]:
+        return False
+    updated = result["seed"]["processMasterData"]["products"][0]
+    product.update(updated)
+    if result["seed"].get("planNeedsRecalculation"):
+        seed["planNeedsRecalculation"] = True
+    return True
+
+
 def order_details() -> list[dict[str, Any]]:
     with connection() as db:
         rows = db.execute("SELECT * FROM customer_orders").fetchall()

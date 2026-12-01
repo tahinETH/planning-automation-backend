@@ -25,7 +25,7 @@ from .delivery_reports import DeliveryReportError, report_snapshot
 from .models import DeliveryReportRequest, DeliveryReportExportRequest, TurningIdentityResolutionPayload
 from .models import AppUpdateCreate, CalendarEventExportPayload, CommentCreate, CommentUpdate, DataPackagePayload, DeliveryPlanPayload, DemandImportHistoryPayload, FeedbackCreate, FeedbackUpdate, LoginRequest, OverviewExportPayload, PlanningStatePayload, ProductionArchiveExportPayload, RevisionPayload, ScenarioPayload
 from .models import PlanningDeltaPayload
-from .database import merge_filter_platform_records, planning_transaction_status
+from .database import merge_filter_platform_records, migrate_saved_direct_gkm_route, planning_transaction_status
 from .calendar_export import build_calendar_event_workbook
 from .overview_export import build_overview_workbook
 from .order_import import MAX_XLSX_BYTES, OrderImportError, parse_order_xlsx
@@ -40,6 +40,7 @@ from .cpm.routes import router as cpm_router
 @asynccontextmanager
 async def lifespan(_: FastAPI):
     init_database()
+    migrate_saved_direct_gkm_route()
     if area_available("cubuk-filtre"):
         token = production_area.set("cubuk-filtre")
         try:
