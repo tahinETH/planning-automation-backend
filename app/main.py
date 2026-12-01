@@ -15,9 +15,9 @@ from starlette.middleware.gzip import GZipMiddleware
 from fastapi.responses import FileResponse, StreamingResponse, Response
 
 from .production_area import ProductionAreaMiddleware, production_area, validate_seed_area, area_available
-from .auth import CurrentUser, create_test_session, current_user, require_admin
+from .auth import CurrentUser, create_test_session, current_user, require_admin, require_area_writer
 from .config import settings
-from .database import PlanningStateConflict, ProtectedSettingsChange, all_app_updates, all_feedback, app_update_record, connection, demand_import_history, feedback_record, init_database, now_iso, order_details, planning_state, planning_state_history, production_archive_history, revisions, save_demand_import_history, save_orders, save_planning_state, scenario_record, scenario_summaries, scenarios
+from .database import PlanningStateConflict, ProtectedSettingsChange, all_app_updates, all_feedback, app_update_record, connection, demand_import_history, feedback_record, init_database, list_app_user_area_roles, now_iso, order_details, planning_state, planning_state_history, production_archive_history, revisions, save_demand_import_history, save_orders, save_planning_state, scenario_record, scenario_summaries, scenarios, set_app_user_area_role
 from .database import planning_history_summaries, planning_history_detail, revision_summaries, revision_detail
 from .data_package import DataPackageError, MAX_DATA_PACKAGE_BYTES, SCOPE_LABELS, build_data_package, parse_data_package
 from .delivery_plan import DeliveryPlanError, build_delivery_plan
@@ -25,7 +25,7 @@ from .delivery_reports import DeliveryReportError, report_snapshot
 from .models import DeliveryReportRequest, DeliveryReportExportRequest, TurningIdentityResolutionPayload
 from .models import AppUpdateCreate, CalendarEventExportPayload, CommentCreate, CommentUpdate, DataPackagePayload, DeliveryPlanPayload, DemandImportHistoryPayload, FeedbackCreate, FeedbackUpdate, LoginRequest, OverviewExportPayload, PlanningStatePayload, ProductionArchiveExportPayload, RevisionPayload, ScenarioPayload
 from .models import PlanningDeltaPayload
-from .database import merge_filter_platform_records, planning_transaction_status
+from .database import merge_filter_platform_records, migrate_saved_direct_gkm_route, planning_transaction_status
 from .calendar_export import build_calendar_event_workbook
 from .overview_export import build_overview_workbook
 from .order_import import MAX_XLSX_BYTES, OrderImportError, parse_order_xlsx
@@ -40,6 +40,7 @@ from .cpm.routes import router as cpm_router
 @asynccontextmanager
 async def lifespan(_: FastAPI):
     init_database()
+    migrate_saved_direct_gkm_route()
     if area_available("cubuk-filtre"):
         token = production_area.set("cubuk-filtre")
         try:
@@ -80,7 +81,34 @@ if settings.app_env == "test" and settings.auth_test_mode:
 
 @app.get("/api/me")
 def me(user: CurrentUser = Depends(current_user)):
-    return {"id": user.id, "name": user.name, "email": user.email, "role": user.role, "productionDateCorrectionVersion": 1, "availableAreas": [area for area in ("torna", "cubuk-filtre") if area_available(area)]}
+    return {
+        "id": user.id,
+        "name": user.name,
+        "email": user.email,
+        "role": user.role,
+        "readOnly": user.read_only,
+        "areaRoles": user.area_roles,
+        "readOnlyAreas": sorted(area for area, role in user.area_roles.items() if role == "readonly"),
+        "productionDateCorrectionVersion": 1,
+        "availableAreas": [area for area in ("torna", "cubuk-filtre") if area_available(area)],
+    }
+
+
+@app.get("/api/admin/area-roles")
+def get_admin_area_roles(_: CurrentUser = Depends(require_admin)):
+    return {"items": list_app_user_area_roles()}
+
+
+@app.put("/api/admin/area-roles")
+def put_admin_area_role(payload: dict[str, Any] = Body(...), _: CurrentUser = Depends(require_admin)):
+    email = str(payload.get("email") or "").strip()
+    area = str(payload.get("area") or "").strip()
+    role = payload.get("role")
+    try:
+        roles = set_app_user_area_role(email, area, None if role in (None, "", "default") else str(role))
+    except ValueError as error:
+        raise HTTPException(status_code=422, detail=str(error)) from error
+    return {"email": email.lower(), "roles": roles, "items": list_app_user_area_roles()}
 
 
 @app.get("/api/app-updates")
@@ -187,7 +215,7 @@ def get_order_import_history(_: CurrentUser = Depends(current_user)):
 
 
 @app.post("/api/order-imports/history", status_code=201)
-def post_order_import_history(payload: DemandImportHistoryPayload, user: CurrentUser = Depends(current_user)):
+def post_order_import_history(payload: DemandImportHistoryPayload, user: CurrentUser = Depends(require_area_writer)):
     return save_demand_import_history(payload.model_dump())
 
 
@@ -364,7 +392,7 @@ def export_data_package(payload: DataPackagePayload, user: CurrentUser = Depends
 
 
 @app.post("/api/data-packages/{scope}/import")
-async def import_data_package(scope: str, file: UploadFile = File(...), user: CurrentUser = Depends(current_user)):
+async def import_data_package(scope: str, file: UploadFile = File(...), user: CurrentUser = Depends(require_area_writer)):
     if scope not in SCOPE_LABELS:
         raise HTTPException(status_code=404, detail="Veri paketi kapsamı bulunamadı.")
     if scope in ("settings", "complete") and not user.is_admin:
@@ -445,7 +473,7 @@ def post_production_sync(payload: dict[str, Any] | None = Body(default=None), _:
 
 
 @app.patch("/api/planning-state")
-def patch_planning_state(payload: PlanningDeltaPayload, user: CurrentUser = Depends(current_user),
+def patch_planning_state(payload: PlanningDeltaPayload, user: CurrentUser = Depends(require_area_writer),
                          x_planning_session_id: str | None = Header(default=None)):
     try:
         saved = save_planning_state({}, payload.expectedUpdatedAt, payload.force, payload.mode,
@@ -470,7 +498,7 @@ def patch_planning_state(payload: PlanningDeltaPayload, user: CurrentUser = Depe
 
 
 @app.put("/api/planning-state")
-def put_planning_state(payload: PlanningStatePayload, user: CurrentUser = Depends(current_user),
+def put_planning_state(payload: PlanningStatePayload, user: CurrentUser = Depends(require_area_writer),
                        x_planning_request_id: str | None = Header(default=None),
                        x_planning_session_id: str | None = Header(default=None)):
     try:
@@ -500,7 +528,7 @@ def put_planning_state(payload: PlanningStatePayload, user: CurrentUser = Depend
 
 
 @app.post("/api/planning-state/identity-resolution")
-def resolve_turning_identity(payload: TurningIdentityResolutionPayload, user: CurrentUser = Depends(current_user),
+def resolve_turning_identity(payload: TurningIdentityResolutionPayload, user: CurrentUser = Depends(require_area_writer),
                              x_planning_request_id: str | None = Header(default=None),
                              x_planning_session_id: str | None = Header(default=None)):
     try:
@@ -529,19 +557,19 @@ def get_scenario(scenario_id: str, user: CurrentUser = Depends(current_user)):
     return collaboration.get_scenario(scenario_id, user)
 
 @app.post("/api/scenarios", status_code=201)
-def post_scenario(payload: ScenarioPayload, user: CurrentUser = Depends(current_user)):
+def post_scenario(payload: ScenarioPayload, user: CurrentUser = Depends(require_area_writer)):
     return collaboration.save_scenario(payload.model_dump(), user, imported=True)
 
 @app.delete("/api/scenarios/{scenario_id}")
-def remove_scenario(scenario_id: str, revision: int = Query(ge=0), user: CurrentUser = Depends(current_user)):
+def remove_scenario(scenario_id: str, revision: int = Query(ge=0), user: CurrentUser = Depends(require_area_writer)):
     return collaboration.delete_scenario(scenario_id, revision, user)
 
 @app.post("/api/scenarios/{scenario_id}/fork", status_code=201)
-def fork_scenario(scenario_id: str, requestId: str | None = Query(default=None, min_length=1, max_length=128), user: CurrentUser = Depends(current_user)):
+def fork_scenario(scenario_id: str, requestId: str | None = Query(default=None, min_length=1, max_length=128), user: CurrentUser = Depends(require_area_writer)):
     return collaboration.fork_scenario(scenario_id, user, requestId)
 
 @app.post("/api/scenarios/{scenario_id}/share")
-def share_scenario(scenario_id: str, revision: int, shared: bool, user: CurrentUser = Depends(current_user)):
+def share_scenario(scenario_id: str, revision: int, shared: bool, user: CurrentUser = Depends(require_area_writer)):
     return collaboration.share_scenario(scenario_id, revision, shared, user)
 
 
@@ -587,23 +615,23 @@ class ScenarioFromWorldRequest(BaseModel):
     delta: dict
 
 @app.post("/api/scenarios/from-world", status_code=201)
-def create_scenario_from_world(payload: ScenarioFromWorldRequest, user: CurrentUser = Depends(current_user)):
+def create_scenario_from_world(payload: ScenarioFromWorldRequest, user: CurrentUser = Depends(require_area_writer)):
     return collaboration.create_scenario_from_world(payload.model_dump(), user)
 
 @app.patch("/api/scenarios/{scenario_id}")
-def patch_scenario(scenario_id: str, payload: ScenarioDeltaRequest, user: CurrentUser = Depends(current_user)):
+def patch_scenario(scenario_id: str, payload: ScenarioDeltaRequest, user: CurrentUser = Depends(require_area_writer)):
     return collaboration.patch_scenario(scenario_id, payload.model_dump(), user)
 
 @app.post("/api/scenarios/{scenario_id}/publication-preview")
-def publication_preview(scenario_id: str, payload: PublishPlanRequest, user: CurrentUser = Depends(current_user)):
+def publication_preview(scenario_id: str, payload: PublishPlanRequest, user: CurrentUser = Depends(require_area_writer)):
     return collaboration.publication_preview(scenario_id, payload.model_dump(), user)
 
 @app.post("/api/scenarios/{scenario_id}/publish")
-def publish_scenario(scenario_id: str, payload: PublishPlanRequest, user: CurrentUser = Depends(current_user)):
+def publish_scenario(scenario_id: str, payload: PublishPlanRequest, user: CurrentUser = Depends(require_area_writer)):
     return collaboration.publish_scenario(scenario_id, payload.model_dump(), user)
 
 @app.post("/api/production/commands")
-def production_command(payload: ProductionCommandRequest, user: CurrentUser = Depends(current_user)):
+def production_command(payload: ProductionCommandRequest, user: CurrentUser = Depends(require_area_writer)):
     try:
         return collaboration.production_command(payload.model_dump(), user)
     except ProtectedSettingsChange as error:

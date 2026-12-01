@@ -196,6 +196,13 @@ def init_database() -> None:
               role TEXT NOT NULL CHECK(role IN ('admin','operator','viewer','user')),
               updated_at TEXT NOT NULL
             );
+            CREATE TABLE IF NOT EXISTS app_user_area_roles (
+              email TEXT NOT NULL COLLATE NOCASE,
+              area TEXT NOT NULL CHECK(area IN ('torna','cubuk-filtre')),
+              role TEXT NOT NULL CHECK(role IN ('admin','operator','viewer','readonly')),
+              updated_at TEXT NOT NULL,
+              PRIMARY KEY (email, area)
+            );
             CREATE TABLE IF NOT EXISTS feedbacks (
               id TEXT PRIMARY KEY, author_id TEXT NOT NULL, author_name TEXT NOT NULL,
               page_path TEXT NOT NULL DEFAULT '', body TEXT NOT NULL,
@@ -322,6 +329,58 @@ def init_database() -> None:
 
 def _loads(value: str) -> Any:
     return json.loads(value)
+
+
+def migrate_saved_direct_gkm_route() -> None:
+    """Upgrade the live catalog atomically during application startup."""
+    with connection() as db:
+        db.execute("BEGIN IMMEDIATE")
+        row = db.execute("SELECT seed_json FROM planning_state WHERE state_key='default'").fetchone()
+        if row is None:
+            return
+        seed = _loads(row["seed_json"])
+        if not _migrate_saved_direct_gkm_route(seed):
+            return
+        timestamp = now_iso()
+        serialized = json.dumps(seed, ensure_ascii=False)
+        db.execute("UPDATE planning_state SET seed_json=?, updated_at=? WHERE state_key='default'",
+                   (serialized, timestamp))
+        _insert_planning_history(db, seed, serialized, timestamp, prefix="route-migration")
+
+
+def _migrate_saved_direct_gkm_route(seed: dict[str, Any]) -> bool:
+    if production_area.get() == "cubuk-filtre" or seed.get("productionArea") == "cubuk-filtre":
+        return False
+    master = seed.get("processMasterData")
+    if not isinstance(master, dict) or not isinstance(master.get("products"), list):
+        return False
+
+    def matches(row):
+        return isinstance(row, dict) and str(row.get("product", "")).strip().upper() == "R902719812"
+
+    product = next((row for row in master["products"] if matches(row)), None)
+    if not product or product.get("route"):
+        return False
+    from .collaboration import run_domain
+    # The browser and startup use the same decision. Historic facts stay in
+    # SQLite, so only the affected product and its open records cross the runtime.
+    relevant = {
+        "processMasterData": {"products": [product]},
+        "orders": [row for row in seed.get("orders") or [] if matches(row)],
+        "manualBatches": [row for row in seed.get("manualBatches") or [] if matches(row)],
+        "savedBatches": [row for row in seed.get("savedBatches") or [] if matches(row)],
+        "machines": [row for row in seed.get("machines") or [] if matches(row.get("currentJob"))],
+        "wipLots": [row for row in seed.get("wipLots") or [] if matches(row)],
+        "processCurrentJobs": [row for row in seed.get("processCurrentJobs") or [] if matches(row)],
+    }
+    result = run_domain({"action": "migrateSavedDirectGkmRoute", "seed": relevant})
+    if not result["result"]["changed"]:
+        return False
+    updated = result["seed"]["processMasterData"]["products"][0]
+    product.update(updated)
+    if result["seed"].get("planNeedsRecalculation"):
+        seed["planNeedsRecalculation"] = True
+    return True
 
 
 def order_details() -> list[dict[str, Any]]:
@@ -1129,6 +1188,60 @@ def app_user_role(email: str) -> str | None:
     with connection(shared=True) as db:
         row = db.execute("SELECT role FROM app_user_roles WHERE email=?", (normalized,)).fetchone()
     return str(row["role"]) if row else None
+
+
+def app_user_area_roles(email: str) -> dict[str, str]:
+    normalized = email.strip().lower()
+    if not normalized:
+        return {}
+    try:
+        with connection(shared=True) as db:
+            rows = db.execute(
+                "SELECT area, role FROM app_user_area_roles WHERE email=?",
+                (normalized,),
+            ).fetchall()
+    except sqlite3.OperationalError:
+        return {}
+    return {str(row["area"]): str(row["role"]) for row in rows}
+
+
+def list_app_user_area_roles() -> list[dict[str, Any]]:
+    with connection(shared=True) as db:
+        rows = db.execute(
+            "SELECT email, area, role, updated_at FROM app_user_area_roles ORDER BY email COLLATE NOCASE, area"
+        ).fetchall()
+    grouped: dict[str, dict[str, Any]] = {}
+    for row in rows:
+        email = str(row["email"]).strip().lower()
+        entry = grouped.setdefault(email, {"email": email, "roles": {}, "updatedAt": str(row["updated_at"])})
+        entry["roles"][str(row["area"])] = str(row["role"])
+        if str(row["updated_at"]) > entry["updatedAt"]:
+            entry["updatedAt"] = str(row["updated_at"])
+    return list(grouped.values())
+
+
+def set_app_user_area_role(email: str, area: str, role: str | None) -> dict[str, str]:
+    normalized = email.strip().lower()
+    if not normalized or "@" not in normalized:
+        raise ValueError("Geçerli bir e-posta adresi girin.")
+    if area not in ("torna", "cubuk-filtre"):
+        raise ValueError("Geçersiz üretim alanı.")
+    with connection(shared=True) as db:
+        if not role or role == "default":
+            db.execute("DELETE FROM app_user_area_roles WHERE email=? AND area=?", (normalized, area))
+        else:
+            if role not in ("admin", "operator", "viewer", "readonly"):
+                raise ValueError("Geçersiz alan yetkisi.")
+            db.execute(
+                """
+                INSERT INTO app_user_area_roles(email, area, role, updated_at)
+                VALUES(?, ?, ?, ?)
+                ON CONFLICT(email, area) DO UPDATE SET role=excluded.role, updated_at=excluded.updated_at
+                """,
+                (normalized, area, role, now_iso()),
+            )
+        rows = db.execute("SELECT area, role FROM app_user_area_roles WHERE email=?", (normalized,)).fetchall()
+    return {str(row["area"]): str(row["role"]) for row in rows}
 
 
 def feedback_record(db: sqlite3.Connection, feedback_id: str) -> dict[str, Any] | None:

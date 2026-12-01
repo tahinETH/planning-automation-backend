@@ -8,7 +8,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel, ConfigDict, Field
 
 from . import database as store
-from .auth import CurrentUser, current_user, require_admin
+from .auth import CurrentUser, current_user, require_admin, require_area_writer
 from .product_type_deletion import product_type_deletion_blockers, remove_unused_product_type
 
 router = APIRouter(prefix="/api/type-requests", tags=["type-requests"])
@@ -64,7 +64,7 @@ def list_type_requests(limit: int = Query(50, ge=1, le=100), offset: int = Query
 
 
 @router.post("")
-def create_type_request(payload: CreateTypeRequest, user: CurrentUser = Depends(current_user)):
+def create_type_request(payload: CreateTypeRequest, user: CurrentUser = Depends(require_area_writer)):
     product, reason = payload.product.strip().upper(), payload.reason.strip()
     if not reason or not re.fullmatch(r"[A-Z0-9._/-]{1,128}", product):
         raise HTTPException(422, "Geçerli tip kodu ve talep açıklaması girin.")

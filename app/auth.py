@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
 from functools import lru_cache
 import logging
@@ -12,7 +12,8 @@ from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from jwt import PyJWKClient
 
 from .config import settings
-from .database import app_user_role
+from .database import app_user_area_roles, app_user_role
+from .production_area import production_area
 
 
 bearer = HTTPBearer(auto_error=False)
@@ -30,14 +31,16 @@ class CurrentUser:
     name: str
     email: str
     role: AppRole
+    read_only: bool = False
+    area_roles: dict[str, str] = field(default_factory=dict)
 
     @property
     def is_admin(self) -> bool:
-        return self.role == "admin"
+        return self.role == "admin" and not self.read_only
 
     @property
     def can_publish_plan(self) -> bool:
-        return self.role in ("admin", "operator")
+        return self.role in ("admin", "operator") and not self.read_only
 
 
 def _normalize_role(value: Any) -> AppRole | None:
@@ -158,9 +161,31 @@ def current_user(credentials: HTTPAuthorizationCredentials | None = Depends(bear
     metadata_candidates = (claims.get("metadata"), claims.get("public_metadata"), claims.get("publicMetadata"))
     claimed_role = next((metadata.get("role") for metadata in metadata_candidates if isinstance(metadata, dict) and metadata.get("role")), None)
     email = _claim_text(claims, "primaryEmail") or _claim_text(claims, "email")
-    role = resolve_role(user_id, claimed_role, lambda: app_user_role(email))
+    base_role = resolve_role(user_id, claimed_role, lambda: app_user_role(email))
+    area_roles = {} if base_role == "admin" else app_user_area_roles(email)
+    active_area = production_area.get()
+    area_override = area_roles.get(active_area)
+    read_only = False
+    effective_role: AppRole = base_role
+    if base_role != "admin" and area_override:
+        if area_override == "readonly":
+            effective_role = "viewer"
+            read_only = True
+        else:
+            normalized_override = _normalize_role(area_override)
+            if normalized_override:
+                effective_role = normalized_override
     name = _claim_text(claims, "fullName") or _claim_text(claims, "name") or email or "Selsa Kullanıcısı"
-    return CurrentUser(id=user_id, name=name, email=email, role=role)
+    return CurrentUser(id=user_id, name=name, email=email, role=effective_role, read_only=read_only, area_roles=area_roles)
+
+
+def require_area_writer(user: CurrentUser = Depends(current_user)) -> CurrentUser:
+    if user.read_only:
+        raise HTTPException(
+            status_code=403,
+            detail="Bu üretim alanında yalnızca salt okunur yetkiniz var. Değişiklik yapılamaz.",
+        )
+    return user
 
 
 def require_admin(user: CurrentUser = Depends(current_user)) -> CurrentUser:

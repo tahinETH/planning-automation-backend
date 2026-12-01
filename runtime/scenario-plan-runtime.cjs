@@ -122,7 +122,19 @@ function routedDeliveryReadyAt(seed, routeCompletionSerial, family, lastProcess 
 }
 
 // lib/shared-charge.ts
-function allocateSharedQuantity(quantity, resources) {
+function splitByMaxBatchSize(quantity, maxBatchSize) {
+  if (!Number.isSafeInteger(quantity) || quantity <= 0) return [];
+  if (!Number.isSafeInteger(maxBatchSize) || maxBatchSize <= 0 || quantity <= maxBatchSize) return [quantity];
+  const parts = [];
+  let remaining = quantity;
+  while (remaining > 0) {
+    const chunk = Math.min(maxBatchSize, remaining);
+    parts.push(chunk);
+    remaining -= chunk;
+  }
+  return parts;
+}
+function allocateSharedQuantity(quantity, resources, options = {}) {
   if (!Number.isSafeInteger(quantity) || quantity <= 0 || !resources.length) return void 0;
   const limits = resources.filter((item) => Number.isFinite(item.start) && Number.isFinite(item.end) && item.end > item.start);
   if (!limits.length) return void 0;
@@ -134,16 +146,59 @@ function allocateSharedQuantity(quantity, resources) {
     if (limits.reduce((sum, item) => sum + capacity(item, middle), 0) >= quantity) high = middle;
     else low = middle;
   }
-  let left = quantity;
-  const allocations = limits.flatMap((item) => {
-    const count = Math.min(left, capacity(item, high));
-    if (!count) return [];
-    const timing = item.timing(count);
-    if (!Number.isFinite(timing.end) || timing.end > item.end + 1e-6) return [];
-    left -= count;
-    return [{ resource: item.resource, quantity: count, ...timing }];
-  });
-  return left === 0 ? allocations : void 0;
+  const rawCounts = [];
+  let rawLeft = quantity;
+  for (const item of limits) {
+    const count = Math.min(rawLeft, capacity(item, high));
+    rawCounts.push(count);
+    rawLeft -= count;
+  }
+  if (rawLeft !== 0) return void 0;
+  const buildResult = (counts) => {
+    let total = 0;
+    const allocations = [];
+    for (let i = 0; i < limits.length; i += 1) {
+      const count = counts[i];
+      if (!count) continue;
+      const timing = limits[i].timing(count);
+      if (!Number.isFinite(timing.end) || timing.end > limits[i].end + 1e-6) return void 0;
+      total += count;
+      allocations.push({ resource: limits[i].resource, quantity: count, ...timing });
+    }
+    return total === quantity ? allocations : void 0;
+  };
+  const step = options.step ?? 100;
+  if (step > 1 && quantity >= step && limits.length > 1) {
+    const floored = rawCounts.map((count) => Math.floor(count / step) * step);
+    let remainder = quantity - floored.reduce((sum, value) => sum + value, 0);
+    const rounded = [...floored];
+    const order = limits.map((item, index) => ({ index, frac: rawCounts[index] - floored[index], raw: rawCounts[index], maxCap: capacity(item, item.end) })).sort((a, b) => b.frac - a.frac || b.raw - a.raw || a.index - b.index);
+    const canAccept = (index, add) => {
+      const candidate = rounded[index] + add;
+      if (candidate > capacity(limits[index], limits[index].end)) return false;
+      const timing = limits[index].timing(candidate);
+      return Number.isFinite(timing.end) && timing.end <= limits[index].end + 1e-6;
+    };
+    while (remainder >= step) {
+      const picked = order.find((entry) => canAccept(entry.index, step));
+      if (!picked) break;
+      rounded[picked.index] += step;
+      remainder -= step;
+      order.push(order.splice(order.indexOf(picked), 1)[0]);
+    }
+    if (remainder > 0) {
+      const picked = order.find((entry) => canAccept(entry.index, remainder));
+      if (picked) {
+        rounded[picked.index] += remainder;
+        remainder = 0;
+      }
+    }
+    if (remainder === 0) {
+      const roundedResult = buildResult(rounded);
+      if (roundedResult) return roundedResult;
+    }
+  }
+  return buildResult(rawCounts);
 }
 
 // lib/process-lead-time.ts
@@ -1562,39 +1617,15 @@ var process_master_data_default = {
     {
       product: "R902719812",
       family: "piston",
+      route: [
+        "turning",
+        "gkm"
+      ],
       processes: [
         {
-          process: "drilling",
+          process: "gkm",
           sequence: 1,
           waitWorkdaysBefore: 0,
-          setupKey: "\xD82,5",
-          resourcePriority: [
-            "D-01",
-            "D-02"
-          ],
-          unitsPerShift: {
-            "D-01": 1586,
-            "D-02": 793
-          }
-        },
-        {
-          process: "deburring",
-          sequence: 2,
-          waitWorkdaysBefore: 0,
-          setupKey: "--",
-          resourcePriority: [
-            "B-01-S1",
-            "B-01-S2"
-          ],
-          unitsPerShift: {
-            "B-01-S1": 1338,
-            "B-01-S2": 1338
-          }
-        },
-        {
-          process: "gkm",
-          sequence: 3,
-          waitWorkdaysBefore: 1,
           setupKey: "GKM",
           resourcePriority: [
             "V-01",
@@ -5422,6 +5453,40 @@ function scheduleStage(seed, master, process2, sources, operationsByKey, warning
       });
       continue;
     }
+    const maxSplitSize = seed.productionArea === "cubuk-filtre" && !currentJob ? seed.processMasterData?.processMaxBatchSizes?.[process2] ?? (process2 === "form-grinding" ? 5e3 : 0) : 0;
+    if (maxSplitSize > 0 && operation.quantity > maxSplitSize) {
+      const chunks = splitByMaxBatchSize(operation.quantity, maxSplitSize);
+      const sharedCharge = sourceSharedCharge(source) ?? { id: source.id, quantity: source.quantity };
+      const calendar = processCalendarSeed(seed, chosen.resource.id);
+      const machine = { id: chosen.resource.id, shiftFactor: chosen.resource.defaultShifts, finishOffset: 0 };
+      const shiftHours = getSetupSettings(seed).shiftHours;
+      let cursor = chosen.start;
+      const splitOps = [];
+      for (let chunkIndex = 0; chunkIndex < chunks.length; chunkIndex += 1) {
+        const chunkQty = chunks[chunkIndex];
+        const chunkSetup = chunkIndex === 0 ? chosen.setupHours : 0;
+        const chunkRun = chunkQty / chosen.unitsPerShift * shiftHours;
+        const chunkTimeline = addMachineCapacityHours(calendar, machine, cursor, chunkSetup + chunkRun);
+        splitOps.push({
+          ...operation,
+          sharedCharge,
+          parallelPortion: true,
+          id: `${source.id}:${process2}:p${chunkIndex + 1}`,
+          quantity: chunkQty,
+          setupHours: chunkSetup,
+          runHours: chunkRun,
+          start: chunkTimeline.start,
+          end: chunkTimeline.end
+        });
+        cursor = chunkTimeline.end;
+      }
+      for (const portion of splitOps) scheduled.push(portion);
+      if (process2 === "form-grinding" && !formResources.has(sourceChargeKey(source))) formResources.set(sourceChargeKey(source), chosen.resource.id);
+      const lastPortion = splitOps[splitOps.length - 1];
+      operationsByKey.set(`${source.id}:${process2}`, { ...operation, start: splitOps[0].start, end: lastPortion.end });
+      if (chosen.gapIndex < 0) queueByResource.set(chosen.resource.id, { tail: lastPortion.end, ...nextSetup });
+      continue;
+    }
     scheduled.push(operation);
     if (process2 === "form-grinding" && seed.productionArea === "cubuk-filtre" && !formResources.has(sourceChargeKey(source))) formResources.set(sourceChargeKey(source), operation.resourceId);
     if (override?.routeMode === "keep" && !currentJob && (Math.abs(operation.start - (override.preservedStart ?? override.requestedStart)) > 1e-8 || Math.abs(operation.end - (override.preservedEnd ?? operation.end)) > 1e-8)) warnings.push({ code: "placement-conflict", product: source.product, batchId: source.id, message: `${source.workOrder || source.product} \xB7 ${processLabelForError(process2)} mevcut yerle\u015Fimi de\u011Fi\u015Fen girdilerle korunam\u0131yor. \xDCretim ak\u0131\u015F\u0131n\u0131 d\xFCzenle ile yeniden inceleyin.` });
@@ -6586,6 +6651,22 @@ function normalizePlanningScope(scope) {
   periodRange(scope);
   return { startPeriod: scope.startPeriod, endPeriod: scope.endPeriod };
 }
+function migrateSavedDirectGkmRoute(seed) {
+  const master = seed.processMasterData;
+  if (seed.productionArea === "cubuk-filtre" || !master) return false;
+  const matches = (item) => item.product.trim().toUpperCase() === "R902719812";
+  const product = master.products.find(matches);
+  if (!product || product.family !== "piston" || product.route || product.processes.length !== 3) return false;
+  const [drilling, deburring, gkm] = [...product.processes].sort((a, b) => a.sequence - b.sequence);
+  if (drilling.process !== "drilling" || deburring.process !== "deburring" || gkm.process !== "gkm") return false;
+  const skipped = (process2) => process2 === "drilling" || process2 === "deburring";
+  const hasOpenWork = seed.wipLots?.some((lot) => matches(lot) && lot.availableQuantity > 0 && (skipped(lot.nextProcess ?? nextProcessForWipStage(lot.stage)) || skipped(lot.heldNextProcess ?? (lot.heldFromStage && nextProcessForWipStage(lot.heldFromStage))))) || seed.processCurrentJobs?.some((job) => matches(job) && skipped(job.process));
+  if (hasOpenWork) return false;
+  product.route = ["turning", "gkm"];
+  product.processes = [{ ...gkm, sequence: 1, waitWorkdaysBefore: gkm.waitWorkdaysBefore === 1 ? 0 : gkm.waitWorkdaysBefore }];
+  if (seed.orders?.some(matches) || seed.manualBatches?.some(matches) || seed.savedBatches?.some(matches) || seed.machines?.some((machine) => matches(machine.currentJob) && machine.currentJob.quantity > 0) || seed.wipLots?.some((lot) => matches(lot) && lot.availableQuantity > 0)) seed.planNeedsRecalculation = true;
+  return true;
+}
 function migratePlanningSeed(seed, fallbackPeriod = LEGACY_ORDER_PERIOD) {
   if (!isPeriodId(fallbackPeriod)) throw new Error(`Ge\xE7ersiz ge\xE7i\u015F d\xF6nemi: ${fallbackPeriod}`);
   const copy = JSON.parse(JSON.stringify(seed));
@@ -6601,6 +6682,7 @@ function migratePlanningSeed(seed, fallbackPeriod = LEGACY_ORDER_PERIOD) {
   if (copy.productionArea !== "cubuk-filtre" && (previousSchemaVersion < PROCESS_MASTER_DATA_VERSION || !copy.processMasterData)) {
     copy.processMasterData = cloneFoundationalProcessMasterData();
   }
+  migrateSavedDirectGkmRoute(copy);
   if (copy.processMasterData) {
     copy.processMasterData.products = copy.processMasterData.products.map((product) => ({
       ...product,
