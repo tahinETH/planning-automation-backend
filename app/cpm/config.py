@@ -110,6 +110,9 @@ def verify_collector_token(config: CpmConfig, provided: str | None) -> None:
         raise CpmError("collector-unauthorized", "CPM toplayıcı kimlik doğrulaması başarısız.", status_code=401)
 
 
+CPM_PHASE1_PILOT_TURNING_MACHINE_IDS: frozenset[str] = frozenset({"C-01", "C-10", "C-13"})
+
+
 def validate_store_path(path: Path) -> None:
     """Reject any path aliasing either operational planning database."""
     base = settings.database_path
@@ -123,3 +126,31 @@ def validate_store_path(path: Path) -> None:
             raise CpmError("unsafe-store-path", "CPM deposu planlama veritabanı ile aynı dosya olamaz.", status_code=500)
         if path.exists() and protected.exists() and path.samefile(protected):
             raise CpmError("unsafe-store-path", "CPM deposu planlama veritabanı ile aynı dosya olamaz.", status_code=500)
+
+
+def validate_cpm_pilot_command(area: str, command: dict) -> None:
+    """Enforce Phase 1 CPM pilot scope on production commands unless CPM_PILOT_MODE=unrestricted."""
+    mode = os.getenv("CPM_PILOT_MODE", "phase-1").strip().lower()
+    if mode == "unrestricted":
+        return
+    kind = str(command.get("kind") or "")
+    if kind not in {"syncCpmTurningProgress", "syncCpmSharedChargeCompletions", "syncCpmWipLots"}:
+        return
+    if kind == "syncCpmWipLots":
+        raise ValueError(
+            "Faz 1 CPM pilot kapsamında Yarı mamül otomatik ilerletme kapalıdır (yalnız salt okunur CPM Test izlemesi açıktır)."
+        )
+    if kind == "syncCpmSharedChargeCompletions":
+        raise ValueError("Faz 1 CPM pilot kapsamında ortak şarj otomatik tamamlama kapalıdır.")
+    if area != "torna":
+        raise ValueError("Faz 1 CPM pilot kapsamında Çubuk Filtre Torna otomatik eşitlemesi kapalıdır.")
+    args = command.get("args") or []
+    updates = args[0] if args and isinstance(args[0], list) else []
+    for item in updates:
+        if not isinstance(item, dict):
+            continue
+        mid = str(item.get("machineId") or "").strip().upper()
+        if mid not in CPM_PHASE1_PILOT_TURNING_MACHINE_IDS:
+            raise ValueError(
+                f"Faz 1 CPM pilot kapsamında yalnız C-01, C-10 ve C-13 tezgâhları eşitlenebilir ({mid or 'bilinmeyen'} kapsam dışı)."
+            )

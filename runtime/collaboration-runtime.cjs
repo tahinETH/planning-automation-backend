@@ -12490,10 +12490,55 @@ function saveChargeJourneyNote(seed, input, updatedAt = (/* @__PURE__ */ new Dat
   return saved;
 }
 
+// lib/cpm-pilot-scope.ts
+var CPM_PHASE1_PILOT_TURNING_MACHINE_IDS = ["C-01", "C-10", "C-13"];
+var CPM_PHASE1_PILOT_SCOPE = {
+  id: "phase-1-pilot",
+  label: "Faz 1 Pilot: Torna (C-01, C-10, C-13) \xB7 Stoklar & Hammadde",
+  turningMachineIdsByArea: {
+    torna: CPM_PHASE1_PILOT_TURNING_MACHINE_IDS,
+    "cubuk-filtre": []
+  },
+  stockReconciliationAreas: ["torna"],
+  rawMaterialSyncAreas: ["torna"],
+  wipSyncAreas: []
+};
+var CPM_UNRESTRICTED_SCOPE = {
+  id: "unrestricted",
+  label: "Tam Kapsam",
+  turningMachineIdsByArea: {
+    torna: null,
+    "cubuk-filtre": null
+  },
+  stockReconciliationAreas: ["torna", "cubuk-filtre"],
+  rawMaterialSyncAreas: ["torna", "cubuk-filtre"],
+  wipSyncAreas: ["torna", "cubuk-filtre"]
+};
+function resolvedArea(area) {
+  return area === "cubuk-filtre" ? "cubuk-filtre" : "torna";
+}
+function isCpmAreaTurningEnabled(area, scope = CPM_PHASE1_PILOT_SCOPE) {
+  const allowed = scope.turningMachineIdsByArea[resolvedArea(area)];
+  if (allowed === null) return true;
+  return Array.isArray(allowed) && allowed.length > 0;
+}
+function isCpmTurningMachineInPilot(area, machineId, scope = CPM_PHASE1_PILOT_SCOPE) {
+  const allowed = scope.turningMachineIdsByArea[resolvedArea(area)];
+  if (allowed === null) return true;
+  if (!Array.isArray(allowed) || allowed.length === 0) return false;
+  const norm = machineId.trim().toUpperCase();
+  return allowed.some((id) => id.trim().toUpperCase() === norm);
+}
+
 // lib/cpm-turning-sync.ts
-function applyCpmTurningProgressSync(seed, result, updates, nowSerial = factoryNowSerial()) {
+function applyCpmTurningProgressSync(seed, result, updates, nowSerial = factoryNowSerial(), options) {
   if (!Array.isArray(updates) || updates.length === 0) {
     throw new Error("E\u015Fitlenecek CPM torna ilerleme kayd\u0131 bulunamad\u0131.");
+  }
+  const scope = options?.pilotScope ?? CPM_UNRESTRICTED_SCOPE;
+  const seedArea = seed.productionArea ?? "torna";
+  if (!isCpmAreaTurningEnabled(seedArea, scope)) {
+    throw new Error("Bu \xFCretim alan\u0131 mevcut CPM pilot kapsam\u0131nda Torna otomatik e\u015Fitlemesine kapal\u0131d\u0131r.");
   }
   const seenMachines = /* @__PURE__ */ new Set();
   let nextSeed = structuredClone(seed);
@@ -12502,6 +12547,9 @@ function applyCpmTurningProgressSync(seed, result, updates, nowSerial = factoryN
   for (const update of updates) {
     if (!update || typeof update !== "object") {
       throw new Error("Ge\xE7ersiz CPM torna ilerleme kayd\u0131.");
+    }
+    if (!isCpmTurningMachineInPilot(seedArea, update.machineId, scope)) {
+      throw new Error(`${update.machineId} tezgah\u0131 aktif CPM pilot kapsam\u0131 d\u0131\u015F\u0131ndad\u0131r.`);
     }
     if (seenMachines.has(update.machineId)) {
       throw new Error(`${update.machineId} i\xE7in yinelenen CPM torna ilerleme kayd\u0131 g\xF6nderildi.`);

@@ -645,6 +645,7 @@ def test_wave3_filter_production_commands_turning_and_fason_wip(cpm_env, monkeyp
     from app.config import settings
     from app.production_area import production_area
 
+    monkeypatch.setenv("CPM_PILOT_MODE", "unrestricted")
     monkeypatch.setitem(settings.__dict__, "database_path", tmp_path / "planning.sqlite")
     monkeypatch.setitem(settings.__dict__, "upload_dir", tmp_path / "uploads")
 

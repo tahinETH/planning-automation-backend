@@ -260,7 +260,8 @@ def test_wave2_sync_cpm_turning_progress_command_idempotency_and_roles(wave_work
     assert stale_resp.status_code == 409
 
 
-def test_wave2_sync_cpm_wip_lots_command_stage_and_scrap(wave_workspace: TestClient):
+def test_wave2_sync_cpm_wip_lots_command_stage_and_scrap(wave_workspace: TestClient, monkeypatch):
+    monkeypatch.setenv("CPM_PILOT_MODE", "unrestricted")
     world = db.planning_state()
     seed = deepcopy(world["seed"])
     seed["productionHistory"] = [
@@ -442,3 +443,135 @@ def test_wave2_sync_cpm_wip_lots_command_stage_and_scrap(wave_workspace: TestCli
     movement_kinds = {m["kind"] for m in updated_seed.get("wipMovements", [])}
     assert "process-completed" in movement_kinds
     assert "scrapped" in movement_kinds
+
+
+def test_phase1_pilot_scope_enforces_c01_c10_c13_and_blocks_wip_and_filter_commands(wave_workspace: TestClient):
+    """Default CPM_PILOT_MODE=phase-1 allows C-01/C-10/C-13 turning sync and rejects non-pilot machines, WIP sync, and Çubuk Filtre CPM commands."""
+    world = db.planning_state()
+    seed = deepcopy(world["seed"])
+    prod = seed["products"][0]["product"]
+    by_id = {m["id"]: m for m in seed["machines"]}
+    for mid, wo in (("C-10", "320-2600884"), ("C-02", "320-2600748")):
+        by_id[mid]["currentJob"] = {
+            "workOrder": wo,
+            "product": prod,
+            "quantity": 2010,
+            "originalQuantity": 2010,
+            "remainingQuantity": 2010,
+            "start": 46266,
+            "end": 46269,
+            "dailyRate": 700,
+            "diameter": "Ø 19,8",
+        }
+    db.save_planning_state(
+        seed,
+        world["updatedAt"],
+        mode="operational",
+        can_manage_settings=True,
+        flow_settings_version=1,
+        route_placement_version=1,
+        production_split_version=1,
+        process_wait_settings_version=1,
+        stock_planning_version=1,
+        monthly_planning_version=1,
+    )
+
+    # 1. Pilot machine C-10 succeeds (200 OK)
+    basis_1 = _expected_basis(db.planning_state()["seed"])
+    c10_resp = wave_workspace.post(
+        "/api/production/commands",
+        headers=_headers("operator"),
+        json={
+            "requestId": "pilot-c10-ok",
+            "expectedBasis": basis_1,
+            "command": {
+                "kind": "syncCpmTurningProgress",
+                "args": [
+                    [
+                        {
+                            "machineId": "C-10",
+                            "machineName": by_id["C-10"]["name"],
+                            "product": prod,
+                            "workOrder": "320-2600884",
+                            "assignedQty": 2010,
+                            "currentRemaining": 2010,
+                            "nextRemaining": 986,
+                            "cpmProducedQty": 1024,
+                            "cpmCapturedAt": "2026-11-30T15:00:00+03:00",
+                            "nextProvenance": {
+                                "source": "cpm-auto",
+                                "cpmCapturedAt": "2026-11-30T15:00:00+03:00",
+                                "cpmValue": 986,
+                            },
+                        }
+                    ]
+                ],
+            },
+        },
+    )
+    assert c10_resp.status_code == 200, c10_resp.text
+
+    # 2. Non-pilot machine C-02 is rejected with 422 and leaves C-02 unchanged
+    basis_2 = _expected_basis(db.planning_state()["seed"])
+    c02_resp = wave_workspace.post(
+        "/api/production/commands",
+        headers=_headers("operator"),
+        json={
+            "requestId": "pilot-c02-deny",
+            "expectedBasis": basis_2,
+            "command": {
+                "kind": "syncCpmTurningProgress",
+                "args": [
+                    [
+                        {
+                            "machineId": "C-02",
+                            "machineName": by_id["C-02"]["name"],
+                            "product": prod,
+                            "workOrder": "320-2600748",
+                            "assignedQty": 2010,
+                            "currentRemaining": 2010,
+                            "nextRemaining": 639,
+                            "cpmProducedQty": 1371,
+                            "cpmCapturedAt": "2026-11-30T15:00:00+03:00",
+                            "nextProvenance": {
+                                "source": "cpm-auto",
+                                "cpmCapturedAt": "2026-11-30T15:00:00+03:00",
+                                "cpmValue": 639,
+                            },
+                        }
+                    ]
+                ],
+            },
+        },
+    )
+    assert c02_resp.status_code == 422
+    assert "C-01, C-10 ve C-13" in c02_resp.text
+    after_deny = {m["id"]: m for m in db.planning_state()["seed"]["machines"]}
+    assert after_deny["C-02"]["currentJob"]["remainingQuantity"] == 2010
+    assert after_deny["C-10"]["currentJob"]["remainingQuantity"] == 986
+
+    # 3. syncCpmWipLots is rejected in Phase 1 pilot with 422
+    wip_deny = wave_workspace.post(
+        "/api/production/commands",
+        headers=_headers("admin"),
+        json={
+            "requestId": "pilot-wip-deny",
+            "expectedBasis": basis_2,
+            "command": {"kind": "syncCpmWipLots", "args": [{}, []]},
+        },
+    )
+    assert wip_deny.status_code == 422
+    assert "Faz 1 CPM pilot" in wip_deny.text
+
+    # 4. syncCpmSharedChargeCompletions is rejected in Phase 1 pilot with 422
+    sc_deny = wave_workspace.post(
+        "/api/production/commands",
+        headers=_headers("admin"),
+        json={
+            "requestId": "pilot-sc-deny",
+            "expectedBasis": basis_2,
+            "command": {"kind": "syncCpmSharedChargeCompletions", "args": [[]]},
+        },
+    )
+    assert sc_deny.status_code == 422
+    assert "Faz 1 CPM pilot" in sc_deny.text

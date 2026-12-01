@@ -34,6 +34,7 @@ from .production_sync import production_snapshot, production_sync_status_payload
 from .ravi.routes import router as ravi_router
 from .type_requests import router as type_requests_router
 from .parameter_sheet import router as parameter_sheet_router
+from .cpm.config import validate_cpm_pilot_command
 from .cpm.routes import router as cpm_router
 
 
@@ -633,6 +634,7 @@ def publish_scenario(scenario_id: str, payload: PublishPlanRequest, user: Curren
 @app.post("/api/production/commands")
 def production_command(payload: ProductionCommandRequest, user: CurrentUser = Depends(require_area_writer)):
     try:
+        validate_cpm_pilot_command(production_area.get(), payload.command)
         return collaboration.production_command(payload.model_dump(), user)
     except ProtectedSettingsChange as error:
         raise HTTPException(403, str(error)) from error
