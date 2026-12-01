@@ -4,6 +4,8 @@ from zoneinfo import ZoneInfo
 import math
 import re
 
+from .cpm_provenance import is_valid_iso_timestamp, validate_cpm_provenance
+
 MAX_INTEGER = 9007199254740991
 
 def _integer(value):
@@ -62,6 +64,19 @@ def validate_stock_planning(seed):
                     raise ValueError("Stok adedi / ıskarta oranı geçersiz.")
         if any(row["quantity"] for row in data["opening"]) and (not _date(data.get("openingDate")) or date.fromisoformat(data["openingDate"]) > datetime.now(ZoneInfo("Europe/Istanbul")).date()):
             raise ValueError("Stok sayım tarihi geçersiz.")
+        if "cpmReconciledAt" in data and not is_valid_iso_timestamp(data["cpmReconciledAt"]):
+            raise ValueError("CPM stok uzlaştırma zamanı geçersiz.")
+        if "openingProvenance" in data:
+            prov_map = data["openingProvenance"]
+            if not isinstance(prov_map, dict) or len(prov_map) > 2000:
+                raise ValueError("Stok kaynak bilgisi geçersiz.")
+            for key, prov in prov_map.items():
+                if not isinstance(key, str) or ":" not in key:
+                    raise ValueError("Stok kaynak anahtarı geçersiz.")
+                group_id, product = key.split(":", 1)
+                if group_id not in groups or product not in products:
+                    raise ValueError("Stok kaynak grubu / ürünü geçersiz.")
+                validate_cpm_provenance(prov)
     if seed.get("filterMonthlyPlan") is not None:
         plan = seed["filterMonthlyPlan"]
         twelve = lambda values: isinstance(values, list) and len(values) == 12

@@ -2,6 +2,8 @@
 from datetime import date
 import math
 
+from .cpm_provenance import is_valid_iso_timestamp, validate_cpm_provenance
+
 
 def initial_raw_material_settings() -> dict:
     return {"scrapPercent": 2, "stockDate": "", "stocks": []}
@@ -21,6 +23,8 @@ def validate_raw_material_settings(value: object) -> None:
                 raise ValueError()
         except ValueError:
             raise ValueError("Güncelleme tarihi geçersiz.") from None
+    if "lastCpmSyncedAt" in value and not is_valid_iso_timestamp(value["lastCpmSyncedAt"]):
+        raise ValueError("CPM senkronizasyon zamanı geçersiz.")
     codes = set()
     for row in stocks:
         if not isinstance(row, dict):
@@ -30,4 +34,6 @@ def validate_raw_material_settings(value: object) -> None:
                 or "kg" not in row or (kg is not None and (isinstance(kg, bool) or not isinstance(kg, (int, float))
                 or not math.isfinite(kg) or kg < 0))):
             raise ValueError("Hammadde kodları benzersiz, stoklar sıfır veya pozitif kg olmalıdır.")
+        if "provenance" in row:
+            validate_cpm_provenance(row["provenance"])
         codes.add(code)

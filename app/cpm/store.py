@@ -14,7 +14,7 @@ from typing import Any, Iterator
 import uuid
 
 from .alerts import notify_cpm_error, notify_cpm_recovered
-from .config import CpmConfig, CpmError, validate_store_path
+from .config import CpmConfig, CpmError, SUPPORTED_CPM_AREAS, validate_store_path
 from .models import (
     CpmCollectorFailurePayload,
     CpmCollectorHeartbeatPayload,
@@ -125,16 +125,41 @@ def _init_schema(conn: sqlite3.Connection) -> None:
             ON cpm_refresh_requests(area, requested_at DESC);
 
         CREATE TABLE IF NOT EXISTS cpm_collector_heartbeats (
-            collector_id TEXT PRIMARY KEY,
+            collector_id TEXT NOT NULL,
             area TEXT NOT NULL,
             last_seen_at TEXT NOT NULL,
             vpn_connected INTEGER NOT NULL,
             interval_seconds INTEGER NOT NULL,
             next_scheduled_at TEXT,
-            last_error TEXT
+            last_error TEXT,
+            PRIMARY KEY (collector_id, area)
         );
         """
     )
+    hb_cols = conn.execute("PRAGMA table_info(cpm_collector_heartbeats)").fetchall()
+    area_col = next((col for col in hb_cols if col["name"] == "area"), None)
+    if area_col is not None and area_col["pk"] == 0:
+        conn.executescript(
+            """
+            CREATE TABLE cpm_collector_heartbeats_new (
+                collector_id TEXT NOT NULL,
+                area TEXT NOT NULL,
+                last_seen_at TEXT NOT NULL,
+                vpn_connected INTEGER NOT NULL,
+                interval_seconds INTEGER NOT NULL,
+                next_scheduled_at TEXT,
+                last_error TEXT,
+                PRIMARY KEY (collector_id, area)
+            );
+            INSERT INTO cpm_collector_heartbeats_new (
+                collector_id, area, last_seen_at, vpn_connected, interval_seconds, next_scheduled_at, last_error
+            )
+            SELECT collector_id, area, last_seen_at, vpn_connected, interval_seconds, next_scheduled_at, last_error
+            FROM cpm_collector_heartbeats;
+            DROP TABLE cpm_collector_heartbeats;
+            ALTER TABLE cpm_collector_heartbeats_new RENAME TO cpm_collector_heartbeats;
+            """
+        )
 
 
 @contextmanager
@@ -434,8 +459,7 @@ def record_heartbeat(config: CpmConfig, hb: CpmCollectorHeartbeatPayload) -> dic
             INSERT INTO cpm_collector_heartbeats (
                 collector_id, area, last_seen_at, vpn_connected, interval_seconds, next_scheduled_at, last_error
             ) VALUES (?, ?, ?, ?, ?, ?, ?)
-            ON CONFLICT(collector_id) DO UPDATE SET
-                area = excluded.area,
+            ON CONFLICT(collector_id, area) DO UPDATE SET
                 last_seen_at = excluded.last_seen_at,
                 vpn_connected = excluded.vpn_connected,
                 interval_seconds = excluded.interval_seconds,
@@ -520,7 +544,7 @@ def _collector_status(conn: sqlite3.Connection, area: str, now: datetime) -> dic
 
 def get_status(config: CpmConfig, area: str) -> dict[str, Any]:
     now = _now_utc()
-    supported = area == "torna"
+    supported = area in SUPPORTED_CPM_AREAS
     if not supported:
         return {
             "enabled": True,

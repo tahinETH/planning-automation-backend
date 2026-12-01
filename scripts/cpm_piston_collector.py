@@ -36,8 +36,52 @@ DEFAULT_COLLECTOR_ID = "mac-vpn-collector"
 WORK_ORDER_LOOKBACK_DAYS = 45
 MAX_WORK_ORDERS = 1200
 
+VALID_AREAS = ("torna", "cubuk-filtre")
 EXCLUDED_SCRAP_DEPOTS = frozenset({"ISK", "149"})
 STAGE_ORDER = {"010": 1, "040": 2, "060": 3, "160": 4, "290": 5}
+FILTER_STAGE_ORDER = {
+    "011": 1,
+    "013": 2,
+    "010": 3,
+    "021": 4,
+    "031": 5,
+    "032": 6,
+    "180": 7,
+    "190": 8,
+    "020": 9,
+    "060": 10,
+    "080": 11,
+    "120": 12,
+    "130": 13,
+    "160": 14,
+    "161": 15,
+    "162": 16,
+    "101": 17,
+    "111": 18,
+    "290": 19,
+    "291": 20,
+    "292": 21,
+    "300": 22,
+}
+_FILTER_TURNING_CODES = ("011", "013", "010")
+_FILTER_FORM_FRONT_VERSIONS = frozenset({"010", "011", "013", "021", "031"})
+_FILTER_MILL_FRONT_VERSIONS = frozenset({"032", "180", "190", "020", "060", "080"})
+_FILTER_VISUAL_FRONT_VERSIONS = frozenset({"120", "130", "160", "161", "162", "101", "111"})
+_FILTER_COMPLETED_VERSIONS = frozenset({"", "290", "291", "292", "300"})
+_FILTER_STAGE_GROUPS: tuple[tuple[tuple[str, ...], str, str], ...] = (
+    (("011", "013", "010"), "not-started", "turning-in-progress"),
+    (("021",), "gtm-queue", "gtm-in-progress"),
+    (("031",), "diameter-grinding-queue", "diameter-grinding-in-progress"),
+    (("032",), "form-grinding-queue", "form-grinding-in-progress"),
+    (("180", "190"), "measuring-queue", "measuring-in-progress"),
+    (("020", "060", "080"), "milling-queue", "milling-in-progress"),
+    (("120",), "fason-heat-treatment", "fason-heat-treatment"),
+    (("130",), "fason-phosphate", "fason-phosphate"),
+    (("160", "161", "162"), "washing-queue", "washing-in-progress"),
+    (("101", "111"), "final-inspection-queue", "final-inspection-in-progress"),
+    (("290", "291", "292"), "filter-visual-queue", "filter-visual-in-progress"),
+    (("300",), "filter-completed", "filter-completed"),
+)
 
 logging.basicConfig(
     level=logging.INFO,
@@ -265,6 +309,71 @@ def _derive_wo_stage(stages: list[dict[str, Any]]) -> str:
     return "not-started"
 
 
+def _is_stage_done(stage: dict[str, Any]) -> bool:
+    return stage["opStatus"] == 20 or (
+        stage["producedQty"] > 0 and stage["producedQty"] >= stage["targetQty"] * 0.9
+    )
+
+
+def _is_stage_active(stage: dict[str, Any]) -> bool:
+    return stage["producedQty"] > 0 or stage["opStatus"] in (10, 20)
+
+
+def _derive_filter_wo_stage(stages: list[dict[str, Any]]) -> str:
+    by_wc: dict[str, list[dict[str, Any]]] = defaultdict(list)
+    for stage in stages:
+        by_wc[stage["workCenterCode"]].append(stage)
+
+    present: list[tuple[tuple[str, ...], str, str, list[dict[str, Any]]]] = []
+    for codes, queue_stage, in_progress_stage in _FILTER_STAGE_GROUPS:
+        grp_stages: list[dict[str, Any]] = []
+        for code in codes:
+            grp_stages.extend(by_wc.get(code, ()))
+        if grp_stages:
+            present.append((codes, queue_stage, in_progress_stage, grp_stages))
+
+    for idx in range(len(present) - 1, -1, -1):
+        codes, _queue_stage, in_progress_stage, grp_stages = present[idx]
+        all_done = all(_is_stage_done(s) for s in grp_stages)
+        any_active = any(_is_stage_active(s) for s in grp_stages)
+        if codes == ("300",) and any_active:
+            return "filter-completed"
+        if codes == ("290", "291", "292"):
+            if all_done:
+                return "filter-completed"
+            if any_active:
+                return "filter-visual-in-progress"
+            continue
+        if all_done:
+            if idx + 1 < len(present):
+                return present[idx + 1][1]
+            group_idx = next(
+                (g_i for g_i, g in enumerate(_FILTER_STAGE_GROUPS) if g[0] == codes),
+                len(_FILTER_STAGE_GROUPS) - 1,
+            )
+            if group_idx + 1 < len(_FILTER_STAGE_GROUPS):
+                return _FILTER_STAGE_GROUPS[group_idx + 1][1]
+            return "filter-completed"
+        if any_active:
+            return in_progress_stage
+
+    return "not-started"
+
+
+def _derive_filter_fason_qtys(stages: list[dict[str, Any]], current_stage: str) -> tuple[float, float]:
+    s120 = next((s for s in stages if s["workCenterCode"] == "120"), None)
+    s130 = next((s for s in stages if s["workCenterCode"] == "130"), None)
+    if current_stage == "fason-phosphate" and s130 is not None:
+        return s130["targetQty"], s130["producedQty"]
+    if s120 is not None and (
+        s120["opStatus"] in (10, 20) or s120["producedQty"] > 0 or current_stage == "fason-heat-treatment"
+    ):
+        return s120["targetQty"], s120["producedQty"]
+    if s130 is not None and (s130["opStatus"] in (10, 20) or s130["producedQty"] > 0):
+        return s130["targetQty"], s130["producedQty"]
+    return 0.0, 0.0
+
+
 def _fmt_iso_local(dt_val: Any) -> str | None:
     if dt_val is None:
         return None
@@ -276,37 +385,163 @@ def _fmt_iso_local(dt_val: Any) -> str | None:
     return text or None
 
 
-def collect_piston_snapshot(
+def _classify_product_stock_depot(rec: dict[str, Any], depo_s: str, ver_s: str, q_val: float, is_filter: bool) -> None:
+    if not is_filter:
+        if depo_s == "320" and ver_s == "010":
+            rec["drillingQueueQty"] = round(rec["drillingQueueQty"] + q_val, 4)
+        elif depo_s == "320" and ver_s == "040":
+            rec["deburringQueueQty"] = round(rec["deburringQueueQty"] + q_val, 4)
+        elif depo_s == "196" and ver_s == "160":
+            rec["gkmQueueQty"] = round(rec["gkmQueueQty"] + q_val, 4)
+        elif depo_s == "196" and ver_s == "":
+            rec["gkmCompletedQty"] = round(rec["gkmCompletedQty"] + q_val, 4)
+        elif depo_s == "145":
+            rec["finishedWarehouseQty"] = round(rec["finishedWarehouseQty"] + q_val, 4)
+        elif depo_s == "800":
+            rec["consignmentQty"] = round(rec["consignmentQty"] + q_val, 4)
+        return
+
+    if depo_s == "230":
+        if ver_s in _FILTER_FORM_FRONT_VERSIONS:
+            rec["formFrontQueueQty"] = round(rec["formFrontQueueQty"] + q_val, 4)
+        elif ver_s in _FILTER_MILL_FRONT_VERSIONS:
+            rec["millFrontQueueQty"] = round(rec["millFrontQueueQty"] + q_val, 4)
+        elif ver_s in _FILTER_VISUAL_FRONT_VERSIONS:
+            rec["filterVisualFrontQty"] = round(rec["filterVisualFrontQty"] + q_val, 4)
+        elif ver_s in _FILTER_COMPLETED_VERSIONS:
+            rec["filterCompletedQty"] = round(rec["filterCompletedQty"] + q_val, 4)
+    elif depo_s == "196":
+        if ver_s in _FILTER_COMPLETED_VERSIONS:
+            rec["filterCompletedQty"] = round(rec["filterCompletedQty"] + q_val, 4)
+        else:
+            rec["filterVisualFrontQty"] = round(rec["filterVisualFrontQty"] + q_val, 4)
+    elif depo_s == "960":
+        rec["fasonHeatTreatmentQty"] = round(rec["fasonHeatTreatmentQty"] + q_val, 4)
+    elif depo_s == "145":
+        rec["finishedWarehouseQty"] = round(rec["finishedWarehouseQty"] + q_val, 4)
+    elif depo_s == "800":
+        rec["consignmentQty"] = round(rec["consignmentQty"] + q_val, 4)
+
+
+def _combine_sql_dt(d_val: Any, t_val: Any) -> str | None:
+    if isinstance(d_val, datetime) and d_val.year >= 2000:
+        if isinstance(t_val, datetime):
+            return _fmt_iso_local(d_val.replace(hour=t_val.hour, minute=t_val.minute, second=t_val.second))
+        return _fmt_iso_local(d_val)
+    return None
+
+
+def _query_urtrko_turning_machine_outputs(
+    conn,
+    wo_ids: list[str],
+    turning_codes: tuple[str, ...],
+) -> dict[str, list[dict[str, Any]]]:
+    """Aggregate URTRKO turning outputs per URETIMNO + KAYNAKKOD without failing on schema variance."""
+    if not wo_ids or not turning_codes:
+        return {}
+    outputs_by_wo: dict[str, list[dict[str, Any]]] = defaultdict(list)
+    try:
+        col_rows = _query(
+            conn,
+            """
+            SELECT COLUMN_NAME
+            FROM INFORMATION_SCHEMA.COLUMNS WITH (NOLOCK)
+            WHERE TABLE_SCHEMA='dbo' AND TABLE_NAME='URTRKO'
+            """,
+        )
+        cols = {str(r[0]).strip().upper() for r in col_rows if r and r[0]}
+        qty_col = next((c for c in ("MIKTAR", "OPMIKTAR", "URETIMMIKTAR", "SAGLAMMIKTAR") if c in cols), None)
+        scrap_col = next((c for c in ("FIREMIKTAR", "OPFIREMIKTAR", "HURDAMIKTAR") if c in cols), None)
+        if not qty_col:
+            return {}
+        has_work_center = "ISMERKEZKOD" in cols
+        qty_expr = f"SUM(ISNULL(o.{qty_col}, 0))"
+        scrap_expr = f"SUM(ISNULL(o.{scrap_col}, 0))" if scrap_col else "0"
+        wc_ph = ",".join(["%s"] * len(turning_codes))
+        wc_join = "" if has_work_center else "JOIN dbo.URTROT r WITH (NOLOCK) ON r.SIRKETNO=o.SIRKETNO AND r.EVRAKTIP=o.EVRAKTIP AND r.EVRAKNO=o.EVRAKNO AND r.OPERASYONNO=o.OPERASYONNO"
+        wc_col = "o.ISMERKEZKOD" if has_work_center else "r.ISMERKEZKOD"
+
+        for start in range(0, len(wo_ids), 250):
+            chunk = wo_ids[start : start + 250]
+            wph = ",".join(["%s"] * len(chunk))
+            rows = _query(
+                conn,
+                f"""
+                SELECT o.URETIMNO, LTRIM(RTRIM(o.KAYNAKKOD)) AS KAYNAKKOD,
+                       ISNULL(u.KAYNAKAD, ''), ISNULL(u.LKOD1, ''),
+                       {qty_expr} AS PROD_QTY, {scrap_expr} AS SCRAP_QTY, COUNT(*) AS RUN_CNT,
+                       MAX(o.BITTARIH) AS MAX_BITTARIH, MAX(o.BITTARIHSAAT) AS MAX_BITTARIHSAAT
+                FROM dbo.URTRKO o WITH (NOLOCK)
+                {wc_join}
+                LEFT JOIN dbo.URTKYN u WITH (NOLOCK) ON u.SIRKETNO=o.SIRKETNO AND u.KAYNAKKOD=o.KAYNAKKOD
+                WHERE o.SIRKETNO='17' AND o.EVRAKTIP=54
+                      AND o.URETIMNO IN ({wph})
+                      AND ISNULL(LTRIM(RTRIM(o.KAYNAKKOD)), '') <> ''
+                      AND {wc_col} IN ({wc_ph})
+                GROUP BY o.URETIMNO, LTRIM(RTRIM(o.KAYNAKKOD)), u.KAYNAKAD, u.LKOD1
+                ORDER BY o.URETIMNO, LTRIM(RTRIM(o.KAYNAKKOD))
+                """,
+                tuple(chunk) + tuple(turning_codes),
+            )
+            for row in rows:
+                uo = str(row[0]).strip()
+                mcode = str(row[1]).strip()
+                if not uo or not mcode:
+                    continue
+                outputs_by_wo[uo].append(
+                    {
+                        "machineCode": mcode,
+                        "machineName": str(row[2] or "").strip(),
+                        "erpCode": str(row[3] or "").strip(),
+                        "producedQty": max(0.0, round(_f(row[4]), 4)),
+                        "scrapQty": max(0.0, round(_f(row[5]), 4)),
+                        "runCount": int(row[6] or 0),
+                        "lastRunAt": _combine_sql_dt(row[7], row[8]),
+                    }
+                )
+    except Exception as exc:
+        logger.debug("URTRKO per-machine turning aggregation skipped: %s", exc)
+        return {}
+    return outputs_by_wo
+
+
+def _collect_area_snapshot(
     conn,
     *,
+    area: str,
     collector_id: str,
     trigger_kind: str,
     request_id: str | None = None,
 ) -> dict[str, Any]:
+    is_filter = area == "cubuk-filtre"
+    skod9 = "230" if is_filter else "320"
+    wo_prefix = "230-" if is_filter else "320-"
+    raw_scope = "141+230" if is_filter else "141+320"
+    area_label = "Çubuk Filtre" if is_filter else "Piston"
     started_at = datetime.now(ISTANBUL)
     cutoff_date = (started_at - timedelta(days=WORK_ORDER_LOOKBACK_DAYS)).strftime("%Y-%m-%d")
 
-    # 1. Discover all Piston products (SKOD9='320' OR active/recent 320- work orders)
-    piston_prod_rows = _query(
+    # 1. Discover all area products (SKOD9='320'|'230' OR active/recent 320-|230- work orders)
+    prod_rows = _query(
         conn,
-        """
+        f"""
         SELECT DISTINCT MALKOD FROM (
             SELECT MALKOD FROM dbo.STKKRT WITH (NOLOCK)
-            WHERE SIRKETNO='17' AND KAYITDURUM=1 AND MALTIP=0 AND SKOD9='320'
+            WHERE SIRKETNO='17' AND KAYITDURUM=1 AND MALTIP=0 AND SKOD9='{skod9}'
             UNION
             SELECT MAMULKOD AS MALKOD FROM dbo.URTKRT WITH (NOLOCK)
-            WHERE SIRKETNO='17' AND EVRAKTIP=54 AND URETIMNO LIKE '320-%' AND EVRAKTARIH >= '2025-01-01'
+            WHERE SIRKETNO='17' AND EVRAKTIP=54 AND URETIMNO LIKE '{wo_prefix}%' AND EVRAKTARIH >= '2025-01-01'
         ) P
         WHERE ISNULL(MALKOD, '') <> ''
         ORDER BY MALKOD
         """,
     )
-    piston_products = [str(r[0]).strip() for r in piston_prod_rows]
-    if not piston_products:
-        raise RuntimeError("CPM'de Piston ürünü bulunamadı.")
-    prod_ph = ",".join(["%s"] * len(piston_products))
+    products = [str(r[0]).strip() for r in prod_rows]
+    if not products:
+        raise RuntimeError(f"CPM'de {area_label} ürünü bulunamadı.")
+    prod_ph = ",".join(["%s"] * len(products))
 
-    # 2. BOM raw material weights (MAMKRT) for Piston products
+    # 2. BOM raw material weights (MAMKRT)
     bom_rows = _query(
         conn,
         f"""
@@ -318,7 +553,7 @@ def collect_piston_snapshot(
               AND k.HAMMADDEKOD <> k.MAMULKOD
         ORDER BY k.MAMULKOD, k.VERSIYONNO
         """,
-        tuple(piston_products),
+        tuple(products),
     )
     bom_by_prod: dict[str, dict[str, Any]] = {}
     rm_codes_set: set[str] = set()
@@ -342,7 +577,7 @@ def collect_piston_snapshot(
             rm_codes_set.add(hm_code)
     bom_weights = [bom_by_prod[p] for p in sorted(bom_by_prod)]
 
-    # 3. Raw Material Stocks (VW_STKDRM WITH NOEXPAND) -> 141 + 320 primary scope
+    # 3. Raw Material Stocks (VW_STKDRM WITH NOEXPAND) -> 141 + (320|230) primary scope
     raw_materials: list[dict[str, Any]] = []
     rm_codes = sorted(rm_codes_set)
     if rm_codes:
@@ -370,6 +605,7 @@ def collect_piston_snapshot(
                 "unit": "KG",
                 "depot141Kg": 0.0,
                 "depot320Kg": 0.0,
+                "depot230Kg": 0.0,
                 "depot250Kg": 0.0,
                 "depot960Kg": 0.0,
                 "otherDepots": [],
@@ -386,8 +622,10 @@ def collect_piston_snapshot(
             rec["unit"] = str(unit).strip() or "KG"
             if depo_s == "141":
                 rec["depot141Kg"] = round(rec["depot141Kg"] + q_val, 4)
-            elif depo_s == "320":
+            elif depo_s == "320" and not is_filter:
                 rec["depot320Kg"] = round(rec["depot320Kg"] + q_val, 4)
+            elif depo_s == "230" and is_filter:
+                rec["depot230Kg"] = round(rec["depot230Kg"] + q_val, 4)
             elif depo_s == "250":
                 rec["depot250Kg"] = round(rec["depot250Kg"] + q_val, 4)
             elif depo_s == "960":
@@ -396,10 +634,11 @@ def collect_piston_snapshot(
                 rec["otherDepots"].append({"depotCode": depo_s, "depotName": str(depoad).strip(), "kg": q_val})
         for code in rm_codes:
             rec = rm_acc[code]
-            rec["totalAvailableKg"] = round(rec["depot141Kg"] + rec["depot320Kg"], 4)
+            area_depot_kg = rec["depot230Kg"] if is_filter else rec["depot320Kg"]
+            rec["totalAvailableKg"] = round(rec["depot141Kg"] + area_depot_kg, 4)
             raw_materials.append(rec)
 
-    # 4. Piston Product WIP & Finished Stocks (VW_STKDRM WITH NOEXPAND)
+    # 4. Product WIP & Finished Stocks (VW_STKDRM WITH NOEXPAND)
     stk_rows = _query(
         conn,
         f"""
@@ -412,16 +651,21 @@ def collect_piston_snapshot(
         HAVING SUM(v.STOKGIRIS - v.STOKCIKIS) <> 0
         ORDER BY v.MALKOD, v.DEPOKOD, v.VERSIYONNO
         """,
-        tuple(piston_products),
+        tuple(products),
     )
     stk_acc: dict[str, dict[str, Any]] = {}
-    for prod in piston_products:
+    for prod in products:
         stk_acc[prod] = {
             "product": prod,
             "drillingQueueQty": 0.0,
             "deburringQueueQty": 0.0,
             "gkmQueueQty": 0.0,
             "gkmCompletedQty": 0.0,
+            "formFrontQueueQty": 0.0,
+            "millFrontQueueQty": 0.0,
+            "filterVisualFrontQty": 0.0,
+            "fasonHeatTreatmentQty": 0.0,
+            "filterCompletedQty": 0.0,
             "finishedWarehouseQty": 0.0,
             "consignmentQty": 0.0,
             "scrapExcludedQty": 0.0,
@@ -440,33 +684,22 @@ def collect_piston_snapshot(
         if q_val <= 0:
             continue
         rec["depots"].append({"depotCode": depo_s, "depotName": str(depoad).strip(), "version": ver_s, "qty": q_val})
-        if depo_s == "320" and ver_s == "010":
-            rec["drillingQueueQty"] = round(rec["drillingQueueQty"] + q_val, 4)
-        elif depo_s == "320" and ver_s == "040":
-            rec["deburringQueueQty"] = round(rec["deburringQueueQty"] + q_val, 4)
-        elif depo_s == "196" and ver_s == "160":
-            rec["gkmQueueQty"] = round(rec["gkmQueueQty"] + q_val, 4)
-        elif depo_s == "196" and ver_s == "":
-            rec["gkmCompletedQty"] = round(rec["gkmCompletedQty"] + q_val, 4)
-        elif depo_s == "145":
-            rec["finishedWarehouseQty"] = round(rec["finishedWarehouseQty"] + q_val, 4)
-        elif depo_s == "800":
-            rec["consignmentQty"] = round(rec["consignmentQty"] + q_val, 4)
+        _classify_product_stock_depot(rec, depo_s, ver_s, q_val, is_filter)
 
     product_stocks = [
         stk_acc[p]
-        for p in piston_products
+        for p in products
         if stk_acc[p]["depots"] or stk_acc[p]["scrapExcludedQty"] > 0
     ]
 
-    # 5. Active & recent Piston Work Orders (URTKRT + URTROT + latest URTRKO per stage)
+    # 5. Active & recent Work Orders (URTKRT + URTROT + latest URTRKO per stage)
     wo_header_rows = _query(
         conn,
         f"""
         SELECT TOP {MAX_WORK_ORDERS} URETIMNO, MAX(MAMULKOD) AS MAMULKOD,
                MAX(MIKTAR) AS MIKTAR, MAX(EVRAKTARIH) AS EVRAKTARIH, MIN(URETIMDURUM) AS MIN_DURUM
         FROM dbo.URTKRT WITH (NOLOCK)
-        WHERE SIRKETNO='17' AND EVRAKTIP=54 AND URETIMNO LIKE '320-%%'
+        WHERE SIRKETNO='17' AND EVRAKTIP=54 AND URETIMNO LIKE '{wo_prefix}%%'
               AND (URETIMDURUM IN (0, 1, 2) OR EVRAKTARIH >= %s)
         GROUP BY URETIMNO
         ORDER BY MAX(EVRAKTARIH) DESC, URETIMNO DESC
@@ -550,30 +783,47 @@ def collect_piston_snapshot(
                     }
                 )
 
+    turning_codes = _FILTER_TURNING_CODES if is_filter else ("010",)
+    machine_outputs_by_wo = _query_urtrko_turning_machine_outputs(conn, wo_ids, turning_codes)
+
+    stage_order = FILTER_STAGE_ORDER if is_filter else STAGE_ORDER
     work_orders: list[dict[str, Any]] = []
     for uo in wo_ids:
         meta = wo_meta[uo]
         stages = sorted(
             stages_by_wo.get(uo, []),
-            key=lambda s: (STAGE_ORDER.get(s["workCenterCode"], 99), s["isemriNo"]),
+            key=lambda s: (stage_order.get(s["workCenterCode"], 99), s["isemriNo"]),
         )
         if not stages:
             continue
-        turning = next((s for s in stages if s["workCenterCode"] == "010"), None)
+        if is_filter:
+            current_stage = _derive_filter_wo_stage(stages)
+            turning = next(
+                (s for s in stages if s["workCenterCode"] in _FILTER_TURNING_CODES and (s["producedQty"] > 0 or s["lastRunAt"])),
+                None,
+            ) or next((s for s in stages if s["workCenterCode"] in _FILTER_TURNING_CODES), None)
+            fason_dispatched_qty, fason_returned_qty = _derive_filter_fason_qtys(stages, current_stage)
+        else:
+            current_stage = _derive_wo_stage(stages)
+            turning = next((s for s in stages if s["workCenterCode"] == "010"), None)
+            fason_dispatched_qty, fason_returned_qty = 0.0, 0.0
         work_orders.append(
             {
                 **meta,
-                "currentStage": _derive_wo_stage(stages),
+                "currentStage": current_stage,
                 "turningMachineCode": turning["lastMachineCode"] if turning else None,
                 "turningMachineName": turning["lastMachineName"] if turning else None,
                 "turningErpCode": turning["lastErpCode"] if turning else None,
                 "turningProducedQty": turning["producedQty"] if turning else 0.0,
                 "turningLastRunAt": turning["lastRunAt"] if turning else None,
+                "fasonDispatchedQty": fason_dispatched_qty,
+                "fasonReturnedQty": fason_returned_qty,
+                "turningMachineOutputs": machine_outputs_by_wo.get(uo, []),
                 "stages": stages,
             }
         )
 
-    # 6. Cycle times (MAMKYN.NKOD1) & resources (URTKYN) for Piston products
+    # 6. Cycle times (MAMKYN.NKOD1) & resources (URTKYN)
     cycle_rows = _query(
         conn,
         f"""
@@ -585,7 +835,7 @@ def collect_piston_snapshot(
         GROUP BY k.MAMULKOD, k.VERSIYONNO, k.ISMERKEZKOD, k.KAYNAKKOD, u.KAYNAKAD, u.LKOD1
         ORDER BY k.MAMULKOD, k.ISMERKEZKOD, k.KAYNAKKOD
         """,
-        tuple(piston_products),
+        tuple(products),
     )
     cycle_times = []
     res_map: dict[str, dict[str, Any]] = {}
@@ -615,14 +865,14 @@ def collect_piston_snapshot(
     finished_at = datetime.now(ISTANBUL)
     return {
         "schemaVersion": 1,
-        "area": "torna",
+        "area": area,
         "company": "17",
         "collectorId": collector_id,
         "triggerKind": trigger_kind,
         "requestId": request_id,
         "startedAt": started_at.isoformat(),
         "capturedAt": finished_at.isoformat(),
-        "rawMaterialScope": "141+320",
+        "rawMaterialScope": raw_scope,
         "rawMaterials": raw_materials,
         "productStocks": product_stocks,
         "workOrders": work_orders,
@@ -634,7 +884,45 @@ def collect_piston_snapshot(
     }
 
 
-def _http_post_json(url: str, token: str, payload: dict[str, Any], timeout: int = 30) -> dict[str, Any]:
+def collect_piston_snapshot(
+    conn,
+    *,
+    collector_id: str,
+    trigger_kind: str,
+    request_id: str | None = None,
+) -> dict[str, Any]:
+    return _collect_area_snapshot(
+        conn,
+        area="torna",
+        collector_id=collector_id,
+        trigger_kind=trigger_kind,
+        request_id=request_id,
+    )
+
+
+def collect_cubuk_filtre_snapshot(
+    conn,
+    *,
+    collector_id: str,
+    trigger_kind: str,
+    request_id: str | None = None,
+) -> dict[str, Any]:
+    return _collect_area_snapshot(
+        conn,
+        area="cubuk-filtre",
+        collector_id=collector_id,
+        trigger_kind=trigger_kind,
+        request_id=request_id,
+    )
+
+
+def _http_post_json(
+    url: str,
+    token: str,
+    payload: dict[str, Any],
+    timeout: int = 30,
+    area: str = "torna",
+) -> dict[str, Any]:
     body = json.dumps(payload, ensure_ascii=False).encode("utf-8")
     req = Request(
         url,
@@ -643,11 +931,33 @@ def _http_post_json(url: str, token: str, payload: dict[str, Any], timeout: int 
         headers={
             "Content-Type": "application/json",
             "X-CPM-Collector-Token": token,
-            "X-Production-Area": "torna",
+            "X-Production-Area": area,
         },
     )
     with urlopen(req, timeout=timeout) as resp:
         return json.loads(resp.read().decode("utf-8"))
+
+
+def _area_scoped_path(base_path: str | Path, area: str) -> Path:
+    base = Path(base_path)
+    if area == "torna":
+        return base
+    return base.with_name(f"{base.stem}-{area}{base.suffix}")
+
+
+def _parse_areas(raw_areas: str) -> list[str]:
+    areas: list[str] = []
+    for raw_area in raw_areas.split(","):
+        cleaned = raw_area.strip()
+        if not cleaned:
+            continue
+        if cleaned not in VALID_AREAS:
+            raise ValueError(f"Geçersiz üretim alanı: {cleaned}")
+        if cleaned not in areas:
+            areas.append(cleaned)
+    if not areas:
+        raise ValueError("En az bir üretim alanı belirtilmelidir.")
+    return areas
 
 
 def _save_pending_queue(queue_file: Path, payload: dict[str, Any]) -> None:
@@ -658,16 +968,17 @@ def _save_pending_queue(queue_file: Path, payload: dict[str, Any]) -> None:
     tmp.replace(queue_file)
 
 
-def _flush_pending_queue(queue_file: Path, api_url: str, token: str) -> None:
+def _flush_pending_queue(queue_file: Path, api_url: str, token: str, area: str = "torna") -> None:
     if not queue_file.is_file():
         return
     try:
         payload = json.loads(queue_file.read_text(encoding="utf-8"))
-        res = _http_post_json(f"{api_url}/cpm/collector/ingest", token, payload)
+        payload_area = str(payload.get("area") or area)
+        res = _http_post_json(f"{api_url}/cpm/collector/ingest", token, payload, area=payload_area)
         queue_file.unlink(missing_ok=True)
-        logger.info("Kuyruktaki CPM snapshot yüklendi: snapshotId=%s", res.get("snapshotId"))
+        logger.info("Kuyruktaki CPM snapshot yüklendi (%s): snapshotId=%s", payload_area, res.get("snapshotId"))
     except Exception as exc:
-        logger.warning("Kuyruktaki snapshot gönderilemedi (sonraki döngüde tekrar denenecek): %s", exc)
+        logger.warning("Kuyruktaki snapshot gönderilemedi (%s, sonraki döngüde tekrar denenecek): %s", area, exc)
 
 
 def run_once(
@@ -681,10 +992,11 @@ def run_once(
     empty_ca_dir: Path,
     trigger_kind: str,
     request_id: str | None = None,
+    area: str = "torna",
 ) -> bool:
     if not args.skip_vpn_check and not _check_vpn_route(args.sql_server):
         msg = "SELSA VPN tüneli (ppp) kapalı olduğu için CPM okunamadı."
-        logger.warning(msg)
+        logger.warning("%s (area=%s)", msg, area)
         if args.api_url and collector_token:
             try:
                 _http_post_json(
@@ -692,15 +1004,16 @@ def run_once(
                     collector_token,
                     {
                         "collectorId": args.collector_id,
-                        "area": "torna",
+                        "area": area,
                         "triggerKind": trigger_kind,
                         "requestId": request_id,
                         "errorCode": "vpn-closed",
                         "errorMessage": msg,
                     },
+                    area=area,
                 )
             except Exception as exc:
-                logger.warning("Hata bildirimi gönderilemedi: %s", exc)
+                logger.warning("Hata bildirimi gönderilemedi (%s): %s", area, exc)
         return False
 
     try:
@@ -716,7 +1029,8 @@ def run_once(
             expected_pin=args.cert_pin,
         )
         try:
-            payload = collect_piston_snapshot(
+            collect_fn = collect_cubuk_filtre_snapshot if area == "cubuk-filtre" else collect_piston_snapshot
+            payload = collect_fn(
                 conn,
                 collector_id=args.collector_id,
                 trigger_kind=trigger_kind,
@@ -726,7 +1040,7 @@ def run_once(
             conn.close()
     except Exception as exc:
         safe_msg = _safe_error(exc, (sql_user, sql_password, collector_token))
-        logger.error("CPM SQL okuması başarısız: %s", safe_msg)
+        logger.error("CPM SQL okuması başarısız (%s): %s", area, safe_msg)
         if args.api_url and collector_token:
             try:
                 _http_post_json(
@@ -734,24 +1048,27 @@ def run_once(
                     collector_token,
                     {
                         "collectorId": args.collector_id,
-                        "area": "torna",
+                        "area": area,
                         "triggerKind": trigger_kind,
                         "requestId": request_id,
                         "errorCode": "sql-read-failed",
                         "errorMessage": safe_msg,
                     },
+                    area=area,
                 )
             except Exception as report_exc:
-                logger.warning("SQL hata bildirimi gönderilemedi: %s", report_exc)
+                logger.warning("SQL hata bildirimi gönderilemedi (%s): %s", area, report_exc)
         return False
 
     if args.output_json:
-        out_path = Path(args.output_json)
+        multi_area = len(getattr(args, "_parsed_areas", [area])) > 1
+        out_path = _area_scoped_path(args.output_json, area) if multi_area else Path(args.output_json)
         out_path.parent.mkdir(parents=True, exist_ok=True)
         out_path.write_text(json.dumps(payload, ensure_ascii=False, indent=2), encoding="utf-8")
         os.chmod(out_path, 0o600)
         logger.info(
-            "Yerel snapshot yazıldı: %s (hammadde=%d, ürün=%d, işEmri=%d, çevrim=%d)",
+            "Yerel snapshot yazıldı (%s): %s (hammadde=%d, ürün=%d, işEmri=%d, çevrim=%d)",
+            area,
             out_path,
             len(payload["rawMaterials"]),
             len(payload["productStocks"]),
@@ -761,9 +1078,10 @@ def run_once(
 
     if args.api_url:
         try:
-            res = _http_post_json(f"{args.api_url}/cpm/collector/ingest", collector_token, payload)
+            res = _http_post_json(f"{args.api_url}/cpm/collector/ingest", collector_token, payload, area=area)
             logger.info(
-                "CPM snapshot yüklendi (%s): snapshotId=%s deduplicated=%s counts=%s",
+                "CPM snapshot yüklendi (%s · %s): snapshotId=%s deduplicated=%s counts=%s",
+                area,
                 trigger_kind,
                 res.get("snapshotId"),
                 res.get("deduplicated"),
@@ -772,17 +1090,18 @@ def run_once(
             return True
         except (HTTPError, URLError, Exception) as exc:
             safe_msg = _safe_error(exc, (sql_user, sql_password, collector_token))
-            logger.error("Snapshot yüklemesi başarısız (yerel kuyruğa alındı): %s", safe_msg)
-            _save_pending_queue(Path(args.queue_file), payload)
+            logger.error("Snapshot yüklemesi başarısız (%s, yerel kuyruğa alındı): %s", area, safe_msg)
+            _save_pending_queue(_area_scoped_path(args.queue_file, area), payload)
             return False
 
     return True
 
 
 def main() -> int:
-    parser = argparse.ArgumentParser(description="Read-only Piston CPM Collector (15m schedule + on-demand)")
+    parser = argparse.ArgumentParser(description="Read-only CPM Collector (15m schedule + on-demand)")
     parser.add_argument("--api-url", default=os.getenv("CPM_API_URL", "").rstrip("/"), help="Target API base URL ending with /api")
     parser.add_argument("--collector-id", default=os.getenv("CPM_COLLECTOR_ID", DEFAULT_COLLECTOR_ID))
+    parser.add_argument("--areas", default=os.getenv("CPM_COLLECTOR_AREAS", "torna,cubuk-filtre"), help="Comma-separated areas: torna,cubuk-filtre")
     parser.add_argument("--env-file", default=os.getenv("CPM_ENV_FILE", "/Users/furkangok/Developer/planning-automation/backend/.env"))
     parser.add_argument("--sql-server", default=os.getenv("CPM_SQL_SERVER", DEFAULT_SQL_SERVER))
     parser.add_argument("--sql-port", type=int, default=int(os.getenv("CPM_SQL_PORT", str(DEFAULT_SQL_PORT))))
@@ -800,6 +1119,13 @@ def main() -> int:
     mode.add_argument("--daemon", action="store_true", help="Run continuously (15m auto + on-demand polling)")
     args = parser.parse_args()
 
+    try:
+        areas = _parse_areas(args.areas)
+    except ValueError as exc:
+        logger.error("%s", exc)
+        return 2
+    args._parsed_areas = areas
+
     dotenv_vals = _load_dotenv_file(Path(args.env_file))
     sql_user = os.getenv("SELSA_CPM_USER_NAME") or dotenv_vals.get("SELSA_CPM_USER_NAME", "")
     sql_password = os.getenv("SELSA_CPM_PASSWORD") or dotenv_vals.get("SELSA_CPM_PASSWORD", "")
@@ -814,73 +1140,8 @@ def main() -> int:
     cert_path, openssl_conf, empty_ca_dir = _resolve_runtime_paths(args.cert_file, args.openssl_conf)
 
     if args.once:
-        ok = run_once(
-            args=args,
-            sql_user=sql_user,
-            sql_password=sql_password,
-            collector_token=collector_token,
-            cert_path=cert_path,
-            openssl_conf=openssl_conf,
-            empty_ca_dir=empty_ca_dir,
-            trigger_kind="manual",
-        )
-        return 0 if ok else 1
-
-    # Daemon mode: 15-minute schedule + 15-second heartbeat/on-demand polling
-    if not args.api_url:
-        logger.error("--daemon modu için --api-url zorunludur.")
-        return 2
-
-    interval = max(60, args.interval_seconds)
-    hb_interval = max(5, args.heartbeat_seconds)
-    queue_file = Path(args.queue_file)
-    next_run_mono = 0.0  # run immediately on startup when VPN is open
-    last_error: str | None = None
-    prev_vpn_ok = False
-
-    logger.info(
-        "CPM collector başlatıldı: collectorId=%s api=%s interval=%ds heartbeat=%ds",
-        args.collector_id,
-        args.api_url,
-        interval,
-        hb_interval,
-    )
-    while True:
-        vpn_ok = args.skip_vpn_check or _check_vpn_route(args.sql_server)
-        if vpn_ok and not prev_vpn_ok:
-            # Pull immediately as soon as VPN transitions from closed -> open.
-            next_run_mono = 0.0
-        prev_vpn_ok = vpn_ok
-        now_mono = time.monotonic()
-        next_sched_dt = datetime.now(ISTANBUL) + timedelta(seconds=max(0, int(next_run_mono - now_mono)))
-
-        _flush_pending_queue(queue_file, args.api_url, collector_token)
-
-        pending_req = None
-        try:
-            hb_res = _http_post_json(
-                f"{args.api_url}/cpm/collector/heartbeat",
-                collector_token,
-                {
-                    "collectorId": args.collector_id,
-                    "area": "torna",
-                    "vpnConnected": vpn_ok,
-                    "intervalSeconds": interval,
-                    "nextScheduledAt": next_sched_dt.isoformat(),
-                    "lastError": last_error,
-                },
-                timeout=15,
-            )
-            pending_req = hb_res.get("pendingRequest")
-            server_interval = hb_res.get("refreshIntervalSeconds")
-            if isinstance(server_interval, int) and server_interval >= 60:
-                interval = server_interval
-        except Exception as exc:
-            logger.warning("Heartbeat başarısız: %s", _safe_error(exc, (sql_user, sql_password, collector_token)))
-
-        if pending_req and vpn_ok:
-            req_id = pending_req.get("requestId")
-            logger.info("On-demand CPM yenileme isteği alındı: requestId=%s", req_id)
+        all_ok = True
+        for area in areas:
             ok = run_once(
                 args=args,
                 sql_user=sql_user,
@@ -889,14 +1150,76 @@ def main() -> int:
                 cert_path=cert_path,
                 openssl_conf=openssl_conf,
                 empty_ca_dir=empty_ca_dir,
-                trigger_kind="on-demand",
-                request_id=req_id,
+                trigger_kind="manual",
+                area=area,
             )
-            last_error = None if ok else "On-demand CPM okuması başarısız."
-            if ok:
-                next_run_mono = time.monotonic() + interval
-        elif now_mono >= next_run_mono:
-            if vpn_ok:
+            all_ok = all_ok and ok
+        return 0 if all_ok else 1
+
+    # Daemon mode: 15-minute schedule + 15-second heartbeat/on-demand polling
+    if not args.api_url:
+        logger.error("--daemon modu için --api-url zorunludur.")
+        return 2
+
+    base_interval = max(60, args.interval_seconds)
+    hb_interval = max(5, args.heartbeat_seconds)
+    interval_by_area = {area: base_interval for area in areas}
+    next_run_mono_by_area = {area: 0.0 for area in areas}  # run immediately on startup when VPN is open
+    last_error_by_area: dict[str, str | None] = {area: None for area in areas}
+    prev_vpn_ok = False
+
+    logger.info(
+        "CPM collector başlatıldı: collectorId=%s areas=%s api=%s interval=%ds heartbeat=%ds",
+        args.collector_id,
+        ",".join(areas),
+        args.api_url,
+        base_interval,
+        hb_interval,
+    )
+    while True:
+        vpn_ok = args.skip_vpn_check or _check_vpn_route(args.sql_server)
+        if vpn_ok and not prev_vpn_ok:
+            # Pull immediately as soon as VPN transitions from closed -> open.
+            for area in areas:
+                next_run_mono_by_area[area] = 0.0
+        prev_vpn_ok = vpn_ok
+
+        for area in areas:
+            now_mono = time.monotonic()
+            area_interval = interval_by_area[area]
+            next_sched_dt = datetime.now(ISTANBUL) + timedelta(
+                seconds=max(0, int(next_run_mono_by_area[area] - now_mono))
+            )
+
+            _flush_pending_queue(_area_scoped_path(args.queue_file, area), args.api_url, collector_token, area=area)
+
+            pending_req = None
+            try:
+                hb_res = _http_post_json(
+                    f"{args.api_url}/cpm/collector/heartbeat",
+                    collector_token,
+                    {
+                        "collectorId": args.collector_id,
+                        "area": area,
+                        "vpnConnected": vpn_ok,
+                        "intervalSeconds": area_interval,
+                        "nextScheduledAt": next_sched_dt.isoformat(),
+                        "lastError": last_error_by_area[area],
+                    },
+                    timeout=15,
+                    area=area,
+                )
+                pending_req = hb_res.get("pendingRequest")
+                server_interval = hb_res.get("refreshIntervalSeconds")
+                if isinstance(server_interval, int) and server_interval >= 60:
+                    interval_by_area[area] = server_interval
+                    area_interval = server_interval
+            except Exception as exc:
+                logger.warning("Heartbeat başarısız (%s): %s", area, _safe_error(exc, (sql_user, sql_password, collector_token)))
+
+            if pending_req and vpn_ok:
+                req_id = pending_req.get("requestId")
+                logger.info("On-demand CPM yenileme isteği alındı (%s): requestId=%s", area, req_id)
                 ok = run_once(
                     args=args,
                     sql_user=sql_user,
@@ -905,13 +1228,31 @@ def main() -> int:
                     cert_path=cert_path,
                     openssl_conf=openssl_conf,
                     empty_ca_dir=empty_ca_dir,
-                    trigger_kind="scheduled-15m",
+                    trigger_kind="on-demand",
+                    request_id=req_id,
+                    area=area,
                 )
-                last_error = None if ok else "Planlı 15 dk CPM okuması başarısız."
-            else:
-                last_error = "SELSA VPN tüneli kapalı."
-                logger.info("Planlı okuma atlandı: VPN kapalı.")
-            next_run_mono = time.monotonic() + interval
+                last_error_by_area[area] = None if ok else "On-demand CPM okuması başarısız."
+                if ok:
+                    next_run_mono_by_area[area] = time.monotonic() + area_interval
+            elif now_mono >= next_run_mono_by_area[area]:
+                if vpn_ok:
+                    ok = run_once(
+                        args=args,
+                        sql_user=sql_user,
+                        sql_password=sql_password,
+                        collector_token=collector_token,
+                        cert_path=cert_path,
+                        openssl_conf=openssl_conf,
+                        empty_ca_dir=empty_ca_dir,
+                        trigger_kind="scheduled-15m",
+                        area=area,
+                    )
+                    last_error_by_area[area] = None if ok else "Planlı 15 dk CPM okuması başarısız."
+                else:
+                    last_error_by_area[area] = "SELSA VPN tüneli kapalı."
+                    logger.info("Planlı okuma atlandı (%s): VPN kapalı.", area)
+                next_run_mono_by_area[area] = time.monotonic() + area_interval
 
         time.sleep(hb_interval)
 

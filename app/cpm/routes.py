@@ -5,7 +5,14 @@ from fastapi import APIRouter, Depends, Header, HTTPException, Response
 
 from ..auth import CurrentUser, current_user
 from ..production_area import production_area
-from .config import CpmError, is_environment_allowed, load_config, require_enabled, verify_collector_token
+from .config import (
+    CpmError,
+    SUPPORTED_CPM_AREAS,
+    is_environment_allowed,
+    load_config,
+    require_enabled,
+    verify_collector_token,
+)
 from .models import (
     CpmCollectorFailurePayload,
     CpmCollectorHeartbeatPayload,
@@ -41,7 +48,7 @@ def cpm_status(response: Response, _: CurrentUser = Depends(current_user)):
         return {
             "enabled": False,
             "area": area,
-            "supported": area == "torna",
+            "supported": area in SUPPORTED_CPM_AREAS,
             "refreshIntervalSeconds": config.refresh_interval_seconds,
             "lastSnapshot": None,
             "lastAttempt": None,
@@ -62,20 +69,25 @@ def cpm_status(response: Response, _: CurrentUser = Depends(current_user)):
         raise _handle_cpm_error(exc) from exc
 
 
-@router.get("/piston/latest")
-def cpm_piston_latest(response: Response, _: CurrentUser = Depends(current_user)):
+@router.get("/latest")
+def cpm_latest(response: Response, user: CurrentUser = Depends(current_user)):
     _set_no_store(response)
     config = load_config()
     area = production_area.get()
     if not is_environment_allowed(config):
         return {
-            "status": cpm_status(response, _),
+            "status": cpm_status(response, user),
             "snapshot": None,
         }
     try:
         return get_latest_snapshot(config, area)
     except CpmError as exc:
         raise _handle_cpm_error(exc) from exc
+
+
+@router.get("/piston/latest")
+def cpm_piston_latest(response: Response, user: CurrentUser = Depends(current_user)):
+    return cpm_latest(response, user)
 
 
 @router.post("/refresh-request")
@@ -85,8 +97,8 @@ def cpm_refresh_request(response: Response, user: CurrentUser = Depends(current_
     area = production_area.get()
     try:
         require_enabled(config)
-        if area != "torna":
-            raise CpmError("area-not-supported", "CPM yenilemesi şu an yalnızca Piston alanı için desteklenir.", status_code=400)
+        if area not in SUPPORTED_CPM_AREAS:
+            raise CpmError("area-not-supported", "Bu üretim alanı için CPM yenilemesi desteklenmiyor.", status_code=400)
         return create_refresh_request(config, area, user.id)
     except CpmError as exc:
         raise _handle_cpm_error(exc) from exc

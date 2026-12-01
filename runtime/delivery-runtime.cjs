@@ -2447,6 +2447,80 @@ Plan`, kind: "plan" });
   };
 }
 
+// lib/cpm-provenance.ts
+var VALID_SOURCES = /* @__PURE__ */ new Set(["cpm-auto", "cpm-assisted", "manual"]);
+function isValidScalar(value) {
+  if (typeof value === "number") return Number.isFinite(value);
+  if (typeof value === "string") return value.length <= 200;
+  return false;
+}
+function isValidTimestamp(value) {
+  return typeof value === "string" && value.length > 0 && value.length <= 64 && Number.isFinite(Date.parse(value));
+}
+function cleanOptionalText(value, maxLen) {
+  if (value === void 0) return void 0;
+  if (typeof value !== "string" || value.length > maxLen) {
+    throw new Error("CPM kaynak metni ge\xE7ersiz.");
+  }
+  return value;
+}
+function validateCpmFieldProvenance(value) {
+  if (!value || typeof value !== "object" || Array.isArray(value)) {
+    throw new Error("CPM kaynak bilgisi ge\xE7ersiz.");
+  }
+  const obj = value;
+  const allowedKeys = /* @__PURE__ */ new Set(["source", "cpmCapturedAt", "cpmValue", "manualEditedAt", "manualEditedBy", "previousManualEntry"]);
+  for (const key of Object.keys(obj)) {
+    if (!allowedKeys.has(key)) throw new Error("CPM kaynak bilgisinde beklenmeyen alan var.");
+  }
+  if (typeof obj.source !== "string" || !VALID_SOURCES.has(obj.source)) {
+    throw new Error("CPM kaynak t\xFCr\xFC ge\xE7ersiz.");
+  }
+  if (obj.cpmCapturedAt !== void 0 && !isValidTimestamp(obj.cpmCapturedAt)) {
+    throw new Error("CPM okuma zaman\u0131 ge\xE7ersiz.");
+  }
+  if (obj.cpmValue !== void 0 && !isValidScalar(obj.cpmValue)) {
+    throw new Error("CPM kaynak de\u011Feri ge\xE7ersiz.");
+  }
+  if (obj.manualEditedAt !== void 0 && !isValidTimestamp(obj.manualEditedAt)) {
+    throw new Error("Manuel d\xFCzenleme zaman\u0131 ge\xE7ersiz.");
+  }
+  const manualEditedBy = cleanOptionalText(obj.manualEditedBy, 120);
+  let previousManualEntry;
+  if (obj.previousManualEntry !== void 0) {
+    const prev = obj.previousManualEntry;
+    if (!prev || typeof prev !== "object" || Array.isArray(prev)) {
+      throw new Error("\xD6nceki manuel giri\u015F bilgisi ge\xE7ersiz.");
+    }
+    const prevObj = prev;
+    const prevAllowed = /* @__PURE__ */ new Set(["value", "enteredAt", "enteredBy", "note", "supersededAt"]);
+    for (const key of Object.keys(prevObj)) {
+      if (!prevAllowed.has(key)) throw new Error("\xD6nceki manuel giri\u015F bilgisinde beklenmeyen alan var.");
+    }
+    if (!isValidScalar(prevObj.value) || !isValidTimestamp(prevObj.enteredAt)) {
+      throw new Error("\xD6nceki manuel giri\u015F de\u011Feri veya zaman\u0131 ge\xE7ersiz.");
+    }
+    if (prevObj.supersededAt !== void 0 && !isValidTimestamp(prevObj.supersededAt)) {
+      throw new Error("\xD6nceki manuel giri\u015F de\u011Fi\u015Fim zaman\u0131 ge\xE7ersiz.");
+    }
+    previousManualEntry = {
+      value: prevObj.value,
+      enteredAt: prevObj.enteredAt,
+      ...cleanOptionalText(prevObj.enteredBy, 120) !== void 0 ? { enteredBy: prevObj.enteredBy } : {},
+      ...cleanOptionalText(prevObj.note, 200) !== void 0 ? { note: prevObj.note } : {},
+      ...prevObj.supersededAt !== void 0 ? { supersededAt: prevObj.supersededAt } : {}
+    };
+  }
+  return {
+    source: obj.source,
+    ...obj.cpmCapturedAt !== void 0 ? { cpmCapturedAt: obj.cpmCapturedAt } : {},
+    ...obj.cpmValue !== void 0 ? { cpmValue: obj.cpmValue } : {},
+    ...obj.manualEditedAt !== void 0 ? { manualEditedAt: obj.manualEditedAt } : {},
+    ...manualEditedBy !== void 0 ? { manualEditedBy } : {},
+    ...previousManualEntry !== void 0 ? { previousManualEntry } : {}
+  };
+}
+
 // lib/process-stock.ts
 function stockGroups(area) {
   return area === "cubuk-filtre" ? [
@@ -2488,6 +2562,26 @@ function validateProcessStockSettings(value, area) {
     keys.add(key);
   }
   if (value.opening.some((row) => row.quantity > 0) && (!/^\d{4}-\d{2}-\d{2}$/.test(value.openingDate) || !Number.isFinite(Date.parse(value.openingDate)) || new Date(value.openingDate).toISOString().slice(0, 10) !== value.openingDate)) return fail2();
+  if (value.cpmReconciledAt !== void 0 && (typeof value.cpmReconciledAt !== "string" || value.cpmReconciledAt.length === 0 || value.cpmReconciledAt.length > 64 || !Number.isFinite(Date.parse(value.cpmReconciledAt)) || !/(?:Z|[+-]\d{2}:?\d{2})$/i.test(value.cpmReconciledAt))) {
+    throw new Error("CPM stok uzla\u015Ft\u0131rma zaman\u0131 ge\xE7ersiz.");
+  }
+  if (value.openingProvenance !== void 0) {
+    if (!value.openingProvenance || typeof value.openingProvenance !== "object" || Array.isArray(value.openingProvenance)) {
+      throw new Error("Stok kaynak bilgisi ge\xE7ersiz.");
+    }
+    const entries = Object.entries(value.openingProvenance);
+    if (entries.length > 2e3) throw new Error("Stok kaynak bilgisi ge\xE7ersiz.");
+    for (const [key, prov] of entries) {
+      const sep = key.indexOf(":");
+      if (sep <= 0) throw new Error("Stok kaynak anahtar\u0131 ge\xE7ersiz.");
+      const groupId = key.slice(0, sep);
+      const product = key.slice(sep + 1);
+      if (!groups.has(groupId) || !/^[A-Z0-9][A-Z0-9._/-]{1,63}$/.test(product)) {
+        throw new Error("Stok kaynak grubu / \xFCr\xFCn\xFC ge\xE7ersiz.");
+      }
+      validateCpmFieldProvenance(prov);
+    }
+  }
   return structuredClone(value);
 }
 

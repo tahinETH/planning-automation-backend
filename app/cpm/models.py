@@ -69,6 +69,7 @@ class CpmRawMaterialRow(BaseModel):
     unit: str = Field("KG", max_length=16)
     depot141Kg: float = Field(0.0)
     depot320Kg: float = Field(0.0)
+    depot230Kg: float = Field(0.0)
     totalAvailableKg: float = Field(0.0)
     depot250Kg: float = Field(0.0)
     depot960Kg: float = Field(0.0)
@@ -79,17 +80,10 @@ class CpmRawMaterialRow(BaseModel):
     def _val_code(cls, v: str) -> str:
         return _clean_code(v, 40)
 
-    @field_validator("depot141Kg", "depot320Kg", "totalAvailableKg", "depot250Kg", "depot960Kg")
+    @field_validator("depot141Kg", "depot320Kg", "depot230Kg", "totalAvailableKg", "depot250Kg", "depot960Kg")
     @classmethod
     def _val_num(cls, v: float) -> float:
         return _check_finite(v, allow_negative=True)
-
-    @model_validator(mode="after")
-    def _verify_total(self) -> "CpmRawMaterialRow":
-        expected = round(self.depot141Kg + self.depot320Kg, 4)
-        if abs(self.totalAvailableKg - expected) > 0.01:
-            raise ValueError("totalAvailableKg alanı depot141Kg + depot320Kg toplamına eşit olmalıdır.")
-        return self
 
 
 class CpmProductDepotStock(BaseModel):
@@ -125,6 +119,11 @@ class CpmProductStockRow(BaseModel):
     deburringQueueQty: float = Field(0.0)
     gkmQueueQty: float = Field(0.0)
     gkmCompletedQty: float = Field(0.0)
+    formFrontQueueQty: float = Field(0.0)
+    millFrontQueueQty: float = Field(0.0)
+    filterVisualFrontQty: float = Field(0.0)
+    fasonHeatTreatmentQty: float = Field(0.0)
+    filterCompletedQty: float = Field(0.0)
     finishedWarehouseQty: float = Field(0.0)
     consignmentQty: float = Field(0.0)
     scrapExcludedQty: float = Field(0.0)
@@ -140,6 +139,11 @@ class CpmProductStockRow(BaseModel):
         "deburringQueueQty",
         "gkmQueueQty",
         "gkmCompletedQty",
+        "formFrontQueueQty",
+        "millFrontQueueQty",
+        "filterVisualFrontQty",
+        "fasonHeatTreatmentQty",
+        "filterCompletedQty",
         "finishedWarehouseQty",
         "consignmentQty",
         "scrapExcludedQty",
@@ -182,6 +186,28 @@ class CpmWorkOrderStage(BaseModel):
         return _check_finite(v, allow_negative=False)
 
 
+class CpmWorkOrderMachineOutput(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    machineCode: str = Field(..., max_length=32)
+    machineName: str = Field("", max_length=120)
+    erpCode: str = Field("", max_length=40)
+    producedQty: float = Field(0.0)
+    scrapQty: float = Field(0.0)
+    runCount: int = Field(0, ge=0)
+    lastRunAt: str | None = Field(default=None, max_length=64)
+
+    @field_validator("machineCode")
+    @classmethod
+    def _val_machine(cls, v: str) -> str:
+        return _clean_code(v, 32)
+
+    @field_validator("producedQty", "scrapQty")
+    @classmethod
+    def _val_qty(cls, v: float) -> float:
+        return _check_finite(v, allow_negative=False)
+
+
 class CpmWorkOrderRow(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
@@ -202,12 +228,32 @@ class CpmWorkOrderRow(BaseModel):
         "gkm-queue",
         "gkm-in-progress",
         "gkm-completed",
+        "gtm-queue",
+        "gtm-in-progress",
+        "diameter-grinding-queue",
+        "diameter-grinding-in-progress",
+        "form-grinding-queue",
+        "form-grinding-in-progress",
+        "measuring-queue",
+        "measuring-in-progress",
+        "milling-queue",
+        "milling-in-progress",
+        "fason-heat-treatment",
+        "fason-phosphate",
+        "final-inspection-queue",
+        "final-inspection-in-progress",
+        "filter-visual-queue",
+        "filter-visual-in-progress",
+        "filter-completed",
     ]
     turningMachineCode: str | None = Field(default=None, max_length=32)
     turningMachineName: str | None = Field(default=None, max_length=120)
     turningErpCode: str | None = Field(default=None, max_length=40)
     turningProducedQty: float = Field(0.0)
     turningLastRunAt: str | None = Field(default=None, max_length=64)
+    fasonDispatchedQty: float = Field(0.0)
+    fasonReturnedQty: float = Field(0.0)
+    turningMachineOutputs: list[CpmWorkOrderMachineOutput] = Field(default_factory=list, max_length=16)
     stages: list[CpmWorkOrderStage] = Field(default_factory=list, max_length=24)
 
     @field_validator("uretimNo", "product")
@@ -215,7 +261,7 @@ class CpmWorkOrderRow(BaseModel):
     def _val_id(cls, v: str) -> str:
         return _clean_code(v, 40)
 
-    @field_validator("targetQty", "turningProducedQty")
+    @field_validator("targetQty", "turningProducedQty", "fasonDispatchedQty", "fasonReturnedQty")
     @classmethod
     def _val_qty(cls, v: float) -> float:
         return _check_finite(v, allow_negative=False)
@@ -299,7 +345,7 @@ class CpmPistonSnapshotPayload(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     schemaVersion: Literal[1] = 1
-    area: Literal["torna"] = "torna"
+    area: Literal["torna", "cubuk-filtre"] = "torna"
     company: Literal["17"] = "17"
     collectorId: str = Field(..., min_length=1, max_length=80)
     triggerKind: Literal["scheduled-15m", "on-demand", "manual"] = "manual"
@@ -327,6 +373,15 @@ class CpmPistonSnapshotPayload(BaseModel):
         rm_codes = [row.materialCode for row in self.rawMaterials]
         if len(rm_codes) != len(set(rm_codes)):
             raise ValueError("Hammadde kodları tekrarlanamaz.")
+        for row in self.rawMaterials:
+            if self.area == "cubuk-filtre":
+                expected = round(row.depot141Kg + row.depot230Kg, 4)
+                if abs(row.totalAvailableKg - expected) > 0.01:
+                    raise ValueError("totalAvailableKg alanı depot141Kg + depot230Kg toplamına eşit olmalıdır.")
+            else:
+                expected = round(row.depot141Kg + row.depot320Kg, 4)
+                if abs(row.totalAvailableKg - expected) > 0.01:
+                    raise ValueError("totalAvailableKg alanı depot141Kg + depot320Kg toplamına eşit olmalıdır.")
         prod_codes = [row.product for row in self.productStocks]
         if len(prod_codes) != len(set(prod_codes)):
             raise ValueError("Ürün stok kodları tekrarlanamaz.")
@@ -336,11 +391,14 @@ class CpmPistonSnapshotPayload(BaseModel):
         return self
 
 
+CpmAreaSnapshotPayload = CpmPistonSnapshotPayload
+
+
 class CpmCollectorHeartbeatPayload(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     collectorId: str = Field(..., min_length=1, max_length=80)
-    area: Literal["torna"] = "torna"
+    area: Literal["torna", "cubuk-filtre"] = "torna"
     vpnConnected: bool = False
     intervalSeconds: int = Field(900, ge=60, le=86400)
     nextScheduledAt: str | None = Field(default=None, max_length=64)
@@ -361,7 +419,7 @@ class CpmCollectorFailurePayload(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     collectorId: str = Field(..., min_length=1, max_length=80)
-    area: Literal["torna"] = "torna"
+    area: Literal["torna", "cubuk-filtre"] = "torna"
     triggerKind: Literal["scheduled-15m", "on-demand", "manual"] = "manual"
     requestId: str | None = Field(default=None, max_length=64)
     errorCode: str = Field(..., min_length=1, max_length=64)

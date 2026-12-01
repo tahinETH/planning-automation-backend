@@ -240,3 +240,24 @@ updates. Plan and scenario data remain scoped to the selected area.
 - **Siparişler → İçe / dışa aktar → Teslimat planını indir** (and Piston's **CNC + 3 gün**) also works in **Kişisel taslak** via server-verified composition of the saved draft with shared live facts (`Kişisel taslak` badge and `Taslak` filename).
 - **Fiili tamamlanan adet** on Torna and downstream completion flows can exceed planned/available quantity; any quantity different from planned/available asks for explicit **Evet / Hayır** confirmation.
 - **Tüm prosesleri otomatik plana döndür** (in downstream **Planlama** tabs and **Tezgahlar → Tezgah işlemleri**) clears manual overrides across all downstream processes in one undoable step without touching Torna or active running jobs.
+
+## CPM Piston Data Automation (Waves 1 & 2, 2026-11-30)
+
+- **Shared precedence & visibility (`CpmFieldProvenance`)**: Across Wave 1 (`Hammadde Bilgileri`, `Stoklar`) and Wave 2 (`Tezgahlar` current Torna `Kalan`, `Yarı mamül`), a mid-shift manual entry remains authoritative while `manualEditedAt >= cpmCapturedAt` (`Manuel`). When a newer CPM snapshot arrives (`cpmCapturedAt > manualEditedAt`), the live value automatically updates (`CPM Otomatik`) and retains `previousManualEntry` inline (`Önceki manuel giriş` / `Önceki manuel ek` / `Önceki manuel konum`).
+- **Wave 1 (`RawMaterials`, `Stoklar`, `Parametreler`)**:
+  - `Hammadde Bilgileri` auto-syncs `141-Hammadde + 320-Piston` (`totalAvailableKg`) in `Ortak plan` for admins (`250-Hcap` and `960-Fason` stay informational).
+  - `Stoklar → CPM’den Stok Eşitle` opens `CPM Stok Mutabakatı`, computing `max(0, cpmStageQty - activeWipInGroup)` so active WIP pieces are never double-counted; `145` and `800` remain excluded, and `196[''] GKM Bitti` is offered only as an unchecked-by-default opt-in for `warehouse` opening stock.
+  - `Parametreler → Yeni Tip Ekle` adds `CPM’den Otomatik Doldur`, and `CPM Parametre Eşitleme` diffs BOM weights, routes, and machine names while keeping cycle-rate checkboxes unchecked by default, keeping missing-CPM rows such as `R0027199`, and routing any `Pasif` deactivation through `ParameterDeactivationDialog`.
+- **Wave 2 (`Tezgahlar` Turning & `Yarı mamül` WIP Sync)**:
+  - In `Ortak plan`, `MachinesView` automatically syncs continuing active Torna `Kalan` quantities via `syncCpmTurningProgress` (never gated by `planEditBlock`, which only guards `manualBatches` queue edits) while leaving completions and unique `320-` `URETIMNO` bindings as user-confirmed actions inside `CPM Torna Bildirimleri`.
+  - `Proses Planlama → Yarı mamül` (and `CPM Test → İş Emri Proses Takibi`) hosts `CPM Yarı Mamül Senkron Kutusu`, stepping eligible `320-` WIP lots atomically via `syncCpmWipLots` with optional `CPM ıskartasını düş` scrap handling and strict `WIP-SAFE` exclusions.
+
+## CPM Çubuk Filtre Parity (Wave 3, 2026-12-01)
+
+- **Area Isolation & Endpoint Parity (`SUPPORTED_CPM_AREAS`, `GET /api/cpm/latest`, `cpm` target)**:
+  - Collector (`--areas torna,cubuk-filtre`) and SQLite store (`cpm_collector_heartbeats` PK `(collector_id, area)`) isolate `torna` and `cubuk-filtre` (`230-`) snapshots, heartbeats, and refresh requests; navigation target `"cpm"` is enabled in both production areas.
+- **Wave 3 Çubuk Filtre Automation & Safeguards**:
+  - `Hammadde Bilgileri` auto-syncs `141-Hammadde + 230-Çubuk Filtre` (`totalAvailableKg`) in `Ortak plan` for admins (`250-Hcap` and `960-Fason` informational), keeping `cpmCapturedAt > manualEditedAt` precedence and visible `previousManualEntry`.
+  - `Stoklar → CPM Fiziksel Stokla Uzlaştır` reconciles `form-front`, `mill-front`, and `visual-front` via `max(0, cpmStageQty - activeWipInGroup)` while excluding `145` & `800` and gating `Tamamlanan GK/FK (230/196)` behind an unchecked-by-default opt-in checkbox.
+  - `Tezgahlar` auto-syncs continuing single-machine `230-` jobs and offers 1:1 `230-` matches & `Tamamlanan Torna İşleri`. For shared-charge channels (`L-01`/`L-02`), mid-job `Kalan` updates run only when per-machine `turningMachineOutputs` (`URTRKO` grouped by `KAYNAKKOD`) exist; once CPM confirms Torna completed (`16,000` / `opStatus >= 20` / downstream active), `syncCpmSharedChargeCompletions` auto-closes all open channels, consolidates a single archive + WIP lot 1:1, and logs structured `planned vs actual` variances (`planningEvents[].cpmVariance`, rendered in `CPM Ortak Şarj Tamamlanmaları & Plan–Gerçek Farkları`). `detectCpmTurningSync` / `previewCpmWipSync` also tolerate null `machine.currentJob`.
+  - `Yarı mamül → CPM Yarı Mamül Senkron Kutusu` holds shared-charge WIP lots until sibling Torna work finishes (and auto-unblocks once CPM shared-charge completion consolidates the `16,000` WIP lot), and gates `process-buffer` (`960-Fason` `120` Isıl İşlem / `130` Fosfat) behind confirmed `120`/`130` completion or downstream `101`/`111`/`290`/`291`/`292` output.

@@ -85,7 +85,11 @@ def _ensure_alert_table(conn: sqlite3.Connection) -> None:
 
 
 def _area_label(area: str) -> str:
-    return "Piston" if area == "torna" else area
+    if area == "torna":
+        return "Piston"
+    if area == "cubuk-filtre":
+        return "Çubuk Filtre"
+    return area
 
 
 def notify_cpm_error(
