@@ -10863,6 +10863,22 @@ function normalizePlanningScope(scope) {
   periodRange(scope);
   return { startPeriod: scope.startPeriod, endPeriod: scope.endPeriod };
 }
+function migrateSavedDirectGkmRoute(seed) {
+  const master = seed.processMasterData;
+  if (seed.productionArea === "cubuk-filtre" || !master) return false;
+  const matches = (item) => item.product.trim().toUpperCase() === "R902719812";
+  const product = master.products.find(matches);
+  if (!product || product.family !== "piston" || product.route || product.processes.length !== 3) return false;
+  const [drilling, deburring, gkm] = [...product.processes].sort((a, b) => a.sequence - b.sequence);
+  if (drilling.process !== "drilling" || deburring.process !== "deburring" || gkm.process !== "gkm") return false;
+  const skipped = (process2) => process2 === "drilling" || process2 === "deburring";
+  const hasOpenWork = seed.wipLots?.some((lot) => matches(lot) && lot.availableQuantity > 0 && (skipped(lot.nextProcess ?? nextProcessForWipStage(lot.stage)) || skipped(lot.heldNextProcess ?? (lot.heldFromStage && nextProcessForWipStage(lot.heldFromStage))))) || seed.processCurrentJobs?.some((job) => matches(job) && skipped(job.process));
+  if (hasOpenWork) return false;
+  product.route = ["turning", "gkm"];
+  product.processes = [{ ...gkm, sequence: 1, waitWorkdaysBefore: gkm.waitWorkdaysBefore === 1 ? 0 : gkm.waitWorkdaysBefore }];
+  if (seed.orders?.some(matches) || seed.manualBatches?.some(matches) || seed.savedBatches?.some(matches) || seed.machines?.some((machine) => matches(machine.currentJob) && machine.currentJob.quantity > 0) || seed.wipLots?.some((lot) => matches(lot) && lot.availableQuantity > 0)) seed.planNeedsRecalculation = true;
+  return true;
+}
 function migratePlanningSeed(seed, fallbackPeriod = LEGACY_ORDER_PERIOD) {
   if (!isPeriodId(fallbackPeriod)) throw new Error(`Ge\xE7ersiz ge\xE7i\u015F d\xF6nemi: ${fallbackPeriod}`);
   const copy2 = JSON.parse(JSON.stringify(seed));
@@ -10878,6 +10894,7 @@ function migratePlanningSeed(seed, fallbackPeriod = LEGACY_ORDER_PERIOD) {
   if (copy2.productionArea !== "cubuk-filtre" && (previousSchemaVersion < PROCESS_MASTER_DATA_VERSION || !copy2.processMasterData)) {
     copy2.processMasterData = cloneFoundationalProcessMasterData();
   }
+  migrateSavedDirectGkmRoute(copy2);
   if (copy2.processMasterData) {
     copy2.processMasterData.products = copy2.processMasterData.products.map((product) => ({
       ...product,
@@ -12990,7 +13007,10 @@ try {
   const request = JSON.parse((0, import_node_fs.readFileSync)(0, "utf8"));
   const seed = request.seed;
   let response;
-  if (request.action === "draft") {
+  if (request.action === "migrateSavedDirectGkmRoute") {
+    const changed = migrateSavedDirectGkmRoute(seed);
+    response = { seed, result: { changed } };
+  } else if (request.action === "draft") {
     const clean = scenarioPlanningSeed(seed);
     const display = request.world ? mergePersonalDraftWithWorld(clean, request.world, Boolean(request.worldChanged)) : clean;
     response = { seed: scenarioPlanningSeed(display), result: scenarioResultFromBatches(display, display.manualBatches ?? []) };
