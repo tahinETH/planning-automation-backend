@@ -57,7 +57,13 @@ def assert_pasif_transition(current: dict[str, Any] | None, seed: dict[str, Any]
                     problems.append(f"{batch.get('product')} · {str(batch.get('workOrder') or '').strip() or batch.get('id')} · {resource_id} (Torna)")
             continue
         for override in seed.get("processOperationOverrides") or []:
-            if override.get("process") != process or override.get("resourceId") != resource_id or override.get("routeMode") == "automatic":
+            if override.get("process") != process or override.get("routeMode") == "automatic":
+                continue
+            parallel_hit = any(
+                isinstance(part, dict) and part.get("resourceId") == resource_id
+                for part in (override.get("parallelAllocations") or [])
+            )
+            if override.get("resourceId") != resource_id and not parallel_hit:
                 continue
             if (override.get("batchId"), process) in running:
                 continue

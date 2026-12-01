@@ -157,7 +157,19 @@ function routedDeliveryReadyAt(seed, routeCompletionSerial, family, lastProcess 
 }
 
 // lib/shared-charge.ts
-function allocateSharedQuantity(quantity2, resources) {
+function splitByMaxBatchSize(quantity2, maxBatchSize) {
+  if (!Number.isSafeInteger(quantity2) || quantity2 <= 0) return [];
+  if (!Number.isSafeInteger(maxBatchSize) || maxBatchSize <= 0 || quantity2 <= maxBatchSize) return [quantity2];
+  const parts = [];
+  let remaining = quantity2;
+  while (remaining > 0) {
+    const chunk = Math.min(maxBatchSize, remaining);
+    parts.push(chunk);
+    remaining -= chunk;
+  }
+  return parts;
+}
+function allocateSharedQuantity(quantity2, resources, options = {}) {
   if (!Number.isSafeInteger(quantity2) || quantity2 <= 0 || !resources.length) return void 0;
   const limits = resources.filter((item) => Number.isFinite(item.start) && Number.isFinite(item.end) && item.end > item.start);
   if (!limits.length) return void 0;
@@ -169,16 +181,59 @@ function allocateSharedQuantity(quantity2, resources) {
     if (limits.reduce((sum, item) => sum + capacity(item, middle), 0) >= quantity2) high = middle;
     else low = middle;
   }
-  let left = quantity2;
-  const allocations = limits.flatMap((item) => {
-    const count = Math.min(left, capacity(item, high));
-    if (!count) return [];
-    const timing = item.timing(count);
-    if (!Number.isFinite(timing.end) || timing.end > item.end + 1e-6) return [];
-    left -= count;
-    return [{ resource: item.resource, quantity: count, ...timing }];
-  });
-  return left === 0 ? allocations : void 0;
+  const rawCounts = [];
+  let rawLeft = quantity2;
+  for (const item of limits) {
+    const count = Math.min(rawLeft, capacity(item, high));
+    rawCounts.push(count);
+    rawLeft -= count;
+  }
+  if (rawLeft !== 0) return void 0;
+  const buildResult = (counts) => {
+    let total = 0;
+    const allocations = [];
+    for (let i = 0; i < limits.length; i += 1) {
+      const count = counts[i];
+      if (!count) continue;
+      const timing = limits[i].timing(count);
+      if (!Number.isFinite(timing.end) || timing.end > limits[i].end + 1e-6) return void 0;
+      total += count;
+      allocations.push({ resource: limits[i].resource, quantity: count, ...timing });
+    }
+    return total === quantity2 ? allocations : void 0;
+  };
+  const step = options.step ?? 100;
+  if (step > 1 && quantity2 >= step && limits.length > 1) {
+    const floored = rawCounts.map((count) => Math.floor(count / step) * step);
+    let remainder = quantity2 - floored.reduce((sum, value) => sum + value, 0);
+    const rounded = [...floored];
+    const order = limits.map((item, index) => ({ index, frac: rawCounts[index] - floored[index], raw: rawCounts[index], maxCap: capacity(item, item.end) })).sort((a, b) => b.frac - a.frac || b.raw - a.raw || a.index - b.index);
+    const canAccept = (index, add) => {
+      const candidate = rounded[index] + add;
+      if (candidate > capacity(limits[index], limits[index].end)) return false;
+      const timing = limits[index].timing(candidate);
+      return Number.isFinite(timing.end) && timing.end <= limits[index].end + 1e-6;
+    };
+    while (remainder >= step) {
+      const picked = order.find((entry) => canAccept(entry.index, step));
+      if (!picked) break;
+      rounded[picked.index] += step;
+      remainder -= step;
+      order.push(order.splice(order.indexOf(picked), 1)[0]);
+    }
+    if (remainder > 0) {
+      const picked = order.find((entry) => canAccept(entry.index, remainder));
+      if (picked) {
+        rounded[picked.index] += remainder;
+        remainder = 0;
+      }
+    }
+    if (remainder === 0) {
+      const roundedResult = buildResult(rounded);
+      if (roundedResult) return roundedResult;
+    }
+  }
+  return buildResult(rawCounts);
 }
 
 // lib/process-lead-time.ts
@@ -1335,6 +1390,40 @@ function scheduleStage(seed, master, process2, sources, operationsByKey, warning
         start: Math.min(...portions.map((part) => part.start)),
         end: Math.max(...portions.map((part) => part.end))
       });
+      continue;
+    }
+    const maxSplitSize = seed.productionArea === "cubuk-filtre" && !currentJob ? seed.processMasterData?.processMaxBatchSizes?.[process2] ?? (process2 === "form-grinding" ? 5e3 : 0) : 0;
+    if (maxSplitSize > 0 && operation.quantity > maxSplitSize) {
+      const chunks = splitByMaxBatchSize(operation.quantity, maxSplitSize);
+      const sharedCharge = sourceSharedCharge(source) ?? { id: source.id, quantity: source.quantity };
+      const calendar = processCalendarSeed(seed, chosen.resource.id);
+      const machine = { id: chosen.resource.id, shiftFactor: chosen.resource.defaultShifts, finishOffset: 0 };
+      const shiftHours = getSetupSettings(seed).shiftHours;
+      let cursor = chosen.start;
+      const splitOps = [];
+      for (let chunkIndex = 0; chunkIndex < chunks.length; chunkIndex += 1) {
+        const chunkQty = chunks[chunkIndex];
+        const chunkSetup = chunkIndex === 0 ? chosen.setupHours : 0;
+        const chunkRun = chunkQty / chosen.unitsPerShift * shiftHours;
+        const chunkTimeline = addMachineCapacityHours(calendar, machine, cursor, chunkSetup + chunkRun);
+        splitOps.push({
+          ...operation,
+          sharedCharge,
+          parallelPortion: true,
+          id: `${source.id}:${process2}:p${chunkIndex + 1}`,
+          quantity: chunkQty,
+          setupHours: chunkSetup,
+          runHours: chunkRun,
+          start: chunkTimeline.start,
+          end: chunkTimeline.end
+        });
+        cursor = chunkTimeline.end;
+      }
+      for (const portion of splitOps) scheduled.push(portion);
+      if (process2 === "form-grinding" && !formResources.has(sourceChargeKey(source))) formResources.set(sourceChargeKey(source), chosen.resource.id);
+      const lastPortion = splitOps[splitOps.length - 1];
+      operationsByKey.set(`${source.id}:${process2}`, { ...operation, start: splitOps[0].start, end: lastPortion.end });
+      if (chosen.gapIndex < 0) queueByResource.set(chosen.resource.id, { tail: lastPortion.end, ...nextSetup });
       continue;
     }
     scheduled.push(operation);

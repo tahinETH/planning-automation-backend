@@ -196,6 +196,13 @@ def init_database() -> None:
               role TEXT NOT NULL CHECK(role IN ('admin','operator','viewer','user')),
               updated_at TEXT NOT NULL
             );
+            CREATE TABLE IF NOT EXISTS app_user_area_roles (
+              email TEXT NOT NULL COLLATE NOCASE,
+              area TEXT NOT NULL CHECK(area IN ('torna','cubuk-filtre')),
+              role TEXT NOT NULL CHECK(role IN ('admin','operator','viewer','readonly')),
+              updated_at TEXT NOT NULL,
+              PRIMARY KEY (email, area)
+            );
             CREATE TABLE IF NOT EXISTS feedbacks (
               id TEXT PRIMARY KEY, author_id TEXT NOT NULL, author_name TEXT NOT NULL,
               page_path TEXT NOT NULL DEFAULT '', body TEXT NOT NULL,
@@ -1181,6 +1188,60 @@ def app_user_role(email: str) -> str | None:
     with connection(shared=True) as db:
         row = db.execute("SELECT role FROM app_user_roles WHERE email=?", (normalized,)).fetchone()
     return str(row["role"]) if row else None
+
+
+def app_user_area_roles(email: str) -> dict[str, str]:
+    normalized = email.strip().lower()
+    if not normalized:
+        return {}
+    try:
+        with connection(shared=True) as db:
+            rows = db.execute(
+                "SELECT area, role FROM app_user_area_roles WHERE email=?",
+                (normalized,),
+            ).fetchall()
+    except sqlite3.OperationalError:
+        return {}
+    return {str(row["area"]): str(row["role"]) for row in rows}
+
+
+def list_app_user_area_roles() -> list[dict[str, Any]]:
+    with connection(shared=True) as db:
+        rows = db.execute(
+            "SELECT email, area, role, updated_at FROM app_user_area_roles ORDER BY email COLLATE NOCASE, area"
+        ).fetchall()
+    grouped: dict[str, dict[str, Any]] = {}
+    for row in rows:
+        email = str(row["email"]).strip().lower()
+        entry = grouped.setdefault(email, {"email": email, "roles": {}, "updatedAt": str(row["updated_at"])})
+        entry["roles"][str(row["area"])] = str(row["role"])
+        if str(row["updated_at"]) > entry["updatedAt"]:
+            entry["updatedAt"] = str(row["updated_at"])
+    return list(grouped.values())
+
+
+def set_app_user_area_role(email: str, area: str, role: str | None) -> dict[str, str]:
+    normalized = email.strip().lower()
+    if not normalized or "@" not in normalized:
+        raise ValueError("Geçerli bir e-posta adresi girin.")
+    if area not in ("torna", "cubuk-filtre"):
+        raise ValueError("Geçersiz üretim alanı.")
+    with connection(shared=True) as db:
+        if not role or role == "default":
+            db.execute("DELETE FROM app_user_area_roles WHERE email=? AND area=?", (normalized, area))
+        else:
+            if role not in ("admin", "operator", "viewer", "readonly"):
+                raise ValueError("Geçersiz alan yetkisi.")
+            db.execute(
+                """
+                INSERT INTO app_user_area_roles(email, area, role, updated_at)
+                VALUES(?, ?, ?, ?)
+                ON CONFLICT(email, area) DO UPDATE SET role=excluded.role, updated_at=excluded.updated_at
+                """,
+                (normalized, area, role, now_iso()),
+            )
+        rows = db.execute("SELECT area, role FROM app_user_area_roles WHERE email=?", (normalized,)).fetchall()
+    return {str(row["area"]): str(row["role"]) for row in rows}
 
 
 def feedback_record(db: sqlite3.Connection, feedback_id: str) -> dict[str, Any] | None:
