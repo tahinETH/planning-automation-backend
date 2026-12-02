@@ -6572,17 +6572,32 @@ function initialProcessEditSeed(seed, process2) {
   }));
   return next;
 }
+function stripOrphanRouteCommitments(nextSeed, result, eligibleBatchIds) {
+  const retainedBatchIds = new Set((nextSeed.processOperationOverrides ?? []).map((override) => override.batchId));
+  const shouldStrip = (batch) => !batch.locked && !retainedBatchIds.has(batch.id) && (!eligibleBatchIds || eligibleBatchIds.has(batch.id)) && (batch.routeCommitted !== void 0 || batch.routeTargetDate !== void 0);
+  const cleanBatch = (batch) => {
+    if (!shouldStrip(batch)) return { ...batch };
+    const { routeCommitted: _commitment, routeTargetDate: _target, ...rest } = batch;
+    return rest;
+  };
+  if (nextSeed.manualBatches?.some(shouldStrip)) nextSeed.manualBatches = nextSeed.manualBatches.map(cleanBatch);
+  if (!result.batches.some(shouldStrip)) return result;
+  return { ...structuredClone(result), batches: result.batches.map(cleanBatch) };
+}
 function resetDownstreamProcessPlan(seed, result, process2) {
   if (!productionProcessOrder(seed).filter((p) => p !== "turning").includes(process2)) throw new Error("Yaln\u0131zca Delme, \xC7apak Alma veya GKM ayr\u0131 planlanabilir.");
+  const hadOverridesBefore = new Set((seed.processOperationOverrides ?? []).map((override) => override.batchId));
   const nextSeed = structuredClone(initialProcessEditSeed(seed, process2));
   nextSeed.processOperationOverrides = (nextSeed.processOperationOverrides ?? []).filter((override) => override.process !== process2 || nextSeed.processCurrentJobs?.some((job) => job.batchId === override.batchId && job.process === process2) || nextSeed.productionInterruptions?.some((item) => isProductionInterruption(item) && !item.completedAt && item.chargeId === override.batchId && item.process === process2) || activeLotInterruptions(nextSeed, nextSeed.wipLots?.find((lot) => lot.id === override.batchId)).length > 0);
-  return { seed: nextSeed, plan: buildDownstreamProcessPlan(nextSeed, result) };
+  const nextResult = stripOrphanRouteCommitments(nextSeed, result, hadOverridesBefore);
+  return { seed: nextSeed, result: nextResult, plan: buildDownstreamProcessPlan(nextSeed, nextResult) };
 }
 function resetAllDownstreamProcessPlans(seed, result) {
   const downstream = new Set(productionProcessOrder(seed).filter((process2) => process2 !== "turning"));
   const nextSeed = structuredClone(seed);
   nextSeed.processOperationOverrides = (nextSeed.processOperationOverrides ?? []).filter((override) => !downstream.has(override.process) || nextSeed.processCurrentJobs?.some((job) => job.batchId === override.batchId && job.process === override.process) || nextSeed.productionInterruptions?.some((item) => isProductionInterruption(item) && !item.completedAt && item.chargeId === override.batchId && item.process === override.process) || activeLotInterruptions(nextSeed, nextSeed.wipLots?.find((lot) => lot.id === override.batchId)).length > 0);
-  return { seed: nextSeed, plan: buildDownstreamProcessPlan(nextSeed, result) };
+  const nextResult = stripOrphanRouteCommitments(nextSeed, result);
+  return { seed: nextSeed, result: nextResult, plan: buildDownstreamProcessPlan(nextSeed, nextResult) };
 }
 function startProcessCurrentJob(seed, result, operationId, requestedStart, confirmedInterruption = false) {
   const plan = buildDownstreamProcessPlan(seed, result);
@@ -9993,9 +10008,6 @@ var integerFormatter = new Intl.NumberFormat("tr-TR", { maximumFractionDigits: 0
 function formatInteger(value) {
   return integerFormatter.format(value);
 }
-function formatDecimal(value, maximumFractionDigits = 2) {
-  return new Intl.NumberFormat("tr-TR", { maximumFractionDigits }).format(value);
-}
 
 // features/planning/shared/format.ts
 function inputDateToSerial(value) {
@@ -10005,9 +10017,6 @@ function inputDateToSerial(value) {
 // features/planning/shared/production.ts
 function clampShiftCount(value) {
   return Math.max(0, Math.min(3, Math.trunc(Number(value) || 0)));
-}
-function queuePosition(column) {
-  return column >= 13 ? column - 12 : 0;
 }
 
 // data/product-weights.json
@@ -12181,7 +12190,7 @@ function createProductionActions({ seed, result, commitOperationalChange: commit
       const next = resetDownstreamProcessPlan(seed, result, process2);
       commitOperationalChange(
         next.seed,
-        result,
+        next.result,
         `${processLabel(process2)} otomatik plan\u0131 g\xFCncellendi \xB7 Torna plan\u0131 korundu`,
         { type: "wip", message: `${processLabel(process2)} kuyruklar\u0131 otomatik planland\u0131; \xE7al\u0131\u015Fan i\u015Fler ve Torna plan\u0131 korundu.` },
         `${processLabel(process2)} planlamas\u0131 geri al\u0131nabilir`
@@ -12198,7 +12207,7 @@ function createProductionActions({ seed, result, commitOperationalChange: commit
       const next = resetAllDownstreamProcessPlans(seed, result);
       commitOperationalChange(
         next.seed,
-        result,
+        next.result,
         "T\xFCm prosesler otomatik plana d\xF6nd\xFCr\xFCld\xFC \xB7 Torna plan\u0131 korundu",
         { type: "wip", message: "T\xFCm proses kuyruklar\u0131 otomatik planland\u0131; \xE7al\u0131\u015Fan i\u015Fler ve Torna plan\u0131 korundu." },
         "T\xFCm proseslerin otomatik planlamas\u0131 geri al\u0131nabilir"
@@ -13118,14 +13127,7 @@ function stable(value) {
   if (value && typeof value === "object") return Object.fromEntries(Object.entries(value).sort(([a], [b]) => a < b ? -1 : a > b ? 1 : 0).map(([k, v]) => [k, stable(v)]));
   return value;
 }
-var lockedIdentity = (batch) => batch ? [batch.id, batch.machineId, batch.product, batch.workOrder ?? "", batch.quantity, batch.planColumn, Boolean(batch.routeCommitted), batch.routeTargetDate ?? null, batch.interruptionId ?? null, batch.sharedCharge ?? null] : null;
 var hash = (value) => (0, import_node_crypto.createHash)("sha256").update(JSON.stringify(stable(value))).digest("hex");
-function publicationProtectionMessage(batch, proposal) {
-  const protection = "Kay\u0131tl\u0131 ak\u0131\u015F tercihi: Yay\u0131nlama ak\u0131\u015F tercihi olan \u015Farj\u0131 de\u011Fi\u015Ftiremez.";
-  const difference = proposal ? "Ki\u015Fisel taslakta bu \u015Farj\u0131n korunan bilgileri de\u011Fi\u015Fmi\u015F." : "Ki\u015Fisel taslakta bu \u015Farj yok.";
-  const position = queuePosition(batch.planColumn);
-  return `${protection} Tezgah: ${batch.machineId} \xB7 \xDCr\xFCn: ${batch.product} \xB7 \u0130\u015F emri: ${batch.workOrder || "Yok"} \xB7 Miktar: ${formatDecimal(batch.quantity)} adet \xB7 Ortak plandaki s\u0131ra: ${position > 0 ? position : "Belirtilmemi\u015F"}. ${difference} Ortak plan ile ki\u015Fisel tasla\u011F\u0131 kar\u015F\u0131la\u015Ft\u0131r\u0131n.`;
-}
 var planNeutralCommands = ["saveJourneyNote", "setMachineQueueLock", "setAllMachineQueueLocks"];
 try {
   const request = JSON.parse((0, import_node_fs.readFileSync)(0, "utf8"));
@@ -13144,7 +13146,6 @@ try {
   } else if (request.action === "publish") {
     const draft = request.draft;
     if (draft.planningResetVersion !== void 0 && draft.planningResetVersion !== 1) throw Error("Plan temizleme s\xFCr\xFCm\xFC desteklenmiyor. Uygulamay\u0131 yenileyin.");
-    const reset = draft.planningResetVersion === 1;
     if (draft.productionArea && draft.productionArea !== (seed.productionArea ?? "torna")) throw Error("Plan ba\u015Fka bir \xFCretim alan\u0131na ait.");
     if (draft.planNeedsRecalculation) throw Error("Taslak g\xFCncel de\u011Fil. Ortak \xFCretimle plan\u0131 yeniden inceleyip \xE7al\u0131\u015Ft\u0131r\u0131n.");
     const next = mergePersonalDraftWithWorld(draft, seed);
@@ -13152,12 +13153,6 @@ try {
     const candidate = scenarioPlanningSeed(cloneSeed(draft));
     for (const field of officialInputFields) {
       if (hash(officialInputValue(candidate, field)) !== hash(officialInputValue(official, field))) throw Error("Taslak sipari\u015F veya parametreleri ortak kay\u0131tla farkl\u0131. \xD6nce ortak girdilerle plan\u0131 yeniden inceleyin.");
-    }
-    for (const batch of seed.manualBatches ?? []) {
-      if (!batch.routeCommitted || reset) continue;
-      const proposal = draft.manualBatches?.find((row) => row.id === batch.id);
-      const identity = (row) => lockedIdentity(reset && row ? withoutRouteChoices(row) : row);
-      if (hash(identity(proposal)) !== hash(identity(batch))) throw Error(publicationProtectionMessage(reset ? withoutRouteChoices(batch) : batch, proposal));
     }
     if (next.planNeedsRecalculation) throw Error("Taslak kapsam\u0131 g\xFCncel de\u011Fil. Ortak verilerle plan\u0131 yeniden inceleyin.");
     next.processOperationOverrides = mergePublishedOverrides(draft, seed);
