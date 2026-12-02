@@ -15,41 +15,57 @@ B = CurrentUser('operator-b', 'B', 'b@example.test', 'viewer')
 O = CurrentUser('operator-o', 'Erdinç Operatör', 'o@example.test', 'operator')
 
 
-@pytest.mark.parametrize('protection,label', [
-    ('route', 'Kayıtlı akış tercihi:'),
-    ('both', 'Kayıtlı akış tercihi:'),
-])
-@pytest.mark.parametrize('difference', ['missing', 'quantity'])
-def test_draft_pub07_preview_names_protection_and_charge_without_writing(factory, protection, label, difference):
+@pytest.mark.parametrize('protection', ['route', 'both'])
+@pytest.mark.parametrize('difference', ['reorder', 'missing', 'quantity'])
+def test_draft_pub07_allows_publishing_route_committed_changes_and_still_guards_official_orders(factory, protection, difference):
     seed = copy.deepcopy(factory['seed'])
     batch = dict(id='pub07-charge', machineId='C-04', product='R902745116', workOrder='PUB-07', quantity=100,
         start=46266, end=46267, status='planned', planColumn=13, sequence=1,
-        locked=protection != 'route', routeCommitted=protection != 'queue', diameter='10', setupHours=0)
-    seed['manualBatches'] = [batch]
+        locked=protection != 'route', routeCommitted=True, diameter='10', setupHours=0)
+    follower = dict(id='pub07-follower', machineId='C-04', product='R902745116', workOrder='PUB-07-NEXT', quantity=100,
+        start=46267, end=46268, status='planned', planColumn=14, sequence=2,
+        locked=False, routeCommitted=False, diameter='10', setupHours=0)
+    seed['manualBatches'] = [batch, follower] if difference == 'reorder' else [batch]
     world = db.save_planning_state(seed, db.planning_state()['updatedAt'], mode='operational', can_manage_settings=True,
         flow_settings_version=1, route_placement_version=1, production_split_version=1, process_wait_settings_version=1)
     world = db.planning_state()
     proposal = copy.deepcopy(world['seed'])
     proposal['planNeedsRecalculation'] = False
-    proposal['manualBatches'] = [] if difference == 'missing' else [{**batch, 'quantity': 101}]
+    if difference == 'missing':
+        proposal['manualBatches'] = []
+    elif difference == 'quantity':
+        proposal['manualBatches'] = [{**batch, 'quantity': 101}]
+    else:
+        proposal['manualBatches'] = [{**follower, 'planColumn': 13}, {**batch, 'planColumn': 14}]
     draft = collab.save_scenario({**scenario(proposal), 'worldRevision': world['updatedAt']}, A)
+
+    tampered = copy.deepcopy(proposal)
+    tampered['orders'][0]['quantity'] += 1
+    bad_draft = collab.save_scenario({**scenario(tampered), 'id': 'plan-bad-order', 'worldRevision': world['updatedAt']}, A)
     with pytest.raises(HTTPException) as rejected:
-        collab.publication_preview(draft['id'], dict(revision=draft['revision'], worldRevision=world['updatedAt'], previousId=None), A)
+        collab.publication_preview(bad_draft['id'], dict(revision=bad_draft['revision'], worldRevision=world['updatedAt'], previousId=None), A)
     assert rejected.value.status_code == 422
-    assert rejected.value.detail.startswith(label)
-    assert batch['id'] not in rejected.value.detail
-    assert 'Miktar: 100 adet' in rejected.value.detail
-    assert 'Ortak plandaki sıra: 1.' in rejected.value.detail
-    for value in [batch['machineId'], batch['product'], batch['workOrder']]:
-        assert value in rejected.value.detail
-    assert ('Kişisel taslakta bu şarj yok.' if difference == 'missing' else 'Kişisel taslakta bu şarjın korunan bilgileri değişmiş.') in rejected.value.detail
-    if protection == 'route':
-        assert 'kilit' not in rejected.value.detail.lower()
     assert db.planning_state() == world
-    assert collab.get_scenario(draft['id'], A) == draft
-    with db.connection() as conn:
-        assert conn.execute('SELECT COUNT(*) FROM publication_previews').fetchone()[0] == 0
-        assert conn.execute('SELECT COUNT(*) FROM published_plans').fetchone()[0] == 0
+
+    preview = collab.publication_preview(draft['id'], dict(revision=draft['revision'], worldRevision=world['updatedAt'], previousId=None), A)
+    assert db.planning_state() == world
+    published = collab.publish_scenario(draft['id'], preview, A)
+    after = db.planning_state()['seed']
+    assert published['replayed'] is False
+    for field in ('wipLots', 'productionHistory', 'processCurrentJobs', 'orders'):
+        assert after.get(field) == world['seed'].get(field)
+    if difference == 'missing':
+        assert after['manualBatches'] == []
+    elif difference == 'quantity':
+        assert after['manualBatches'][0]['quantity'] == 101
+    else:
+        assert sorted(
+            [(row['id'], row['planColumn']) for row in after['manualBatches']],
+            key=lambda item: item[1],
+        ) == [
+            ('pub07-follower', 13),
+            ('pub07-charge', 14),
+        ]
 
 @pytest.fixture(autouse=True)
 def isolated(tmp_path, monkeypatch):
