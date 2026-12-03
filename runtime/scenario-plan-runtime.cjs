@@ -134,11 +134,47 @@ function splitByMaxBatchSize(quantity, maxBatchSize) {
   }
   return parts;
 }
+function equalSplitQuantities(quantity, count, step = 1e3) {
+  if (!Number.isSafeInteger(quantity) || quantity <= 0 || !Number.isSafeInteger(count) || count <= 0) return [];
+  if (count === 1) return [quantity];
+  const effectiveStep = [step, 500, 100, 1].find((candidate) => candidate > 0 && quantity >= candidate * count) ?? 1;
+  const base = Math.floor(quantity / count / effectiveStep) * effectiveStep;
+  const parts = Array.from({ length: count }, () => base);
+  let remainder = quantity - base * count;
+  for (let index = count - 1; index >= 0 && remainder >= effectiveStep; index -= 1) {
+    parts[index] += effectiveStep;
+    remainder -= effectiveStep;
+  }
+  if (remainder > 0) parts[count - 1] += remainder;
+  return parts;
+}
 function allocateSharedQuantity(quantity, resources, options = {}) {
   if (!Number.isSafeInteger(quantity) || quantity <= 0 || !resources.length) return void 0;
   const limits = resources.filter((item) => Number.isFinite(item.start) && Number.isFinite(item.end) && item.end > item.start);
   if (!limits.length) return void 0;
   const capacity = (item, until) => Math.min(quantity, Math.max(0, Math.floor(item.capacity(Math.min(until, item.end)) + 1e-6)));
+  const buildResult = (counts) => {
+    let total = 0;
+    const allocations = [];
+    for (let i = 0; i < limits.length; i += 1) {
+      const count = counts[i];
+      if (!count) continue;
+      const timing = limits[i].timing(count);
+      if (!Number.isFinite(timing.end) || timing.end > limits[i].end + 1e-6) return void 0;
+      total += count;
+      allocations.push({ resource: limits[i].resource, quantity: count, ...timing });
+    }
+    return total === quantity ? allocations : void 0;
+  };
+  const step = options.step ?? 1e3;
+  const mode = options.mode ?? "equal";
+  if (mode === "equal" && limits.length > 1) {
+    const equalCounts = equalSplitQuantities(quantity, limits.length, step);
+    if (equalCounts.length === limits.length && equalCounts.every((count, index) => count <= capacity(limits[index], limits[index].end))) {
+      const equalResult = buildResult(equalCounts);
+      if (equalResult) return equalResult;
+    }
+  }
   let low = Math.min(...limits.map((item) => item.start)), high = Math.max(...limits.map((item) => item.end));
   if (limits.reduce((sum, item) => sum + capacity(item, high), 0) < quantity) return void 0;
   for (let i = 0; i < 42; i++) {
@@ -154,48 +190,36 @@ function allocateSharedQuantity(quantity, resources, options = {}) {
     rawLeft -= count;
   }
   if (rawLeft !== 0) return void 0;
-  const buildResult = (counts) => {
-    let total = 0;
-    const allocations = [];
-    for (let i = 0; i < limits.length; i += 1) {
-      const count = counts[i];
-      if (!count) continue;
-      const timing = limits[i].timing(count);
-      if (!Number.isFinite(timing.end) || timing.end > limits[i].end + 1e-6) return void 0;
-      total += count;
-      allocations.push({ resource: limits[i].resource, quantity: count, ...timing });
-    }
-    return total === quantity ? allocations : void 0;
-  };
-  const step = options.step ?? 100;
-  if (step > 1 && quantity >= step && limits.length > 1) {
-    const floored = rawCounts.map((count) => Math.floor(count / step) * step);
-    let remainder = quantity - floored.reduce((sum, value) => sum + value, 0);
-    const rounded = [...floored];
-    const order = limits.map((item, index) => ({ index, frac: rawCounts[index] - floored[index], raw: rawCounts[index], maxCap: capacity(item, item.end) })).sort((a, b) => b.frac - a.frac || b.raw - a.raw || a.index - b.index);
-    const canAccept = (index, add) => {
-      const candidate = rounded[index] + add;
-      if (candidate > capacity(limits[index], limits[index].end)) return false;
-      const timing = limits[index].timing(candidate);
-      return Number.isFinite(timing.end) && timing.end <= limits[index].end + 1e-6;
-    };
-    while (remainder >= step) {
-      const picked = order.find((entry) => canAccept(entry.index, step));
-      if (!picked) break;
-      rounded[picked.index] += step;
-      remainder -= step;
-      order.push(order.splice(order.indexOf(picked), 1)[0]);
-    }
-    if (remainder > 0) {
-      const picked = order.find((entry) => canAccept(entry.index, remainder));
-      if (picked) {
-        rounded[picked.index] += remainder;
-        remainder = 0;
+  for (const candidateStep of step > 100 ? [step, 100] : [step]) {
+    if (candidateStep > 1 && quantity >= candidateStep && limits.length > 1) {
+      const floored = rawCounts.map((count) => Math.floor(count / candidateStep) * candidateStep);
+      let remainder = quantity - floored.reduce((sum, value) => sum + value, 0);
+      const rounded = [...floored];
+      const order = limits.map((item, index) => ({ index, frac: rawCounts[index] - floored[index], raw: rawCounts[index], maxCap: capacity(item, item.end) })).sort((a, b) => b.frac - a.frac || b.raw - a.raw || a.index - b.index);
+      const canAccept = (index, add) => {
+        const candidate = rounded[index] + add;
+        if (candidate > capacity(limits[index], limits[index].end)) return false;
+        const timing = limits[index].timing(candidate);
+        return Number.isFinite(timing.end) && timing.end <= limits[index].end + 1e-6;
+      };
+      while (remainder >= candidateStep) {
+        const picked = order.find((entry) => canAccept(entry.index, candidateStep));
+        if (!picked) break;
+        rounded[picked.index] += candidateStep;
+        remainder -= candidateStep;
+        order.push(order.splice(order.indexOf(picked), 1)[0]);
       }
-    }
-    if (remainder === 0) {
-      const roundedResult = buildResult(rounded);
-      if (roundedResult) return roundedResult;
+      if (remainder > 0) {
+        const picked = order.find((entry) => canAccept(entry.index, remainder));
+        if (picked) {
+          rounded[picked.index] += remainder;
+          remainder = 0;
+        }
+      }
+      if (remainder === 0) {
+        const roundedResult = buildResult(rounded);
+        if (roundedResult) return roundedResult;
+      }
     }
   }
   return buildResult(rawCounts);
@@ -5245,7 +5269,7 @@ function scheduleStage(seed, master, process2, sources, operationsByKey, warning
         requestedStart,
         setup.hours + runHours
       );
-      const options = [{ resource, unitsPerShift, setupHours: setup.hours, protectedSetupHoursAfter: 0, runHours, priority, gapIndex: -1, previousOperation: void 0, ...timeline }].filter((option) => currentJob || seed.productionArea === "cubuk-filtre" && process2 === "milling" && (!override || override.parallelAllocations) || !resource.planEnd || option.end <= Math.floor(resource.planEnd) + 1 + 1e-8);
+      const options = [{ resource, unitsPerShift, setupHours: setup.hours, protectedSetupHoursAfter: 0, runHours, priority, gapIndex: -1, previousOperation: void 0, ...timeline }].filter((option) => currentJob || isFilterParallelProcess(seed, process2) && (!override || override.parallelAllocations) || !resource.planEnd || option.end <= Math.floor(resource.planEnd) + 1 + 1e-8);
       if (!currentJob && process2 === "drilling") {
         const reservations = scheduled.filter((operation2) => operation2.resourceId === resource.id).sort((left, right) => left.start - right.start || left.end - right.end || left.id.localeCompare(right.id));
         const currentEnd = Math.max(0, ...reservations.filter((operation2) => operation2.current).map((operation2) => operation2.end));
@@ -5293,8 +5317,10 @@ function scheduleStage(seed, master, process2, sources, operationsByKey, warning
       }
       return options;
     }).sort((left, right) => left.end - right.end || left.priority - right.priority || left.resource.id.localeCompare(right.resource.id));
-    let parallel = seed.productionArea === "cubuk-filtre" && process2 === "milling" && !currentJob && !override && !consolidatedResource && evaluated.length > 1 ? allocateSharedQuantity(source.quantity, evaluated.map((option) => {
-      const start = Math.max(scheduleReadyAt, predecessor?.end ?? scheduleReadyAt, queueByResource.get(option.resource.id)?.tail ?? scheduleReadyAt, option.resource.availableStart ?? scheduleReadyAt);
+    const uniqueParallelOptions = isFilterParallelProcess(seed, process2) ? [...new Map(evaluated.map((option) => [option.resource.id, option])).values()] : [];
+    let parallel = isFilterParallelProcess(seed, process2) && !currentJob && !override && !consolidatedResource && uniqueParallelOptions.length > 1 ? allocateSharedQuantity(source.quantity, uniqueParallelOptions.map((option) => {
+      const predecessorAnchor = process2 === "filter-visual" ? scheduleReadyAt : predecessor?.end ?? scheduleReadyAt;
+      const start = Math.max(scheduleReadyAt, predecessorAnchor, queueByResource.get(option.resource.id)?.tail ?? scheduleReadyAt, option.resource.availableStart ?? scheduleReadyAt);
       const end = option.resource.planEnd ? Math.floor(option.resource.planEnd) + 1 - 1e-6 : start + 366;
       const hoursPerPiece = getSetupSettings(seed).shiftHours / option.unitsPerShift;
       const calendar = processCalendarSeed(seed, option.resource.id);
@@ -5304,10 +5330,17 @@ function scheduleStage(seed, master, process2, sources, operationsByKey, warning
         start,
         end,
         capacity: (until) => Math.max(0, machineCapacityHoursBetween(calendar, machine, start, until) - option.setupHours) / hoursPerPiece,
-        timing: (quantity) => addMachineCapacityHours(calendar, machine, start, option.setupHours + quantity * hoursPerPiece)
+        timing: (quantity) => {
+          const raw = addMachineCapacityHours(calendar, machine, start, option.setupHours + quantity * hoursPerPiece);
+          if (process2 === "filter-visual" && predecessor && raw.end < predecessor.end - 1e-8) {
+            const shiftedStart = Math.max(start, predecessor.end - (raw.end - raw.start));
+            return addMachineCapacityHours(calendar, machine, shiftedStart, option.setupHours + quantity * hoursPerPiece);
+          }
+          return raw;
+        }
       };
     })) : void 0;
-    if (seed.productionArea === "cubuk-filtre" && process2 === "milling" && !currentJob && override?.parallelAllocations) {
+    if (isFilterParallelProcess(seed, process2) && !currentJob && override?.parallelAllocations) {
       const parts = override.parallelAllocations;
       const tails = /* @__PURE__ */ new Map();
       const placed = parts.flatMap((part) => {
@@ -5438,7 +5471,7 @@ function scheduleStage(seed, master, process2, sources, operationsByKey, warning
         runHours: part.quantity / part.resource.unitsPerShift * getSetupSettings(seed).shiftHours,
         flowTargetEnd: void 0,
         flowReason: void 0,
-        readyAt: Math.max(readyAt, predecessor?.end ?? readyAt)
+        readyAt: process2 === "filter-visual" ? readyAt : Math.max(readyAt, predecessor?.end ?? readyAt)
       }));
       for (const portion of portions) {
         scheduled.push(portion);
@@ -5453,7 +5486,7 @@ function scheduleStage(seed, master, process2, sources, operationsByKey, warning
       });
       continue;
     }
-    const maxSplitSize = seed.productionArea === "cubuk-filtre" && !currentJob ? seed.processMasterData?.processMaxBatchSizes?.[process2] ?? (process2 === "form-grinding" ? 5e3 : 0) : 0;
+    const maxSplitSize = seed.productionArea === "cubuk-filtre" && !currentJob ? seed.processMasterData?.processMaxBatchSizes?.[process2] ?? 0 : 0;
     if (maxSplitSize > 0 && operation.quantity > maxSplitSize) {
       const chunks = splitByMaxBatchSize(operation.quantity, maxSplitSize);
       const sharedCharge = sourceSharedCharge(source) ?? { id: source.id, quantity: source.quantity };
@@ -5498,6 +5531,10 @@ function scheduleStage(seed, master, process2, sources, operationsByKey, warning
     }
   }
   return scheduled;
+}
+var FILTER_PARALLEL_PROCESSES = /* @__PURE__ */ new Set(["diameter-grinding", "form-grinding", "milling", "filter-visual"]);
+function isFilterParallelProcess(seed, process2) {
+  return seed.productionArea === "cubuk-filtre" && FILTER_PARALLEL_PROCESSES.has(process2);
 }
 function processLabelForError(process2) {
   return process2 === "gkm" ? "GKM" : processLabel(process2).toLocaleLowerCase("tr-TR");

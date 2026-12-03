@@ -4786,11 +4786,47 @@ function splitByMaxBatchSize(quantity, maxBatchSize) {
   }
   return parts;
 }
+function equalSplitQuantities(quantity, count, step = 1e3) {
+  if (!Number.isSafeInteger(quantity) || quantity <= 0 || !Number.isSafeInteger(count) || count <= 0) return [];
+  if (count === 1) return [quantity];
+  const effectiveStep = [step, 500, 100, 1].find((candidate) => candidate > 0 && quantity >= candidate * count) ?? 1;
+  const base = Math.floor(quantity / count / effectiveStep) * effectiveStep;
+  const parts = Array.from({ length: count }, () => base);
+  let remainder = quantity - base * count;
+  for (let index = count - 1; index >= 0 && remainder >= effectiveStep; index -= 1) {
+    parts[index] += effectiveStep;
+    remainder -= effectiveStep;
+  }
+  if (remainder > 0) parts[count - 1] += remainder;
+  return parts;
+}
 function allocateSharedQuantity(quantity, resources, options = {}) {
   if (!Number.isSafeInteger(quantity) || quantity <= 0 || !resources.length) return void 0;
   const limits = resources.filter((item) => Number.isFinite(item.start) && Number.isFinite(item.end) && item.end > item.start);
   if (!limits.length) return void 0;
   const capacity = (item, until) => Math.min(quantity, Math.max(0, Math.floor(item.capacity(Math.min(until, item.end)) + 1e-6)));
+  const buildResult = (counts) => {
+    let total = 0;
+    const allocations = [];
+    for (let i = 0; i < limits.length; i += 1) {
+      const count = counts[i];
+      if (!count) continue;
+      const timing = limits[i].timing(count);
+      if (!Number.isFinite(timing.end) || timing.end > limits[i].end + 1e-6) return void 0;
+      total += count;
+      allocations.push({ resource: limits[i].resource, quantity: count, ...timing });
+    }
+    return total === quantity ? allocations : void 0;
+  };
+  const step = options.step ?? 1e3;
+  const mode = options.mode ?? "equal";
+  if (mode === "equal" && limits.length > 1) {
+    const equalCounts = equalSplitQuantities(quantity, limits.length, step);
+    if (equalCounts.length === limits.length && equalCounts.every((count, index) => count <= capacity(limits[index], limits[index].end))) {
+      const equalResult = buildResult(equalCounts);
+      if (equalResult) return equalResult;
+    }
+  }
   let low = Math.min(...limits.map((item) => item.start)), high = Math.max(...limits.map((item) => item.end));
   if (limits.reduce((sum, item) => sum + capacity(item, high), 0) < quantity) return void 0;
   for (let i = 0; i < 42; i++) {
@@ -4806,48 +4842,36 @@ function allocateSharedQuantity(quantity, resources, options = {}) {
     rawLeft -= count;
   }
   if (rawLeft !== 0) return void 0;
-  const buildResult = (counts) => {
-    let total = 0;
-    const allocations = [];
-    for (let i = 0; i < limits.length; i += 1) {
-      const count = counts[i];
-      if (!count) continue;
-      const timing = limits[i].timing(count);
-      if (!Number.isFinite(timing.end) || timing.end > limits[i].end + 1e-6) return void 0;
-      total += count;
-      allocations.push({ resource: limits[i].resource, quantity: count, ...timing });
-    }
-    return total === quantity ? allocations : void 0;
-  };
-  const step = options.step ?? 100;
-  if (step > 1 && quantity >= step && limits.length > 1) {
-    const floored = rawCounts.map((count) => Math.floor(count / step) * step);
-    let remainder = quantity - floored.reduce((sum, value) => sum + value, 0);
-    const rounded = [...floored];
-    const order = limits.map((item, index) => ({ index, frac: rawCounts[index] - floored[index], raw: rawCounts[index], maxCap: capacity(item, item.end) })).sort((a, b) => b.frac - a.frac || b.raw - a.raw || a.index - b.index);
-    const canAccept = (index, add) => {
-      const candidate = rounded[index] + add;
-      if (candidate > capacity(limits[index], limits[index].end)) return false;
-      const timing = limits[index].timing(candidate);
-      return Number.isFinite(timing.end) && timing.end <= limits[index].end + 1e-6;
-    };
-    while (remainder >= step) {
-      const picked = order.find((entry) => canAccept(entry.index, step));
-      if (!picked) break;
-      rounded[picked.index] += step;
-      remainder -= step;
-      order.push(order.splice(order.indexOf(picked), 1)[0]);
-    }
-    if (remainder > 0) {
-      const picked = order.find((entry) => canAccept(entry.index, remainder));
-      if (picked) {
-        rounded[picked.index] += remainder;
-        remainder = 0;
+  for (const candidateStep of step > 100 ? [step, 100] : [step]) {
+    if (candidateStep > 1 && quantity >= candidateStep && limits.length > 1) {
+      const floored = rawCounts.map((count) => Math.floor(count / candidateStep) * candidateStep);
+      let remainder = quantity - floored.reduce((sum, value) => sum + value, 0);
+      const rounded = [...floored];
+      const order = limits.map((item, index) => ({ index, frac: rawCounts[index] - floored[index], raw: rawCounts[index], maxCap: capacity(item, item.end) })).sort((a, b) => b.frac - a.frac || b.raw - a.raw || a.index - b.index);
+      const canAccept = (index, add) => {
+        const candidate = rounded[index] + add;
+        if (candidate > capacity(limits[index], limits[index].end)) return false;
+        const timing = limits[index].timing(candidate);
+        return Number.isFinite(timing.end) && timing.end <= limits[index].end + 1e-6;
+      };
+      while (remainder >= candidateStep) {
+        const picked = order.find((entry) => canAccept(entry.index, candidateStep));
+        if (!picked) break;
+        rounded[picked.index] += candidateStep;
+        remainder -= candidateStep;
+        order.push(order.splice(order.indexOf(picked), 1)[0]);
       }
-    }
-    if (remainder === 0) {
-      const roundedResult = buildResult(rounded);
-      if (roundedResult) return roundedResult;
+      if (remainder > 0) {
+        const picked = order.find((entry) => canAccept(entry.index, remainder));
+        if (picked) {
+          rounded[picked.index] += remainder;
+          remainder = 0;
+        }
+      }
+      if (remainder === 0) {
+        const roundedResult = buildResult(rounded);
+        if (roundedResult) return roundedResult;
+      }
     }
   }
   return buildResult(rawCounts);
@@ -5898,7 +5922,7 @@ function scheduleStage(seed, master, process2, sources, operationsByKey, warning
         requestedStart,
         setup.hours + runHours
       );
-      const options = [{ resource, unitsPerShift, setupHours: setup.hours, protectedSetupHoursAfter: 0, runHours, priority, gapIndex: -1, previousOperation: void 0, ...timeline }].filter((option) => currentJob || seed.productionArea === "cubuk-filtre" && process2 === "milling" && (!override || override.parallelAllocations) || !resource.planEnd || option.end <= Math.floor(resource.planEnd) + 1 + 1e-8);
+      const options = [{ resource, unitsPerShift, setupHours: setup.hours, protectedSetupHoursAfter: 0, runHours, priority, gapIndex: -1, previousOperation: void 0, ...timeline }].filter((option) => currentJob || isFilterParallelProcess(seed, process2) && (!override || override.parallelAllocations) || !resource.planEnd || option.end <= Math.floor(resource.planEnd) + 1 + 1e-8);
       if (!currentJob && process2 === "drilling") {
         const reservations = scheduled.filter((operation2) => operation2.resourceId === resource.id).sort((left, right) => left.start - right.start || left.end - right.end || left.id.localeCompare(right.id));
         const currentEnd = Math.max(0, ...reservations.filter((operation2) => operation2.current).map((operation2) => operation2.end));
@@ -5946,8 +5970,10 @@ function scheduleStage(seed, master, process2, sources, operationsByKey, warning
       }
       return options;
     }).sort((left, right) => left.end - right.end || left.priority - right.priority || left.resource.id.localeCompare(right.resource.id));
-    let parallel = seed.productionArea === "cubuk-filtre" && process2 === "milling" && !currentJob && !override && !consolidatedResource && evaluated.length > 1 ? allocateSharedQuantity(source.quantity, evaluated.map((option) => {
-      const start = Math.max(scheduleReadyAt, predecessor?.end ?? scheduleReadyAt, queueByResource.get(option.resource.id)?.tail ?? scheduleReadyAt, option.resource.availableStart ?? scheduleReadyAt);
+    const uniqueParallelOptions = isFilterParallelProcess(seed, process2) ? [...new Map(evaluated.map((option) => [option.resource.id, option])).values()] : [];
+    let parallel = isFilterParallelProcess(seed, process2) && !currentJob && !override && !consolidatedResource && uniqueParallelOptions.length > 1 ? allocateSharedQuantity(source.quantity, uniqueParallelOptions.map((option) => {
+      const predecessorAnchor = process2 === "filter-visual" ? scheduleReadyAt : predecessor?.end ?? scheduleReadyAt;
+      const start = Math.max(scheduleReadyAt, predecessorAnchor, queueByResource.get(option.resource.id)?.tail ?? scheduleReadyAt, option.resource.availableStart ?? scheduleReadyAt);
       const end = option.resource.planEnd ? Math.floor(option.resource.planEnd) + 1 - 1e-6 : start + 366;
       const hoursPerPiece = getSetupSettings(seed).shiftHours / option.unitsPerShift;
       const calendar = processCalendarSeed(seed, option.resource.id);
@@ -5957,10 +5983,17 @@ function scheduleStage(seed, master, process2, sources, operationsByKey, warning
         start,
         end,
         capacity: (until) => Math.max(0, machineCapacityHoursBetween(calendar, machine, start, until) - option.setupHours) / hoursPerPiece,
-        timing: (quantity) => addMachineCapacityHours(calendar, machine, start, option.setupHours + quantity * hoursPerPiece)
+        timing: (quantity) => {
+          const raw = addMachineCapacityHours(calendar, machine, start, option.setupHours + quantity * hoursPerPiece);
+          if (process2 === "filter-visual" && predecessor && raw.end < predecessor.end - 1e-8) {
+            const shiftedStart = Math.max(start, predecessor.end - (raw.end - raw.start));
+            return addMachineCapacityHours(calendar, machine, shiftedStart, option.setupHours + quantity * hoursPerPiece);
+          }
+          return raw;
+        }
       };
     })) : void 0;
-    if (seed.productionArea === "cubuk-filtre" && process2 === "milling" && !currentJob && override?.parallelAllocations) {
+    if (isFilterParallelProcess(seed, process2) && !currentJob && override?.parallelAllocations) {
       const parts = override.parallelAllocations;
       const tails = /* @__PURE__ */ new Map();
       const placed = parts.flatMap((part) => {
@@ -6091,7 +6124,7 @@ function scheduleStage(seed, master, process2, sources, operationsByKey, warning
         runHours: part.quantity / part.resource.unitsPerShift * getSetupSettings(seed).shiftHours,
         flowTargetEnd: void 0,
         flowReason: void 0,
-        readyAt: Math.max(readyAt, predecessor?.end ?? readyAt)
+        readyAt: process2 === "filter-visual" ? readyAt : Math.max(readyAt, predecessor?.end ?? readyAt)
       }));
       for (const portion of portions) {
         scheduled.push(portion);
@@ -6106,7 +6139,7 @@ function scheduleStage(seed, master, process2, sources, operationsByKey, warning
       });
       continue;
     }
-    const maxSplitSize = seed.productionArea === "cubuk-filtre" && !currentJob ? seed.processMasterData?.processMaxBatchSizes?.[process2] ?? (process2 === "form-grinding" ? 5e3 : 0) : 0;
+    const maxSplitSize = seed.productionArea === "cubuk-filtre" && !currentJob ? seed.processMasterData?.processMaxBatchSizes?.[process2] ?? 0 : 0;
     if (maxSplitSize > 0 && operation.quantity > maxSplitSize) {
       const chunks = splitByMaxBatchSize(operation.quantity, maxSplitSize);
       const sharedCharge = sourceSharedCharge(source) ?? { id: source.id, quantity: source.quantity };
@@ -6176,19 +6209,27 @@ function cloneSeedOverrides(seed) {
     }))
   };
 }
+var FILTER_PARALLEL_PROCESSES = /* @__PURE__ */ new Set(["diameter-grinding", "form-grinding", "milling", "filter-visual"]);
+function isFilterParallelProcess(seed, process2) {
+  return seed.productionArea === "cubuk-filtre" && FILTER_PARALLEL_PROCESSES.has(process2);
+}
 function preserveParallelAllocations(seed, operations) {
   const groups = /* @__PURE__ */ new Map();
-  for (const operation of operations) if (operation.process === "milling" && operation.parallelPortion && !operation.current && !operation.actual)
-    groups.set(operation.batchId, [...groups.get(operation.batchId) ?? [], operation]);
-  for (const [batchId, parts] of groups) {
-    const previous = seed.processOperationOverrides?.find((item) => item.batchId === batchId && item.process === "milling");
+  for (const operation of operations) if (FILTER_PARALLEL_PROCESSES.has(operation.process) && operation.parallelPortion && !operation.current && !operation.actual) {
+    const key = `${operation.batchId}::${operation.process}`;
+    groups.set(key, [...groups.get(key) ?? [], operation]);
+  }
+  for (const parts of groups.values()) {
+    const batchId = parts[0].batchId;
+    const process2 = parts[0].process;
+    const previous = seed.processOperationOverrides?.find((item) => item.batchId === batchId && item.process === process2);
     if (previous?.parallelAllocations) continue;
     seed.processOperationOverrides = [
-      ...(seed.processOperationOverrides ?? []).filter((item) => item.batchId !== batchId || item.process !== "milling"),
+      ...(seed.processOperationOverrides ?? []).filter((item) => item.batchId !== batchId || item.process !== process2),
       {
         ...previous,
         batchId,
-        process: "milling",
+        process: process2,
         resourceId: parts[0].resourceId,
         requestedStart: Math.min(...parts.map((part) => part.start)),
         updatedAt: (/* @__PURE__ */ new Date()).toISOString(),
@@ -6200,16 +6241,17 @@ function preserveParallelAllocations(seed, operations) {
 function previewParallelMillingPlacement(seed, result, baseline, operation, resourceId, requestedStart, stageOnly = false) {
   const next = cloneSeedOverrides(seed);
   preserveParallelAllocations(next, operation.parallelPortion ? baseline.operations : [...baseline.operations, { ...operation, parallelPortion: true }]);
-  const override = next.processOperationOverrides.find((item) => item.batchId === operation.batchId && item.process === "milling");
+  const override = next.processOperationOverrides.find((item) => item.batchId === operation.batchId && item.process === operation.process);
   const portion = override.parallelAllocations.find((item) => item.id === operation.id);
   portion.resourceId = resourceId;
   portion.requestedStart = requestedStart;
   override.routeMode = "manual";
-  const plan = stageOnly ? buildSingleStagePlanFromBaseline(next, result, baseline, "milling") : buildDownstreamProcessPlanFromStage(next, result, baseline, "milling");
+  const process2 = operation.process;
+  const plan = stageOnly ? buildSingleStagePlanFromBaseline(next, result, baseline, process2) : buildDownstreamProcessPlanFromStage(next, result, baseline, process2);
   const conflict = plan.warnings.find((item) => item.code === "placement-conflict");
   if (conflict) throw new Error(conflict.message);
   const moved = plan.operations.find((item) => item.id === operation.id);
-  if (!moved || moved.resourceId !== resourceId || moved.start < requestedStart - 1e-8) throw new Error("Freze pay\u0131 istenen kayna\u011Fa yerle\u015Ftirilemedi.");
+  if (!moved || moved.resourceId !== resourceId || moved.start < requestedStart - 1e-8) throw new Error(`${processLabelForError(process2)} pay\u0131 istenen kayna\u011Fa yerle\u015Ftirilemedi.`);
   if (stageOnly) {
     return { seed: next, plan, operation: moved, requestedStart, insertionIndex: 0, adjustments: [], affectedOperations: [], deliveryWarnings: [] };
   }
@@ -6221,7 +6263,7 @@ function previewParallelMillingPlacement(seed, result, baseline, operation, reso
     if (changed && (before.actual || before.current)) throw new Error("\xC7al\u0131\u015Fan ve tamamlanan i\u015Fler de\u011Fi\u015Ftirilemez.");
     if (changed && before.id !== operation.id) affectedOperations.push({ before, after });
   }
-  const order = plan.operations.filter((item) => item.process === "milling" && item.resourceId === resourceId && !item.actual && !item.current).sort((a, b) => a.start - b.start || a.id.localeCompare(b.id));
+  const order = plan.operations.filter((item) => item.process === process2 && item.resourceId === resourceId && !item.actual && !item.current).sort((a, b) => a.start - b.start || a.id.localeCompare(b.id));
   return {
     seed: next,
     plan,
@@ -6229,7 +6271,7 @@ function previewParallelMillingPlacement(seed, result, baseline, operation, reso
     requestedStart,
     insertionIndex: order.findIndex((item) => item.id === moved.id),
     affectedOperations,
-    adjustments: ["Yaln\u0131z se\xE7ili Freze pay\u0131 ta\u015F\u0131nd\u0131. Ortak \u015Farj\u0131n di\u011Fer paylar\u0131 ve toplam adedi korundu."],
+    adjustments: [`Yaln\u0131z se\xE7ili ${processLabelForError(process2)} pay\u0131 ta\u015F\u0131nd\u0131. Ortak \u015Farj\u0131n di\u011Fer paylar\u0131 ve toplam adedi korundu.`],
     deliveryWarnings: placementDeliveryWarnings(seed, result, baseline, plan)
   };
 }
@@ -6263,7 +6305,7 @@ function previewProcessOperationRescheduleWithBaseline(seed, result, operationId
   }
   const resource = assertProcessPlacementResource(seed, operation, resourceId);
   if (resource.planEnd && requestedStart >= Math.floor(resource.planEnd) + 1) throw new Error(`${resourceId} plan penceresi ${processStartDate(resource.planEnd)} tarihinde bitiyor.`);
-  if (operation.process === "milling" && (operation.parallelPortion || baseline.operations.some((item) => item.process === "milling" && item.parallelPortion))) return previewParallelMillingPlacement(seed, result, baseline, operation, resourceId, requestedStart, stageOnly);
+  if (FILTER_PARALLEL_PROCESSES.has(operation.process) && (operation.parallelPortion || baseline.operations.some((item) => item.process === operation.process && item.parallelPortion))) return previewParallelMillingPlacement(seed, result, baseline, operation, resourceId, requestedStart, stageOnly);
   return previewQueuedProcessPlacement(seed, result, baseline, [operation], resource, requestedStart, stageOnly);
 }
 function previewQueuedProcessPlacement(seed, result, baseline, selected, resource, requestedStart, stageOnly = false) {
@@ -6374,7 +6416,7 @@ function previewLinkedProcessPlacement(seed, result, baseline, operation, portio
   }
   let plan = baseline;
   let commonStart = Math.max(requestedStart, ...[...groups.values()].map((items) => items[0].readyAt));
-  const batchParallelMilling = operation.process === "milling" && (operation.parallelPortion || baseline.operations.some((item) => item.process === "milling" && item.parallelPortion));
+  const batchParallelMilling = FILTER_PARALLEL_PROCESSES.has(operation.process) && (operation.parallelPortion || baseline.operations.some((item) => item.process === operation.process && item.parallelPortion));
   if (batchParallelMilling) {
     for (const [target, group] of groups) {
       for (const portion of group) {
@@ -6395,14 +6437,14 @@ function previewLinkedProcessPlacement(seed, result, baseline, operation, portio
             const predecessor = baseline.operations.find((item) => item.id === current.predecessorOperationId);
             throw new Error(`\xD6nceki proses tamamlanmad\u0131: ${current.product} i\xE7in ${predecessor ? processLabelForError(predecessor.process) : "\xF6nceki proses"} ve zorunlu bekleme nedeniyle en erken ba\u015Flang\u0131\xE7 ${processStartDate(current.readyAt)}. \u0130stenen: ${processStartDate(req)}.`);
           }
-          const override = next.processOperationOverrides.find((item) => item.batchId === portion.batchId && item.process === "milling");
+          const override = next.processOperationOverrides.find((item) => item.batchId === portion.batchId && item.process === portion.process);
           const part = override.parallelAllocations.find((item) => item.id === portion.id);
           part.resourceId = target;
           part.requestedStart = req;
           override.routeMode = "manual";
         }
       }
-      plan = buildSingleStagePlanFromBaseline(next, result, plan, "milling");
+      plan = buildSingleStagePlanFromBaseline(next, result, plan, operation.process);
       const conflict = plan.warnings.find((item) => item.code === "placement-conflict");
       if (conflict) throw new Error(conflict.message);
       for (const [target, group] of groups) {
@@ -6411,9 +6453,9 @@ function previewLinkedProcessPlacement(seed, result, baseline, operation, portio
           const movedPortion = plan.operations.find((item) => item.id === portion.id);
           const req = Math.max(cursor, portion.readyAt);
           if (!movedPortion || movedPortion.resourceId !== target || movedPortion.start < req - 1e-8) {
-            throw new Error("Freze pay\u0131 istenen kayna\u011Fa yerle\u015Ftirilemedi.");
+            throw new Error(`${processLabelForError(portion.process)} pay\u0131 istenen kayna\u011Fa yerle\u015Ftirilemedi.`);
           }
-          const override = next.processOperationOverrides.find((item) => item.batchId === portion.batchId && item.process === "milling");
+          const override = next.processOperationOverrides.find((item) => item.batchId === portion.batchId && item.process === portion.process);
           const part = override.parallelAllocations.find((item) => item.id === portion.id);
           part.requestedStart = req;
           cursor = movedPortion.end;
@@ -6572,17 +6614,32 @@ function initialProcessEditSeed(seed, process2) {
   }));
   return next;
 }
+function stripOrphanRouteCommitments(nextSeed, result, eligibleBatchIds) {
+  const retainedBatchIds = new Set((nextSeed.processOperationOverrides ?? []).map((override) => override.batchId));
+  const shouldStrip = (batch) => !batch.locked && !retainedBatchIds.has(batch.id) && (!eligibleBatchIds || eligibleBatchIds.has(batch.id)) && (batch.routeCommitted !== void 0 || batch.routeTargetDate !== void 0);
+  const cleanBatch = (batch) => {
+    if (!shouldStrip(batch)) return { ...batch };
+    const { routeCommitted: _commitment, routeTargetDate: _target, ...rest } = batch;
+    return rest;
+  };
+  if (nextSeed.manualBatches?.some(shouldStrip)) nextSeed.manualBatches = nextSeed.manualBatches.map(cleanBatch);
+  if (!result.batches.some(shouldStrip)) return result;
+  return { ...structuredClone(result), batches: result.batches.map(cleanBatch) };
+}
 function resetDownstreamProcessPlan(seed, result, process2) {
   if (!productionProcessOrder(seed).filter((p) => p !== "turning").includes(process2)) throw new Error("Yaln\u0131zca Delme, \xC7apak Alma veya GKM ayr\u0131 planlanabilir.");
+  const hadOverridesBefore = new Set((seed.processOperationOverrides ?? []).map((override) => override.batchId));
   const nextSeed = structuredClone(initialProcessEditSeed(seed, process2));
   nextSeed.processOperationOverrides = (nextSeed.processOperationOverrides ?? []).filter((override) => override.process !== process2 || nextSeed.processCurrentJobs?.some((job) => job.batchId === override.batchId && job.process === process2) || nextSeed.productionInterruptions?.some((item) => isProductionInterruption(item) && !item.completedAt && item.chargeId === override.batchId && item.process === process2) || activeLotInterruptions(nextSeed, nextSeed.wipLots?.find((lot) => lot.id === override.batchId)).length > 0);
-  return { seed: nextSeed, plan: buildDownstreamProcessPlan(nextSeed, result) };
+  const nextResult = stripOrphanRouteCommitments(nextSeed, result, hadOverridesBefore);
+  return { seed: nextSeed, result: nextResult, plan: buildDownstreamProcessPlan(nextSeed, nextResult) };
 }
 function resetAllDownstreamProcessPlans(seed, result) {
   const downstream = new Set(productionProcessOrder(seed).filter((process2) => process2 !== "turning"));
   const nextSeed = structuredClone(seed);
   nextSeed.processOperationOverrides = (nextSeed.processOperationOverrides ?? []).filter((override) => !downstream.has(override.process) || nextSeed.processCurrentJobs?.some((job) => job.batchId === override.batchId && job.process === override.process) || nextSeed.productionInterruptions?.some((item) => isProductionInterruption(item) && !item.completedAt && item.chargeId === override.batchId && item.process === override.process) || activeLotInterruptions(nextSeed, nextSeed.wipLots?.find((lot) => lot.id === override.batchId)).length > 0);
-  return { seed: nextSeed, plan: buildDownstreamProcessPlan(nextSeed, result) };
+  const nextResult = stripOrphanRouteCommitments(nextSeed, result);
+  return { seed: nextSeed, result: nextResult, plan: buildDownstreamProcessPlan(nextSeed, nextResult) };
 }
 function startProcessCurrentJob(seed, result, operationId, requestedStart, confirmedInterruption = false) {
   const plan = buildDownstreamProcessPlan(seed, result);
@@ -6607,7 +6664,7 @@ function startProcessCurrentJob(seed, result, operationId, requestedStart, confi
   if (resource.planEnd && timeline.end > Math.floor(resource.planEnd) + 1 + 1e-8) throw new Error(`${resource.id} plan penceresinde bu i\u015Fi tamamlayacak s\xFCre yok.`);
   const admittedLot = operation.parallelPortion && operation.quantity < lot.availableQuantity ? reserveFilterMillingPortion(seed, lot.id, operation.quantity, timeline.start) : lot;
   if (admittedLot.id !== lot.id) {
-    for (const saved of seed.processOperationOverrides ?? []) if (saved.batchId === lot.id && saved.process === "milling" && saved.parallelAllocations)
+    for (const saved of seed.processOperationOverrides ?? []) if (saved.batchId === lot.id && saved.process === operation.process && saved.parallelAllocations)
       saved.parallelAllocations = saved.parallelAllocations.filter((part) => part.id !== operation.id);
   }
   const updatedAt = (/* @__PURE__ */ new Date()).toISOString();
@@ -10219,9 +10276,6 @@ var integerFormatter = new Intl.NumberFormat("tr-TR", { maximumFractionDigits: 0
 function formatInteger(value) {
   return integerFormatter.format(value);
 }
-function formatDecimal(value, maximumFractionDigits = 2) {
-  return new Intl.NumberFormat("tr-TR", { maximumFractionDigits }).format(value);
-}
 
 // features/planning/shared/format.ts
 function inputDateToSerial(value) {
@@ -10231,9 +10285,6 @@ function inputDateToSerial(value) {
 // features/planning/shared/production.ts
 function clampShiftCount(value) {
   return Math.max(0, Math.min(3, Math.trunc(Number(value) || 0)));
-}
-function queuePosition(column) {
-  return column >= 13 ? column - 12 : 0;
 }
 
 // data/product-weights.json
@@ -13360,7 +13411,7 @@ function createProductionActions({ seed, result, commitOperationalChange: commit
       const next = resetDownstreamProcessPlan(seed, result, process2);
       commitOperationalChange(
         next.seed,
-        result,
+        next.result,
         `${processLabel(process2)} otomatik plan\u0131 g\xFCncellendi \xB7 Torna plan\u0131 korundu`,
         { type: "wip", message: `${processLabel(process2)} kuyruklar\u0131 otomatik planland\u0131; \xE7al\u0131\u015Fan i\u015Fler ve Torna plan\u0131 korundu.` },
         `${processLabel(process2)} planlamas\u0131 geri al\u0131nabilir`
@@ -13377,7 +13428,7 @@ function createProductionActions({ seed, result, commitOperationalChange: commit
       const next = resetAllDownstreamProcessPlans(seed, result);
       commitOperationalChange(
         next.seed,
-        result,
+        next.result,
         "T\xFCm prosesler otomatik plana d\xF6nd\xFCr\xFCld\xFC \xB7 Torna plan\u0131 korundu",
         { type: "wip", message: "T\xFCm proses kuyruklar\u0131 otomatik planland\u0131; \xE7al\u0131\u015Fan i\u015Fler ve Torna plan\u0131 korundu." },
         "T\xFCm proseslerin otomatik planlamas\u0131 geri al\u0131nabilir"
@@ -14343,14 +14394,7 @@ function stable(value) {
   if (value && typeof value === "object") return Object.fromEntries(Object.entries(value).sort(([a], [b]) => a < b ? -1 : a > b ? 1 : 0).map(([k, v]) => [k, stable(v)]));
   return value;
 }
-var lockedIdentity = (batch) => batch ? [batch.id, batch.machineId, batch.product, batch.workOrder ?? "", batch.quantity, batch.planColumn, Boolean(batch.routeCommitted), batch.routeTargetDate ?? null, batch.interruptionId ?? null, batch.sharedCharge ?? null] : null;
 var hash = (value) => (0, import_node_crypto.createHash)("sha256").update(JSON.stringify(stable(value))).digest("hex");
-function publicationProtectionMessage(batch, proposal) {
-  const protection = "Kay\u0131tl\u0131 ak\u0131\u015F tercihi: Yay\u0131nlama ak\u0131\u015F tercihi olan \u015Farj\u0131 de\u011Fi\u015Ftiremez.";
-  const difference = proposal ? "Ki\u015Fisel taslakta bu \u015Farj\u0131n korunan bilgileri de\u011Fi\u015Fmi\u015F." : "Ki\u015Fisel taslakta bu \u015Farj yok.";
-  const position = queuePosition(batch.planColumn);
-  return `${protection} Tezgah: ${batch.machineId} \xB7 \xDCr\xFCn: ${batch.product} \xB7 \u0130\u015F emri: ${batch.workOrder || "Yok"} \xB7 Miktar: ${formatDecimal(batch.quantity)} adet \xB7 Ortak plandaki s\u0131ra: ${position > 0 ? position : "Belirtilmemi\u015F"}. ${difference} Ortak plan ile ki\u015Fisel tasla\u011F\u0131 kar\u015F\u0131la\u015Ft\u0131r\u0131n.`;
-}
 var planNeutralCommands = ["saveJourneyNote", "setMachineQueueLock", "setAllMachineQueueLocks"];
 try {
   const request = JSON.parse((0, import_node_fs.readFileSync)(0, "utf8"));
@@ -14369,7 +14413,6 @@ try {
   } else if (request.action === "publish") {
     const draft = request.draft;
     if (draft.planningResetVersion !== void 0 && draft.planningResetVersion !== 1) throw Error("Plan temizleme s\xFCr\xFCm\xFC desteklenmiyor. Uygulamay\u0131 yenileyin.");
-    const reset = draft.planningResetVersion === 1;
     if (draft.productionArea && draft.productionArea !== (seed.productionArea ?? "torna")) throw Error("Plan ba\u015Fka bir \xFCretim alan\u0131na ait.");
     if (draft.planNeedsRecalculation) throw Error("Taslak g\xFCncel de\u011Fil. Ortak \xFCretimle plan\u0131 yeniden inceleyip \xE7al\u0131\u015Ft\u0131r\u0131n.");
     const next = mergePersonalDraftWithWorld(draft, seed);
@@ -14377,12 +14420,6 @@ try {
     const candidate = scenarioPlanningSeed(cloneSeed(draft));
     for (const field of officialInputFields) {
       if (hash(officialInputValue(candidate, field)) !== hash(officialInputValue(official, field))) throw Error("Taslak sipari\u015F veya parametreleri ortak kay\u0131tla farkl\u0131. \xD6nce ortak girdilerle plan\u0131 yeniden inceleyin.");
-    }
-    for (const batch of seed.manualBatches ?? []) {
-      if (!batch.routeCommitted || reset) continue;
-      const proposal = draft.manualBatches?.find((row) => row.id === batch.id);
-      const identity = (row) => lockedIdentity(reset && row ? withoutRouteChoices(row) : row);
-      if (hash(identity(proposal)) !== hash(identity(batch))) throw Error(publicationProtectionMessage(reset ? withoutRouteChoices(batch) : batch, proposal));
     }
     if (next.planNeedsRecalculation) throw Error("Taslak kapsam\u0131 g\xFCncel de\u011Fil. Ortak verilerle plan\u0131 yeniden inceleyin.");
     next.processOperationOverrides = mergePublishedOverrides(draft, seed);

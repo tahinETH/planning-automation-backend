@@ -485,12 +485,14 @@ def test_draft_workflow_guide_explains_shared_completion_and_physical_remainder(
 
 def test_publication_protection_guide_separates_route_choices_from_queue_locks():
     topic = ToolSession(None, False).execute("read_knowledge", json.dumps({"topic_id": "plan-workspaces"}))
-    for label in ("Kilit sütunu", "Kayıtlı akış tercihi", "Öncelikli planla", "Mevcut yerleşimi koru", "Elle yerleştir"):
+    for label in ("Kilit sütunu", "Kayıtlı akış tercihi", "Öncelikli planla", "Mevcut yerleşimi koru", "Elle yerleştir", "Tüm prosesleri otomatik plana döndür"):
         assert label in topic["body"]
     assert "Ortak plandaki kilitler taslak düzenlenirken değişmez" in topic["body"]
     assert "İncelenen planı yayınla ile onayladığında" in topic["body"]
     assert "ortak kilitlerin önceden açılması gerekmez" in topic["body"]
-    assert "ilk engel olan şarja" in topic["body"]
+    assert "Planı yayınla önünde kilit gibi engel oluşturmaz" in topic["body"]
+    assert "yayın önizlemesinde engeller" not in topic["body"]
+    assert "değiştirilmesini engeller" not in topic["body"]
     assert "üretime başlandığını göstermez ve kuyruk kilidi değildir" in topic["body"]
     assert "Taslaktan kaldırmak Ortak plandaki tercihi kendiliğinden kaldırmaz" in topic["body"]
     assert any("Kayıtlı akış tercihi" in source for source in topic["userSources"])
