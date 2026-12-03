@@ -12494,10 +12494,13 @@ function saveChargeJourneyNote(seed, input, updatedAt = (/* @__PURE__ */ new Dat
 var CPM_PHASE1_PILOT_TURNING_MACHINE_IDS = ["C-01", "C-10", "C-13"];
 var CPM_PHASE1_PILOT_SCOPE = {
   id: "phase-1-pilot",
-  label: "Faz 1 Pilot: Torna (C-01, C-10, C-13) \xB7 Stoklar & Hammadde",
+  label: "Faz 1 Pilot: T\xFCm Piston Torna (C-01, C-10, C-13) \xB7 Stoklar & Hammadde",
   turningMachineIdsByArea: {
-    torna: CPM_PHASE1_PILOT_TURNING_MACHINE_IDS,
+    torna: null,
     "cubuk-filtre": []
+  },
+  highlightedPilotMachineIdsByArea: {
+    torna: CPM_PHASE1_PILOT_TURNING_MACHINE_IDS
   },
   stockReconciliationAreas: ["torna"],
   rawMaterialSyncAreas: ["torna"],

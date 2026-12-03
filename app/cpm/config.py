@@ -129,7 +129,14 @@ def validate_store_path(path: Path) -> None:
 
 
 def validate_cpm_pilot_command(area: str, command: dict) -> None:
-    """Enforce Phase 1 CPM pilot scope on production commands unless CPM_PILOT_MODE=unrestricted."""
+    """Enforce Phase 1 CPM pilot scope on production commands unless CPM_PILOT_MODE=unrestricted.
+
+    Modes:
+    - `phase-1` (default): all Piston (`torna`) turning sync commands allowed; `syncCpmWipLots`,
+      `syncCpmSharedChargeCompletions`, and `cubuk-filtre` CPM commands rejected.
+    - `phase-1-strict`: restricts Piston (`torna`) turning sync strictly to C-01, C-10, C-13.
+    - `unrestricted`: allows all CPM commands across both areas.
+    """
     mode = os.getenv("CPM_PILOT_MODE", "phase-1").strip().lower()
     if mode == "unrestricted":
         return
@@ -144,13 +151,14 @@ def validate_cpm_pilot_command(area: str, command: dict) -> None:
         raise ValueError("Faz 1 CPM pilot kapsamında ortak şarj otomatik tamamlama kapalıdır.")
     if area != "torna":
         raise ValueError("Faz 1 CPM pilot kapsamında Çubuk Filtre Torna otomatik eşitlemesi kapalıdır.")
-    args = command.get("args") or []
-    updates = args[0] if args and isinstance(args[0], list) else []
-    for item in updates:
-        if not isinstance(item, dict):
-            continue
-        mid = str(item.get("machineId") or "").strip().upper()
-        if mid not in CPM_PHASE1_PILOT_TURNING_MACHINE_IDS:
-            raise ValueError(
-                f"Faz 1 CPM pilot kapsamında yalnız C-01, C-10 ve C-13 tezgâhları eşitlenebilir ({mid or 'bilinmeyen'} kapsam dışı)."
-            )
+    if mode == "phase-1-strict":
+        args = command.get("args") or []
+        updates = args[0] if args and isinstance(args[0], list) else []
+        for item in updates:
+            if not isinstance(item, dict):
+                continue
+            mid = str(item.get("machineId") or "").strip().upper()
+            if mid not in CPM_PHASE1_PILOT_TURNING_MACHINE_IDS:
+                raise ValueError(
+                    f"Faz 1 CPM pilot kapsamında yalnız C-01, C-10 ve C-13 tezgâhları eşitlenebilir ({mid or 'bilinmeyen'} kapsam dışı)."
+                )

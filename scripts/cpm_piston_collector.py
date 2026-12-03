@@ -11,6 +11,7 @@ from __future__ import annotations
 import argparse
 from collections import defaultdict
 from datetime import datetime, timedelta
+import gzip
 import hashlib
 import json
 import logging
@@ -922,17 +923,22 @@ def _http_post_json(
     payload: dict[str, Any],
     timeout: int = 30,
     area: str = "torna",
+    compress: bool = False,
 ) -> dict[str, Any]:
-    body = json.dumps(payload, ensure_ascii=False).encode("utf-8")
+    body = json.dumps(payload, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
+    headers = {
+        "Content-Type": "application/json",
+        "X-CPM-Collector-Token": token,
+        "X-Production-Area": area,
+    }
+    if compress:
+        body = gzip.compress(body, compresslevel=6)
+        headers["Content-Encoding"] = "gzip"
     req = Request(
         url,
         data=body,
         method="POST",
-        headers={
-            "Content-Type": "application/json",
-            "X-CPM-Collector-Token": token,
-            "X-Production-Area": area,
-        },
+        headers=headers,
     )
     with urlopen(req, timeout=timeout) as resp:
         return json.loads(resp.read().decode("utf-8"))
@@ -968,17 +974,26 @@ def _save_pending_queue(queue_file: Path, payload: dict[str, Any]) -> None:
     tmp.replace(queue_file)
 
 
-def _flush_pending_queue(queue_file: Path, api_url: str, token: str, area: str = "torna") -> None:
+def _flush_pending_queue(queue_file: Path, api_url: str, token: str, area: str = "torna") -> bool:
     if not queue_file.is_file():
-        return
+        return False
     try:
         payload = json.loads(queue_file.read_text(encoding="utf-8"))
         payload_area = str(payload.get("area") or area)
-        res = _http_post_json(f"{api_url}/cpm/collector/ingest", token, payload, area=payload_area)
+        res = _http_post_json(
+            f"{api_url}/cpm/collector/ingest",
+            token,
+            payload,
+            timeout=60,
+            area=payload_area,
+            compress=True,
+        )
         queue_file.unlink(missing_ok=True)
         logger.info("Kuyruktaki CPM snapshot yüklendi (%s): snapshotId=%s", payload_area, res.get("snapshotId"))
+        return True
     except Exception as exc:
         logger.warning("Kuyruktaki snapshot gönderilemedi (%s, sonraki döngüde tekrar denenecek): %s", area, exc)
+        return False
 
 
 def run_once(
@@ -1078,7 +1093,14 @@ def run_once(
 
     if args.api_url:
         try:
-            res = _http_post_json(f"{args.api_url}/cpm/collector/ingest", collector_token, payload, area=area)
+            res = _http_post_json(
+                f"{args.api_url}/cpm/collector/ingest",
+                collector_token,
+                payload,
+                timeout=60,
+                area=area,
+                compress=True,
+            )
             logger.info(
                 "CPM snapshot yüklendi (%s · %s): snapshotId=%s deduplicated=%s counts=%s",
                 area,
@@ -1191,7 +1213,8 @@ def main() -> int:
                 seconds=max(0, int(next_run_mono_by_area[area] - now_mono))
             )
 
-            _flush_pending_queue(_area_scoped_path(args.queue_file, area), args.api_url, collector_token, area=area)
+            if _flush_pending_queue(_area_scoped_path(args.queue_file, area), args.api_url, collector_token, area=area):
+                last_error_by_area[area] = None
 
             pending_req = None
             try:

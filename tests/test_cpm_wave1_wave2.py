@@ -445,8 +445,11 @@ def test_wave2_sync_cpm_wip_lots_command_stage_and_scrap(wave_workspace: TestCli
     assert "scrapped" in movement_kinds
 
 
-def test_phase1_pilot_scope_enforces_c01_c10_c13_and_blocks_wip_and_filter_commands(wave_workspace: TestClient):
-    """Default CPM_PILOT_MODE=phase-1 allows C-01/C-10/C-13 turning sync and rejects non-pilot machines, WIP sync, and Çubuk Filtre CPM commands."""
+def test_phase1_pilot_scope_enforces_c01_c10_c13_and_blocks_wip_and_filter_commands(
+    wave_workspace: TestClient,
+    monkeypatch: pytest.MonkeyPatch,
+):
+    """Default CPM_PILOT_MODE=phase-1 allows all Piston turning sync while rejecting WIP sync and Çubuk Filtre; phase-1-strict restricts to C-01/C-10/C-13."""
     world = db.planning_state()
     seed = deepcopy(world["seed"])
     prod = seed["products"][0]["product"]
@@ -476,7 +479,7 @@ def test_phase1_pilot_scope_enforces_c01_c10_c13_and_blocks_wip_and_filter_comma
         monthly_planning_version=1,
     )
 
-    # 1. Pilot machine C-10 succeeds (200 OK)
+    # 1. Default phase-1 allows both C-10 and C-02 turning sync in Piston (torna)
     basis_1 = _expected_basis(db.planning_state()["seed"])
     c10_resp = wave_workspace.post(
         "/api/production/commands",
@@ -511,13 +514,12 @@ def test_phase1_pilot_scope_enforces_c01_c10_c13_and_blocks_wip_and_filter_comma
     )
     assert c10_resp.status_code == 200, c10_resp.text
 
-    # 2. Non-pilot machine C-02 is rejected with 422 and leaves C-02 unchanged
     basis_2 = _expected_basis(db.planning_state()["seed"])
-    c02_resp = wave_workspace.post(
+    c02_ok_resp = wave_workspace.post(
         "/api/production/commands",
         headers=_headers("operator"),
         json={
-            "requestId": "pilot-c02-deny",
+            "requestId": "pilot-c02-ok",
             "expectedBasis": basis_2,
             "command": {
                 "kind": "syncCpmTurningProgress",
@@ -544,11 +546,48 @@ def test_phase1_pilot_scope_enforces_c01_c10_c13_and_blocks_wip_and_filter_comma
             },
         },
     )
-    assert c02_resp.status_code == 422
-    assert "C-01, C-10 ve C-13" in c02_resp.text
-    after_deny = {m["id"]: m for m in db.planning_state()["seed"]["machines"]}
-    assert after_deny["C-02"]["currentJob"]["remainingQuantity"] == 2010
-    assert after_deny["C-10"]["currentJob"]["remainingQuantity"] == 986
+    assert c02_ok_resp.status_code == 200, c02_ok_resp.text
+    after_ok = {m["id"]: m for m in db.planning_state()["seed"]["machines"]}
+    assert after_ok["C-02"]["currentJob"]["remainingQuantity"] == 639
+    assert after_ok["C-10"]["currentJob"]["remainingQuantity"] == 986
+
+    # 2. Strict phase-1-strict rejects non-pilot machine C-02 with 422
+    monkeypatch.setenv("CPM_PILOT_MODE", "phase-1-strict")
+    basis_3 = _expected_basis(db.planning_state()["seed"])
+    c02_strict_deny = wave_workspace.post(
+        "/api/production/commands",
+        headers=_headers("operator"),
+        json={
+            "requestId": "pilot-c02-strict-deny",
+            "expectedBasis": basis_3,
+            "command": {
+                "kind": "syncCpmTurningProgress",
+                "args": [
+                    [
+                        {
+                            "machineId": "C-02",
+                            "machineName": by_id["C-02"]["name"],
+                            "product": prod,
+                            "workOrder": "320-2600748",
+                            "assignedQty": 2010,
+                            "currentRemaining": 639,
+                            "nextRemaining": 500,
+                            "cpmProducedQty": 1510,
+                            "cpmCapturedAt": "2026-11-30T16:00:00+03:00",
+                            "nextProvenance": {
+                                "source": "cpm-auto",
+                                "cpmCapturedAt": "2026-11-30T16:00:00+03:00",
+                                "cpmValue": 500,
+                            },
+                        }
+                    ]
+                ],
+            },
+        },
+    )
+    assert c02_strict_deny.status_code == 422
+    assert "C-01, C-10 ve C-13" in c02_strict_deny.text
+    monkeypatch.delenv("CPM_PILOT_MODE", raising=False)
 
     # 3. syncCpmWipLots is rejected in Phase 1 pilot with 422
     wip_deny = wave_workspace.post(
@@ -556,7 +595,7 @@ def test_phase1_pilot_scope_enforces_c01_c10_c13_and_blocks_wip_and_filter_comma
         headers=_headers("admin"),
         json={
             "requestId": "pilot-wip-deny",
-            "expectedBasis": basis_2,
+            "expectedBasis": basis_3,
             "command": {"kind": "syncCpmWipLots", "args": [{}, []]},
         },
     )
@@ -569,7 +608,7 @@ def test_phase1_pilot_scope_enforces_c01_c10_c13_and_blocks_wip_and_filter_comma
         headers=_headers("admin"),
         json={
             "requestId": "pilot-sc-deny",
-            "expectedBasis": basis_2,
+            "expectedBasis": basis_3,
             "command": {"kind": "syncCpmSharedChargeCompletions", "args": [[]]},
         },
     )

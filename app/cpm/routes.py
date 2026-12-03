@@ -1,7 +1,12 @@
 """Authenticated read-only CPM endpoints and dedicated-token collector endpoints."""
 from __future__ import annotations
 
-from fastapi import APIRouter, Depends, Header, HTTPException, Response
+import gzip
+import io
+import json
+
+from fastapi import APIRouter, Depends, Header, HTTPException, Request, Response
+from pydantic import ValidationError
 
 from ..auth import CurrentUser, current_user
 from ..production_area import production_area
@@ -119,9 +124,30 @@ def cpm_collector_heartbeat(
         raise _handle_cpm_error(exc) from exc
 
 
+MAX_INGEST_DECOMPRESSED_BYTES = 32 * 1024 * 1024  # 32 MiB hard cap against zip bombs
+
+
+def _decode_ingest_body(raw: bytes, content_encoding: str | None) -> bytes:
+    encoding = (content_encoding or "").strip().lower()
+    if encoding in {"", "identity"}:
+        if len(raw) > MAX_INGEST_DECOMPRESSED_BYTES:
+            raise CpmError("payload-too-large", "CPM snapshot gövdesi izin verilen sınırı aşıyor.", status_code=413)
+        return raw
+    if encoding != "gzip":
+        raise CpmError("unsupported-encoding", f"Desteklenmeyen Content-Encoding: {encoding}", status_code=415)
+    try:
+        with gzip.GzipFile(fileobj=io.BytesIO(raw), mode="rb") as gz:
+            decompressed = gz.read(MAX_INGEST_DECOMPRESSED_BYTES + 1)
+    except OSError as exc:
+        raise CpmError("invalid-gzip", "Sıkıştırılmış CPM snapshot gövdesi çözülemedi.", status_code=400) from exc
+    if len(decompressed) > MAX_INGEST_DECOMPRESSED_BYTES:
+        raise CpmError("payload-too-large", "Sıkıştırılmış CPM snapshot gövdesi izin verilen sınırı aşıyor.", status_code=413)
+    return decompressed
+
+
 @router.post("/collector/ingest")
-def cpm_collector_ingest(
-    payload: CpmPistonSnapshotPayload,
+async def cpm_collector_ingest(
+    request: Request,
     response: Response,
     x_cpm_collector_token: str | None = Header(default=None, alias="X-CPM-Collector-Token"),
 ):
@@ -129,6 +155,11 @@ def cpm_collector_ingest(
     config = load_config()
     try:
         verify_collector_token(config, x_cpm_collector_token)
+        raw_body = _decode_ingest_body(await request.body(), request.headers.get("content-encoding"))
+        try:
+            payload = CpmPistonSnapshotPayload.model_validate_json(raw_body)
+        except ValidationError as exc:
+            raise HTTPException(status_code=422, detail=json.loads(exc.json())) from exc
         return ingest_snapshot(config, payload)
     except CpmError as exc:
         raise _handle_cpm_error(exc) from exc

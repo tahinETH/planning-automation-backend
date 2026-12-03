@@ -425,3 +425,58 @@ def test_cpm_ingest_leaves_operational_planning_database_unchanged_and_rejects_a
     assert after_state == before_state
     if before_hash is not None:
         assert hashlib.sha256(db_file.read_bytes()).hexdigest() == before_hash
+
+
+def test_cpm_collector_ingest_accepts_gzip_and_rejects_corrupt_or_unsupported_encoding(cpm_env):
+    import gzip
+    import json as _json
+
+    client = TestClient(app)
+    collector_headers = {"X-CPM-Collector-Token": "test-collector-secret-token"}
+    payload = _sample_piston_payload()
+    compressed = gzip.compress(_json.dumps(payload, ensure_ascii=False).encode("utf-8"))
+
+    # Valid gzip ingest succeeds and deduplicates identically to plain JSON
+    gz_resp = client.post(
+        "/api/cpm/collector/ingest",
+        content=compressed,
+        headers={
+            **collector_headers,
+            "Content-Type": "application/json",
+            "Content-Encoding": "gzip",
+        },
+    )
+    assert gz_resp.status_code == 200, gz_resp.text
+    gz_body = gz_resp.json()
+    assert gz_body["deduplicated"] is False
+
+    plain_resp = client.post("/api/cpm/collector/ingest", json=payload, headers=collector_headers)
+    assert plain_resp.status_code == 200
+    assert plain_resp.json()["deduplicated"] is True
+    assert plain_resp.json()["snapshotId"] == gz_body["snapshotId"]
+
+    # Corrupt gzip returns 400
+    bad_gz = client.post(
+        "/api/cpm/collector/ingest",
+        content=b"not-a-valid-gzip-stream",
+        headers={
+            **collector_headers,
+            "Content-Type": "application/json",
+            "Content-Encoding": "gzip",
+        },
+    )
+    assert bad_gz.status_code == 400
+    assert bad_gz.json()["detail"]["code"] == "invalid-gzip"
+
+    # Unsupported Content-Encoding returns 415
+    bad_enc = client.post(
+        "/api/cpm/collector/ingest",
+        content=b"{}",
+        headers={
+            **collector_headers,
+            "Content-Type": "application/json",
+            "Content-Encoding": "br",
+        },
+    )
+    assert bad_enc.status_code == 415
+    assert bad_enc.json()["detail"]["code"] == "unsupported-encoding"
