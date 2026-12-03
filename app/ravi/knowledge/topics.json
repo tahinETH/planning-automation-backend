@@ -117,7 +117,7 @@
       "id": "cnc-delivery-export",
       "view": "orders",
       "label": "Teslimat planını indir (CNC + 3 gün)",
-      "focusId": "ravi-cnc-delivery-export",
+      "focusId": "ravi-delivery-export",
       "productionArea": "torna"
     },
     {
@@ -6995,14 +6995,15 @@
         "cnc bitişi",
         "geçici teslimat planı"
       ],
-      "body": "Piston alanında Siparişler → İçe / dışa aktar → Teslimat planını indir (CNC + 3 gün) geçici ek raporu açar. Standart Teslimat planını indir düğmesi korunur. Tarih aralığını seçip Önizlemeyi doğrula ve Doğrulanmış Excel’i indir kullanılır. Bu rapor her açık miktarın Torna CNC bitişine tam 3 takvim günü ekler; saat korunur, Pazar ve tatil atlanmaz. Kayıtlı Torna şarjı planlanan bitişi, mevcut CNC işi kayıtlı tahmini bitişi, yarı mamul gerçek Torna tamamlanma zamanını kullanır. Sonraki Delme, Çapak alma, GKM ve Paketleme / Final Kontrol süreleri bu geçici tahmini belirlemez. Bu tarih fiziksel teslimata hazır olma onayı değildir; üretim ve teslimat işlemleri normal rota ve gerçek tamamlanma kurallarını kullanır. Daha önce teslim edilen miktar gerçek teslimat tarihinde kalır. Iskarta ve teslim edilmiş parçalar açık plan miktarına tekrar eklenmez. Yarı mamulden temsil edilen şarj ayrıca kuyruktan sayılmaz. CNC bitişi bulunmayan veya blokeli açık miktar Tarihi bekleyen işler bölümünde gösterilir; tamamı tarihlendirilemezse tam Excel indirilmez. Eski plan, kapasite veya kimlik çakışması incelemesi mevcut ortak doğrulama ile devam eder. Önizleme veri sürümüne bağlıdır; arada ortak kayıt veya hesaplama günü değişirse yeniden doğrulayın. CNC_3_Gun dosya adı ve Rapor doğrulaması → Hesap yöntemi bu geçici hesabı belirtir. Bu rapor kuyruk, adet, bekleme ayarı veya gerçek sevkiyat kaydını değiştirmez. Bu ek rapor Çubuk Filtre alanında kullanılamaz. Kullanılabilirlik ortam adına değil seçili üretim alanına bağlıdır.\nBu ek rapor Kişisel taslak çalışma alanında da çalışır; sunucu kayıtlı taslağı ortak üretim gerçekleriyle birleştirir, taslak ve ortak kayıt sürümlerini doğrular ve dosyayı Kişisel taslak olarak işaretler.",
+      "body": "Piston alanında Siparişler → İçe / dışa aktar → Teslimat planını indir penceresinde Hesap yöntemi olarak Tüm proseslere göre veya CNC + 3 gün, Dönem görünümü olarak Haftalık veya Günlük seçilebilir. Tarih aralığını seçip Önizlemeyi doğrula ve Doğrulanmış Excel’i indir kullanılır. CNC + 3 gün seçeneği her açık miktarın Torna CNC bitişine tam 3 takvim günü ekler; saat korunur, Pazar ve tatil atlanmaz. Günlük görünümde dönem içindeki her gün ayrı sütun olarak açılır; geçmiş günlerde gerçekleşenler yeşil, bugünde devreden sütunu turuncu ve gelecek iş günlerinde plan sütunları gösterilir. Sonraki Delme, Çapak alma, GKM ve Paketleme / Final Kontrol süreleri CNC + 3 gün tahminini belirlemez. Bu tarih fiziksel teslimata hazır olma onayı değildir; üretim ve teslimat işlemleri normal rota ve gerçek tamamlanma kurallarını kullanır. Daha önce teslim edilen miktar gerçek teslimat tarihinde kalır. Iskarta ve teslim edilmiş parçalar açık plan miktarına tekrar eklenmez. Yarı mamulden temsil edilen şarj ayrıca kuyruktan sayılmaz. CNC bitişi bulunmayan veya blokeli açık miktar Tarihi bekleyen işler bölümünde gösterilir; tamamı tarihlendirilemezse tam Excel indirilmez. Eski plan, kapasite veya kimlik çakışması incelemesi mevcut ortak doğrulama ile devam eder. Önizleme veri sürümüne bağlıdır; arada ortak kayıt veya hesaplama günü değişirse yeniden doğrulayın. CNC_3_Gun ve Gunluk dosya adları ile Rapor doğrulaması → Hesap yöntemi seçilen yöntemi ve görünümü belirtir. Bu rapor kuyruk, adet, bekleme ayarı veya gerçek sevkiyat kaydını değiştirmez. CNC + 3 gün seçeneği Çubuk Filtre alanında kullanılamaz. Kullanılabilirlik ortam adına değil seçili üretim alanına bağlıdır.\nBu rapor Kişisel taslak çalışma alanında da çalışır; sunucu kayıtlı taslağı ortak üretim gerçekleriyle birleştirir, taslak ve ortak kayıt sürümlerini doğrular ve dosyayı Kişisel taslak olarak işaretler.",
       "userSources": [
-        "Siparişler → Teslimat planını indir (CNC + 3 gün)",
+        "Siparişler → Teslimat planını indir → Hesap yöntemi (Tüm proseslere göre / CNC + 3 gün)",
+        "Siparişler → Teslimat planını indir → Dönem görünümü (Haftalık / Günlük)",
         "Tezgahlar → Torna → Bitiş",
         "Şarj Yolculuğu → Torna gerçek tamamlanma zamanı",
         "Üretim arşivi → Gerçek teslimat tarihi",
         "Rapor doğrulaması → Hesap yöntemi",
-        "Kişisel taslak → Siparişler → Teslimat planını indir (CNC + 3 gün)"
+        "Kişisel taslak → Siparişler → Teslimat planını indir"
       ],
       "sources": [
         {

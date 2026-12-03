@@ -250,3 +250,35 @@ def test_personal_draft_delivery_preview_and_export_use_composed_draft_and_enfor
     # Stale scenario revision returns 409; partial pair returns 422
     assert client.post("/api/delivery-plan/cnc-plus-three/preview", json={**req, "scenarioRevision": scenario["revision"] + 1}).status_code == 409
     assert client.post("/api/delivery-plan/cnc-plus-three/preview", json={"expectedRevision": state["updatedAt"], "scenarioId": scenario["id"], **wide_scope}).status_code == 422
+
+
+def test_daily_delivery_plan_preview_and_export(saved, client):
+    from datetime import timedelta
+
+    state, _scope = saved
+    today = datetime.now(ZoneInfo("Europe/Istanbul")).date()
+    start = (today - timedelta(days=2)).isoformat()
+    end = (today + timedelta(days=5)).isoformat()
+
+    weekly_req = {"expectedRevision": state["updatedAt"], "startDate": start, "endDate": end, "granularity": "weekly"}
+    daily_req = {"expectedRevision": state["updatedAt"], "startDate": start, "endDate": end, "granularity": "daily"}
+    weekly_snap = client.post("/api/delivery-plan/preview", json=weekly_req)
+    daily_snap = client.post("/api/delivery-plan/preview", json=daily_req)
+    assert weekly_snap.status_code == 200, weekly_snap.text
+    assert daily_snap.status_code == 200, daily_snap.text
+    w = weekly_snap.json()
+    d = daily_snap.json()
+    assert w["digest"] != d["digest"]
+    assert d["report"]["total"] == w["report"]["total"] == 80
+    assert any("Devreden" in col["label"] for col in d["report"]["payload"]["weeks"])
+    assert any(col["kind"] == "plan" and "KW" not in col["label"] for col in d["report"]["payload"]["weeks"])
+
+    # Weekly digest cannot export daily report
+    mismatch = client.post("/api/delivery-plan/export", json={**daily_req, "digest": w["digest"], "calculationDate": w["calculationDate"]})
+    assert mismatch.status_code == 409
+
+    exported = client.post("/api/delivery-plan/export", json={**daily_req, "digest": d["digest"], "calculationDate": d["calculationDate"]})
+    assert exported.status_code == 200, exported.text
+    assert "Teslimat_Plani_Gunluk_" in exported.headers["Content-Disposition"]
+    workbook = load_workbook(BytesIO(exported.content))
+    assert "Günlük görünüm" in workbook["Rapor doğrulaması"]["B6"].value
