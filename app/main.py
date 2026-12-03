@@ -217,12 +217,21 @@ def post_order_import_history(payload: DemandImportHistoryPayload, user: Current
     return save_demand_import_history(payload.model_dump())
 
 
+def _delivery_scope(payload: DeliveryReportRequest, basis: str | None = None) -> dict:
+    scope = {"startDate": payload.startDate, "endDate": payload.endDate}
+    if basis is not None:
+        scope["basis"] = basis
+    if payload.granularity is not None:
+        scope["granularity"] = payload.granularity
+    return scope
+
+
 @app.post("/api/delivery-plan/preview")
 def preview_delivery_plan(payload: DeliveryReportRequest, user: CurrentUser = Depends(current_user)):
     try:
         return report_snapshot(
             payload.expectedRevision,
-            {"startDate": payload.startDate, "endDate": payload.endDate},
+            _delivery_scope(payload),
             scenario_id=payload.scenarioId,
             scenario_revision=payload.scenarioRevision,
             user=user,
@@ -237,7 +246,7 @@ def export_delivery_plan(payload: DeliveryReportExportRequest, user: CurrentUser
     try:
         snapshot = report_snapshot(
             payload.expectedRevision,
-            {"startDate": payload.startDate, "endDate": payload.endDate},
+            _delivery_scope(payload),
             payload.calculationDate,
             scenario_id=payload.scenarioId,
             scenario_revision=payload.scenarioRevision,
@@ -248,8 +257,15 @@ def export_delivery_plan(payload: DeliveryReportExportRequest, user: CurrentUser
         if not snapshot["report"]["complete"]:
             raise DeliveryReportError("Teslim tarihi belirlenemeyen işler var. Tam teslimat planı indirilemez.")
         verification = {key: snapshot[key] for key in ["revision", "engineVersion", "calculationDate", "calculatedAt", "digest"]}
+        basis_parts: list[str] = []
         if snapshot.get("scenarioId"):
-            verification["basis"] = f"Kişisel taslak: {snapshot.get('scenarioName') or snapshot['scenarioId']} (sürüm {snapshot['scenarioRevision']})"
+            basis_parts.append(f"Kişisel taslak: {snapshot.get('scenarioName') or snapshot['scenarioId']} (sürüm {snapshot['scenarioRevision']})")
+        if payload.granularity == "daily":
+            basis_parts.append("Günlük görünüm")
+        elif payload.granularity == "weekly":
+            basis_parts.append("Haftalık görünüm")
+        if basis_parts:
+            verification["basis"] = " · ".join(basis_parts)
         content = build_delivery_plan(template_path, {**snapshot["report"]["payload"], "verification": verification})
         # A file is certified against this accepted revision, never claimed live forever.
         current = planning_state()
@@ -265,7 +281,8 @@ def export_delivery_plan(payload: DeliveryReportExportRequest, user: CurrentUser
     except DeliveryPlanError as error:
         raise HTTPException(status_code=422, detail=str(error)) from error
     prefix = "Teslimat_Plani_Taslak_" if payload.scenarioId else "Teslimat_Plani_"
-    filename = f"{prefix}{payload.startDate}_{payload.endDate}.xlsx"
+    granularity_part = "Gunluk_" if payload.granularity == "daily" else ""
+    filename = f"{prefix}{granularity_part}{payload.startDate}_{payload.endDate}.xlsx"
     return StreamingResponse(
         iter([content]),
         media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
@@ -280,7 +297,7 @@ def preview_cnc_delivery_plan(payload: DeliveryReportRequest, user: CurrentUser 
     try:
         return report_snapshot(
             payload.expectedRevision,
-            {"startDate": payload.startDate, "endDate": payload.endDate, "basis": "cnc-plus-three"},
+            _delivery_scope(payload, "cnc-plus-three"),
             scenario_id=payload.scenarioId,
             scenario_revision=payload.scenarioRevision,
             user=user,
@@ -297,7 +314,7 @@ def export_cnc_delivery_plan(payload: DeliveryReportExportRequest, user: Current
     try:
         snapshot = report_snapshot(
             payload.expectedRevision,
-            {"startDate": payload.startDate, "endDate": payload.endDate, "basis": "cnc-plus-three"},
+            _delivery_scope(payload, "cnc-plus-three"),
             payload.calculationDate,
             scenario_id=payload.scenarioId,
             scenario_revision=payload.scenarioRevision,
@@ -307,9 +324,15 @@ def export_cnc_delivery_plan(payload: DeliveryReportExportRequest, user: Current
             raise DeliveryReportError("Teslimat önizlemesi değişti. Yeniden inceleyin.", 409)
         if not snapshot["report"]["complete"]:
             raise DeliveryReportError("Teslim tarihi belirlenemeyen işler var. Tam teslimat planı indirilemez.")
-        basis_label = "Geçici tahmin: Torna CNC bitişi + 3 takvim günü"
+        basis_parts = []
         if snapshot.get("scenarioId"):
-            basis_label = f"Kişisel taslak ({snapshot.get('scenarioName') or snapshot['scenarioId']} · sürüm {snapshot['scenarioRevision']}) · {basis_label}"
+            basis_parts.append(f"Kişisel taslak ({snapshot.get('scenarioName') or snapshot['scenarioId']} · sürüm {snapshot['scenarioRevision']})")
+        basis_parts.append("Geçici tahmin: Torna CNC bitişi + 3 takvim günü")
+        if payload.granularity == "daily":
+            basis_parts.append("Günlük görünüm")
+        elif payload.granularity == "weekly":
+            basis_parts.append("Haftalık görünüm")
+        basis_label = " · ".join(basis_parts)
         content = build_delivery_plan(template_path, {**snapshot["report"]["payload"], "verification": {**{key: snapshot[key] for key in ["revision", "engineVersion", "calculationDate", "calculatedAt", "digest"]}, "basis": basis_label}})
         # A file is certified against this accepted revision, never claimed live forever.
         current = planning_state()
@@ -325,7 +348,8 @@ def export_cnc_delivery_plan(payload: DeliveryReportExportRequest, user: Current
     except DeliveryPlanError as error:
         raise HTTPException(status_code=422, detail=str(error)) from error
     prefix = "Teslimat_Plani_Taslak_CNC_3_Gun_" if payload.scenarioId else "Teslimat_Plani_CNC_3_Gun_"
-    filename = f"{prefix}{payload.startDate}_{payload.endDate}.xlsx"
+    granularity_part = "Gunluk_" if payload.granularity == "daily" else ""
+    filename = f"{prefix}{granularity_part}{payload.startDate}_{payload.endDate}.xlsx"
     return StreamingResponse(
         iter([content]),
         media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",

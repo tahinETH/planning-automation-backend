@@ -158,6 +158,7 @@ class DeliveryReportRequest(BaseModel):
     expectedRevision: str = Field(min_length=1, max_length=100)
     startDate: str = Field(pattern=r"^\d{4}-\d{2}-\d{2}$")
     endDate: str = Field(pattern=r"^\d{4}-\d{2}-\d{2}$")
+    granularity: Literal["weekly", "daily"] | None = None
     scenarioId: str | None = Field(default=None, min_length=1, max_length=120)
     scenarioRevision: int | None = Field(default=None, ge=1)
 
