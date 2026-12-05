@@ -19,6 +19,7 @@ import sqlite3
 import uuid
 from contextlib import contextmanager, nullcontext
 from datetime import datetime, timezone
+from pathlib import Path
 from typing import Any, Iterator
 
 from .config import settings
@@ -547,7 +548,7 @@ class ProtectedSettingsChange(RuntimeError):
     pass
 
 
-PROTECTED_SETTINGS_FIELDS = ("processWaitSettings", "holidays", "calendarEvents", "setupSettings", "productWeights", "rawMaterialSettings", "flowSettings", "filterWaitShifts", "filterQualityShifts")
+PROTECTED_SETTINGS_FIELDS = ("processWaitSettings", "holidays", "calendarEvents", "setupSettings", "productWeights", "rawMaterialSettings", "flowSettings", "filterWaitShifts", "filterQualityShifts", "filterSingleMachineThreshold")
 
 
 def protected_settings_changed(incoming: dict[str, Any], current: dict[str, Any] | None) -> bool:
@@ -1179,6 +1180,80 @@ def all_app_updates() -> list[dict[str, Any]]:
     with connection(shared=True) as db:
         rows = db.execute("SELECT id FROM app_updates ORDER BY created_at DESC").fetchall()
         return [record for row in rows if (record := app_update_record(db, row["id"])) is not None]
+
+
+_APP_UPDATE_ID_RE = re.compile(r"[a-z0-9][a-z0-9-]{2,127}")
+_APP_UPDATE_KEYS = frozenset({"id", "title", "bullets", "created_at"})
+
+
+def load_shipped_app_updates(seed_path: Path | None = None) -> list[dict[str, Any]]:
+    """Load and validate git-tracked release-note entries for 'Neler değişti?'."""
+    path = seed_path if seed_path is not None else getattr(settings, "shipped_app_updates_path", None)
+    if path is None or not path.exists():
+        return []
+    raw = json.loads(path.read_text(encoding="utf-8"))
+    if not isinstance(raw, list):
+        raise ValueError("app-updates.json kök değeri bir liste olmalıdır")
+    entries: list[dict[str, Any]] = []
+    seen_ids: set[str] = set()
+    for index, item in enumerate(raw):
+        if not isinstance(item, dict) or frozenset(item.keys()) != _APP_UPDATE_KEYS:
+            raise ValueError(f"app-updates.json[{index}] tam olarak id, title, bullets, created_at alanlarını içermelidir")
+        update_id = item["id"]
+        if not isinstance(update_id, str) or not _APP_UPDATE_ID_RE.fullmatch(update_id):
+            raise ValueError(f"app-updates.json[{index}].id geçersiz: {update_id!r}")
+        if update_id in seen_ids:
+            raise ValueError(f"app-updates.json[{index}].id yineleniyor: {update_id!r}")
+        seen_ids.add(update_id)
+        if not isinstance(item["title"], str):
+            raise ValueError(f"app-updates.json[{index}].title metin olmalıdır")
+        title = item["title"].strip()
+        if not (1 <= len(title) <= 180):
+            raise ValueError(f"app-updates.json[{index}].title 1-180 karakter olmalıdır")
+        raw_bullets = item["bullets"]
+        if not isinstance(raw_bullets, list) or not (1 <= len(raw_bullets) <= 12):
+            raise ValueError(f"app-updates.json[{index}].bullets 1-12 madde içermelidir")
+        if any(not isinstance(bullet, str) for bullet in raw_bullets):
+            raise ValueError(f"app-updates.json[{index}].bullets yalnızca metin içermelidir")
+        bullets = [bullet.strip() for bullet in raw_bullets]
+        if any(not (1 <= len(bullet) <= 500) for bullet in bullets):
+            raise ValueError(f"app-updates.json[{index}].bullets maddeleri 1-500 karakter olmalıdır")
+        if not isinstance(item["created_at"], str):
+            raise ValueError(f"app-updates.json[{index}].created_at metin olmalıdır")
+        created_at = item["created_at"].strip()
+        parsed = datetime.fromisoformat(created_at.replace("Z", "+00:00"))
+        if parsed.tzinfo is None:
+            raise ValueError(f"app-updates.json[{index}].created_at saat dilimi içermelidir")
+        entries.append({"id": update_id, "title": title, "bullets": bullets, "created_at": created_at})
+    return entries
+
+
+def sync_shipped_app_updates(seed_path: Path | None = None) -> int:
+    """Seed each shipped app update once so seen_at, edits and deletions persist."""
+    entries = load_shipped_app_updates(seed_path)
+    if not entries:
+        return 0
+    with connection(shared=True) as db:
+        db.execute("BEGIN IMMEDIATE")
+        db.execute("CREATE TABLE IF NOT EXISTS platform_migrations (id TEXT PRIMARY KEY)")
+        seeded = {
+            row["id"]
+            for row in db.execute("SELECT id FROM platform_migrations WHERE id LIKE 'shipped-app-update:%'").fetchall()
+        }
+        inserted = 0
+        for entry in entries:
+            marker = f"shipped-app-update:{entry['id']}"
+            if marker in seeded:
+                continue
+            cursor = db.execute(
+                "INSERT INTO app_updates(id, title, bullets_json, created_at, seen_at) VALUES(?, ?, ?, ?, NULL) "
+                "ON CONFLICT(id) DO NOTHING",
+                (entry["id"], entry["title"], json.dumps(entry["bullets"], ensure_ascii=False), entry["created_at"]),
+            )
+            db.execute("INSERT INTO platform_migrations(id) VALUES(?)", (marker,))
+            seeded.add(marker)
+            inserted += cursor.rowcount
+    return inserted
 
 
 def app_user_role(email: str) -> str | None:

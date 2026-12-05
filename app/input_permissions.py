@@ -12,6 +12,7 @@ class InputPermissionError(ValueError):
 ADMIN_FIELDS = (
     "setupSettings", "processWaitSettings", "flowSettings", "productWeights",
     "rawMaterialSettings", "filterWaitShifts", "filterQualityShifts",
+    "filterSingleMachineThreshold",
     "openingStock", "filterInitialStockSetup", "filterMonthlyDeliveryBaselines",
 )
 PRODUCT_FIELDS = {
@@ -19,7 +20,17 @@ PRODUCT_FIELDS = {
     "batchSize", "dailyRate", "shiftRate", "parameterDailyRate", "diameter", "setupFamily",
     "moq", "source", "customer", "targetWarehouse", "shipmentMultiple", "setupScrapPercent", "productionScrapPercent",
 }
-PLANNER_DOWNSTREAM_PROCESSES = {"drilling", "deburring"}
+PLANNER_DOWNSTREAM_PROCESSES = {
+    "drilling",
+    "deburring",
+    "gtm",
+    "diameter-grinding",
+    "form-grinding",
+    "measuring",
+    "milling",
+    "final-inspection",
+    "filter-visual",
+}
 PLANNER_PROCESS_FIELDS = {"resourcePriority", "inactiveResourceIds", "unitsPerShift"}
 
 
@@ -54,6 +65,7 @@ def assert_user_configuration(current: dict | None, candidate: dict, *, operatio
             continue
         if row.get("shiftFactor") not in (0, 1, 2, 3) or isinstance(row.get("shiftFactor"), bool):
             raise InputPermissionError("Vardiya sayısı 0, 1, 2 veya 3 olmalıdır.")
+    is_cubuk_filtre = (candidate.get("productionArea") or current.get("productionArea")) == "cubuk-filtre"
     old_products = _rows(current.get("products"), "product")
     new_products = _rows(candidate.get("products"), "product")
     if any(key not in new_products for key in old_products):
@@ -62,6 +74,19 @@ def assert_user_configuration(current: dict | None, candidate: dict, *, operatio
         previous = old_products.get(key, {"product": key})
         if _without(previous, PRODUCT_FIELDS) != _without(row, PRODUCT_FIELDS):
             raise InputPermissionError("Proses ve rota parametrelerini yalnız yönetici değiştirebilir.")
+        if is_cubuk_filtre:
+            old_eligible = previous.get("eligibleMachines") if isinstance(previous.get("eligibleMachines"), list) else []
+            old_inactive = set(previous.get("inactiveMachineIds") or [])
+            old_active_count = sum(1 for mid in old_eligible if mid not in old_inactive)
+            new_eligible = row.get("eligibleMachines") if isinstance(row.get("eligibleMachines"), list) else []
+            new_inactive = row.get("inactiveMachineIds")
+            if new_inactive is None:
+                new_inactive = []
+            if not isinstance(new_inactive, list):
+                raise InputPermissionError("Pasif tezgah listesi geçersiz.")
+            new_active_count = sum(1 for mid in new_eligible if mid not in set(new_inactive))
+            if new_eligible and old_active_count >= 1 and new_active_count == 0:
+                raise InputPermissionError(f"{key} · Torna için en az bir aktif kaynak kalmalıdır.")
     old_resources = _rows((current.get("processMasterData") or {}).get("resources"), "id")
     previous_master, next_master = deepcopy(current.get("processMasterData")), deepcopy(candidate.get("processMasterData"))
     for master in (previous_master, next_master):
@@ -87,8 +112,11 @@ def assert_user_configuration(current: dict | None, candidate: dict, *, operatio
                     if old_entry == new_entry:
                         continue
                     priority = new_entry.get("resourcePriority")
-                    inactive = new_entry.get("inactiveResourceIds", [])
+                    inactive = new_entry.get("inactiveResourceIds")
+                    if inactive is None:
+                        inactive = []
                     rates = new_entry.get("unitsPerShift")
+                    old_rates = old_entry.get("unitsPerShift") if isinstance(old_entry.get("unitsPerShift"), dict) else {}
                     valid_ids = {rid for rid, res in old_resources.items() if res.get("process") == process}
                     if (
                         not isinstance(priority, list)
@@ -96,19 +124,33 @@ def assert_user_configuration(current: dict | None, candidate: dict, *, operatio
                         or len(set(priority)) != len(priority)
                         or any(not isinstance(rid, str) or rid not in valid_ids for rid in priority)
                     ):
-                        raise InputPermissionError("Delme ve Çapak Alma iş merkezi önceliği geçerli ve tekrarsız tezgahlardan oluşmalıdır.")
+                        raise InputPermissionError("İş merkezi önceliği geçerli ve tekrarsız kaynaklardan oluşmalıdır.")
                     if (
                         not isinstance(inactive, list)
                         or len(set(inactive)) != len(inactive)
                         or any(not isinstance(rid, str) or rid not in priority for rid in inactive)
                     ):
                         raise InputPermissionError("Pasif iş merkezleri seçili iş merkezi listesinde yer almalıdır.")
+                    def _valid_rate(rid, v):
+                        if isinstance(v, bool) or not isinstance(v, (int, float)) or not math.isfinite(v) or v < 0:
+                            return False
+                        if v == 0:
+                            old_v = old_rates.get(rid)
+                            return isinstance(old_v, (int, float)) and not isinstance(old_v, bool) and old_v == 0
+                        return True
                     if (
                         not isinstance(rates, dict)
                         or set(rates) != set(priority)
-                        or any(isinstance(v, bool) or not isinstance(v, (int, float)) or not math.isfinite(v) or v <= 0 for v in rates.values())
+                        or any(not _valid_rate(rid, v) for rid, v in rates.items())
                     ):
                         raise InputPermissionError("Her seçili iş merkezi için pozitif adet / vardiya girilmelidir.")
+                    if is_cubuk_filtre:
+                        old_priority = old_entry.get("resourcePriority") if isinstance(old_entry.get("resourcePriority"), list) else []
+                        old_inactive = set(old_entry.get("inactiveResourceIds") or [])
+                        old_active_count = sum(1 for rid in old_priority if rid not in old_inactive)
+                        new_active_count = sum(1 for rid in priority if rid not in set(inactive))
+                        if old_active_count >= 1 and new_active_count == 0:
+                            raise InputPermissionError(f"{code} · {process} için en az bir aktif kaynak kalmalıdır.")
                     for field in PLANNER_PROCESS_FIELDS:
                         old_entry.pop(field, None)
                         new_entry.pop(field, None)

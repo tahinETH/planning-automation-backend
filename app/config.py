@@ -47,6 +47,7 @@ class Settings:
     enable_filter_production: bool = _bool("ENABLE_FILTER_PRODUCTION")
     database_path: Path = _path("DATABASE_PATH", BASE_DIR / "data" / "app.sqlite")
     upload_dir: Path = _path("UPLOAD_DIR", BASE_DIR / "data" / "uploads")
+    shipped_app_updates_path: Path = _path("SHIPPED_APP_UPDATES_PATH", BASE_DIR / "data" / "app-updates.json")
     cors_origins: tuple[str, ...] = _csv("CORS_ORIGINS", "http://localhost:3000")
     clerk_issuer: str = _required_in_deployed_environments("CLERK_ISSUER").rstrip("/")
     clerk_jwt_key: str = os.getenv("CLERK_JWT_KEY", "").strip().replace("\\n", "\n")

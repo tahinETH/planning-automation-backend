@@ -843,3 +843,138 @@ def test_step13_old_save_cannot_remove_initial_plan_state(factory, field):
         collab.save_scenario(old_client, A)
     assert error.value.status_code == 422
     assert collab.get_scenario(saved['id'], A) == saved
+
+
+def _drilling_queue_world(factory):
+    seed = copy.deepcopy(factory['seed'])
+    seed['planNeedsRecalculation'] = False
+    seed['processCurrentJobs'] = []
+    seed['manualBatches'] = [
+        dict(
+            id='torna-stable-1', machineId='C-04', product='R902745116', workOrder='TORNA-STABLE-1',
+            quantity=600, orderQuantity=600, batchSize=600, dailyRate=1000, availableStart=46290, planEnd=46320,
+            start=46290, end=46291, status='planned', planColumn=13, sequence=1, locked=False,
+            diameter='10', setupHours=0, runHours=24, existingQuantity=0, reason='', explanation='',
+        ),
+    ]
+    # Prepare 3 drilling-queue WIP lots on D-01 with legacy bystander requestedStart pins.
+    base_lot = copy.deepcopy(seed['wipLots'][0])
+    base_hist = copy.deepcopy(seed['productionHistory'][0])
+    lots = []
+    histories = []
+    for idx, suffix in enumerate(['l1', 'l2', 'l3'], start=1):
+        h = copy.deepcopy(base_hist)
+        h.update(id=f'de-hist-{suffix}', workOrder=f'DE-{suffix.upper()}', originalQuantity=100, completedQuantity=100, inventoryStatus='semi-finished', completedAt=46275)
+        histories.append(h)
+        l = copy.deepcopy(base_lot)
+        l.update(
+            id=f'de-lot-{suffix}',
+            sourceHistoryEntryId=h['id'],
+            sourceBatchId=h['id'],
+            workOrder=h['workOrder'],
+            stage='drilling-queue',
+            nextProcess='drilling',
+            availableQuantity=100,
+            originalQuantity=100,
+            deliveredQuantity=0,
+            scrappedQuantity=0,
+            readyAt=46276,
+            completedSteps=[base_lot['completedSteps'][0]],
+        )
+        lots.append(l)
+    seed['productionHistory'] = histories
+    seed['wipLots'] = lots
+    seed['processOperationOverrides'] = [
+        dict(batchId='de-lot-l1', process='drilling', resourceId='D-01', requestedStart=46280, queueOrder=0, updatedAt='2026-09-15T00:00:00Z'),
+        dict(batchId='de-lot-l2', process='drilling', resourceId='D-01', requestedStart=46281, queueOrder=1, routeMode='manual', updatedAt='2026-09-15T00:00:00Z'),
+        dict(batchId='de-lot-l3', process='drilling', resourceId='D-01', requestedStart=46282, queueOrder=2, updatedAt='2026-09-15T00:00:00Z'),
+    ]
+    db.save_planning_state(
+        seed, db.planning_state()['updatedAt'], mode='operational', can_manage_settings=True,
+        flow_settings_version=1, route_placement_version=1, production_split_version=1, process_wait_settings_version=1,
+    )
+    return db.planning_state()
+
+
+def test_collab_data_entry_01_normal_wip_finish_compacts_overrides_and_keeps_plan_clean(factory):
+    from app.planning_delta import state_hash
+    world = _drilling_queue_world(factory)
+    before_batches = copy.deepcopy(world['seed']['manualBatches'])
+    request = dict(
+        requestId='collab-de-01-normal-finish',
+        expectedBasis=state_hash({**world['seed'], 'chargeJourneyNotes': [], 'planningEvents': []}),
+        command=dict(
+            kind='finishWipOperation',
+            args=[dict(
+                lotId='de-lot-l2', process='drilling', resourceId='D-01', resourceName='Delme',
+                quantity=100, startedAt=46276, completedAt=46276.25,
+            )],
+        ),
+    )
+    saved = collab.production_command(request, O)
+    actual = saved['current']['seed']
+    assert actual['planNeedsRecalculation'] is False
+    assert actual['manualBatches'] == before_batches
+    overrides = actual.get('processOperationOverrides', [])
+    assert not any(o['batchId'] == 'de-lot-l2' and o['process'] == 'drilling' for o in overrides)
+    l3_override = next(o for o in overrides if o['batchId'] == 'de-lot-l3' and o['process'] == 'drilling')
+    assert l3_override['routeMode'] == 'priority'
+    assert l3_override['requestedStart'] == 0
+    assert l3_override['queueOrder'] == 1
+
+
+def test_collab_data_entry_02_scrap_wip_finish_marks_plan_needs_recalculation(factory):
+    from app.planning_delta import state_hash
+    world = _drilling_queue_world(factory)
+    request = dict(
+        requestId='collab-de-02-scrap-finish',
+        expectedBasis=state_hash({**world['seed'], 'chargeJourneyNotes': [], 'planningEvents': []}),
+        command=dict(
+            kind='finishWipOperation',
+            args=[dict(
+                lotId='de-lot-l2', process='drilling', resourceId='D-01', resourceName='Delme',
+                quantity=80, remainderAction='scrap', startedAt=46276, completedAt=46276.25,
+            )],
+        ),
+    )
+    saved = collab.production_command(request, O)
+    assert saved['current']['seed']['planNeedsRecalculation'] is True
+
+
+def test_collab_data_entry_03_deliver_journey_wip_preserves_manual_batches_and_marks_recalc(factory):
+    from app.planning_delta import state_hash
+    seed = copy.deepcopy(factory['seed'])
+    seed['planNeedsRecalculation'] = False
+    # Shift C-04 availableStart far into the future so any unintended Torna recalculation would shift manualBatches.
+    c04 = next(m for m in seed['machines'] if m['id'] == 'C-04')
+    c04['availableStart'] = 46320
+    c04['currentJob'] = {**c04['currentJob'], 'product': '', 'workOrder': '', 'quantity': 0, 'originalQuantity': 0, 'remainingQuantity': 0, 'start': 0, 'end': 0}
+    seed['manualBatches'] = [
+        dict(
+            id='deliver-stable-batch', machineId='C-04', product='R902745116', workOrder='DELIVER-STABLE',
+            quantity=400, orderQuantity=400, batchSize=400, dailyRate=1000, availableStart=46290, planEnd=46320,
+            start=46290, end=46291, status='planned', planColumn=13, sequence=1, locked=False,
+            diameter='10', setupHours=0, runHours=24, existingQuantity=0, reason='', explanation='',
+        ),
+    ]
+    db.save_planning_state(
+        seed, db.planning_state()['updatedAt'], mode='operational', can_manage_settings=True,
+        flow_settings_version=1, route_placement_version=1, production_split_version=1, process_wait_settings_version=1,
+    )
+    world = db.planning_state()
+    before_batches = copy.deepcopy(world['seed']['manualBatches'])
+
+    delivery = copy.deepcopy(factory['commands'][0])
+    delivery['requestId'] = 'collab-de-03-deliver'
+    basis = copy.deepcopy(world['seed'])
+    lot = next(row for row in basis['wipLots'] if row['id'] == 'lot-a')
+    ids = {value for value in [lot['id'], lot.get('sourceHistoryEntryId'), lot.get('sourceBatchId'), lot.get('parentLotId')] if value}
+    for field in ['wipLots', 'wipMovements', 'productionHistory']:
+        basis[field] = [row for row in basis.get(field, []) if any(isinstance(value, str) and value in ids for value in row.values())]
+    basis.update(chargeJourneyNotes=[], planningEvents=[], planNeedsRecalculation=False, lastAutomaticPlan=None, planRunSequence=None)
+    delivery['expectedBasis'] = state_hash(basis)
+
+    saved = collab.production_command(delivery, A)
+    actual = saved['current']['seed']
+    assert actual['manualBatches'] == before_batches
+    assert actual['planNeedsRecalculation'] is True

@@ -25,3 +25,8 @@ the evidence and its limits, explain your choices, and review one case with him.
 5. Report the checks run and their outcomes, failures believed to be unrelated,
    and any staging or live-model acceptance that remains unverified. Do not claim
    completion while a required check is omitted without clearly stating why.
+6. For any run that adds a feature, changes user-visible behavior, or fixes a
+   user-facing bug, record plain non-technical Turkish release note(s) in
+   `data/app-updates.json` following the standalone-vs-bundled rules in
+   [`../AGENTS.md`](../AGENTS.md) so the change appears in **Uygulama
+   güncellemeleri → Neler değişti?**, and verify `tests/test_app_updates_seed.py`.

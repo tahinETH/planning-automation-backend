@@ -28,6 +28,8 @@ def validate_stock_planning(seed):
         raise ValueError("Kalite bekleme vardiyası 0–3 olmalıdır.")
     if "filterWaitShifts" in seed and (area != "cubuk-filtre" or type(seed["filterWaitShifts"]) is not int or seed["filterWaitShifts"] not in range(4)):
         raise ValueError("Çubuk Filtre bekleme vardiyası 0–3 olmalıdır.")
+    if "filterSingleMachineThreshold" in seed and (area != "cubuk-filtre" or not _integer(seed["filterSingleMachineThreshold"])):
+        raise ValueError("Tek tezgah sipariş eşiği sıfır veya pozitif tam sayı olmalıdır.")
     for product in (seed.get("processMasterData") or {}).get("products", []):
         for process in product.get("processes", []):
             for stage in process.get("leadStages", []):
