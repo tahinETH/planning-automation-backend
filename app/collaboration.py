@@ -466,16 +466,57 @@ def production_command(value, user):
 
 
 PLAN_NEUTRAL_COMMANDS = {"saveJourneyNote", "setMachineQueueLock", "setAllMachineQueueLocks"}
+DOWNSTREAM_PROGRESS_COMMANDS = {
+    "beginDownstreamCurrentJob",
+    "saveDownstreamCurrentJob",
+    "releaseJourneyBuffer",
+    "finishWipOperation",
+    "finishDownstreamCurrentJob",
+}
+PLAN_AFFECTING_FIELDS = {"manualBatches", "orders", "machines", "products", "productionHistory", "openingStock"}
+
+
+def _command_is_plan_neutral(row) -> bool:
+    kind = row["kind"]
+    if kind in PLAN_NEUTRAL_COMMANDS:
+        return True
+    if kind not in DOWNSTREAM_PROGRESS_COMMANDS:
+        return False
+    try:
+        changes = json.loads(row["changes_json"] or "{}")
+        command = json.loads(row["command_json"] or "{}")
+    except (ValueError, TypeError):
+        return False
+    if not isinstance(changes, dict) or not isinstance(command, dict):
+        return False
+    set_fields = changes.get("set") if isinstance(changes.get("set"), dict) else {}
+    removed_fields = set(changes.get("remove") or []) if isinstance(changes.get("remove"), list) else set()
+    array_fields = set((changes.get("arrays") or {}).keys()) if isinstance(changes.get("arrays"), dict) else set()
+    if set_fields.get("planNeedsRecalculation") is True:
+        return False
+    if (set(set_fields) | removed_fields | array_fields) & PLAN_AFFECTING_FIELDS:
+        return False
+    args = command.get("args") if isinstance(command.get("args"), list) else []
+    if kind == "finishWipOperation" and args and isinstance(args[0], dict):
+        payload = args[0]
+        if payload.get("remainderAction") == "scrap" or payload.get("countCorrectionReason"):
+            return False
+    if kind == "finishDownstreamCurrentJob":
+        if len(args) >= 4 and args[3]:
+            return False
+        if len(args) >= 5 and args[4] == "scrap":
+            return False
+    return True
 
 
 def _only_plan_neutral_since(db, start, end):
-    """Follow the exact command chain. Any other write between the revisions needs a new plan review."""
+    """Follow the exact command chain. Any plan-invalidating write between the revisions needs a new plan review."""
     revision = end
     for _ in range(200):
         if revision == start:
             return True
-        row = db.execute("SELECT kind,base_revision FROM production_commands WHERE result_revision=?", (revision,)).fetchone()
-        if not row or row["kind"] not in PLAN_NEUTRAL_COMMANDS:
+        row = db.execute("SELECT kind,base_revision,command_json,changes_json FROM production_commands WHERE result_revision=?", (revision,)).fetchone()
+        if not row or not _command_is_plan_neutral(row):
             return False
         revision = row["base_revision"]
     return False

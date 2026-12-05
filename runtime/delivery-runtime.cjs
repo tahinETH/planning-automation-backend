@@ -334,10 +334,23 @@ function allocateSharedQuantity(quantity2, resources, options = {}) {
   const roundSubset = (sol, stepsToTry) => {
     const active = [];
     const activeRaw = [];
+    const adjustedRaw = [...sol.rawCounts];
+    if (!allowSubset && quantity2 >= sol.subset.length && sol.subset.every((item) => capacity(item, item.end) >= 1)) {
+      for (let i = 0; i < adjustedRaw.length; i += 1) {
+        if (adjustedRaw[i] > 0) continue;
+        let donor = -1;
+        for (let j = 0; j < adjustedRaw.length; j += 1) {
+          if (adjustedRaw[j] > 1 && (donor === -1 || adjustedRaw[j] > adjustedRaw[donor])) donor = j;
+        }
+        if (donor === -1) break;
+        adjustedRaw[donor] -= 1;
+        adjustedRaw[i] = 1;
+      }
+    }
     for (let i = 0; i < sol.subset.length; i += 1) {
-      if (sol.rawCounts[i] > 0) {
+      if (adjustedRaw[i] > 0) {
         active.push(sol.subset[i]);
-        activeRaw.push(sol.rawCounts[i]);
+        activeRaw.push(adjustedRaw[i]);
       }
     }
     if (!active.length) return void 0;
@@ -359,9 +372,63 @@ function allocateSharedQuantity(quantity2, resources, options = {}) {
       }
       return void 0;
     };
+    const balanceExactAcrossBoundaries = (initial) => {
+      const counts = [...initial];
+      const acceptedInitial = recordCandidate(counts);
+      if (acceptedInitial) return acceptedInitial;
+      for (let iter = 0; iter < 24; iter += 1) {
+        const ends = counts.map((qty, idx) => active[idx].timing(qty).end);
+        if (ends.some((end) => !Number.isFinite(end))) break;
+        let minIdx = 0;
+        let maxIdx = 0;
+        for (let i = 1; i < ends.length; i += 1) {
+          if (ends[i] < ends[minIdx]) minIdx = i;
+          if (ends[i] > ends[maxIdx]) maxIdx = i;
+        }
+        if (minIdx === maxIdx || counts[maxIdx] <= 1) break;
+        const maxTransfer = Math.min(counts[maxIdx] - 1, capacity(active[minIdx], active[minIdx].end) - counts[minIdx]);
+        if (maxTransfer < 1) break;
+        let lo = 1;
+        let hi = maxTransfer;
+        while (lo < hi) {
+          const mid = Math.floor((lo + hi) / 2);
+          const minEnd = active[minIdx].timing(counts[minIdx] + mid).end;
+          const maxEnd = active[maxIdx].timing(counts[maxIdx] - mid).end;
+          if (!Number.isFinite(minEnd) || minEnd > active[minIdx].end + 1e-6 || minEnd >= maxEnd) {
+            hi = mid;
+          } else {
+            lo = mid + 1;
+          }
+        }
+        const probes = [...new Set([1, lo - 1, lo, lo + 1].filter((d) => d >= 1 && d <= maxTransfer))];
+        let bestDelta = -1;
+        let bestSpread = (ends[maxIdx] - ends[minIdx]) * 24;
+        let bestMaxEnd = ends[maxIdx];
+        for (const delta of probes) {
+          const trial = [...counts];
+          trial[minIdx] += delta;
+          trial[maxIdx] -= delta;
+          const accepted = recordCandidate(trial);
+          if (accepted) return accepted;
+          const built = buildResult(active, trial);
+          if (!built || built.length !== active.length) continue;
+          const spread = spreadHoursOf(built);
+          const mEnd = Math.max(...built.map((item) => item.end));
+          if (spread < bestSpread - 1e-6 || Math.abs(spread - bestSpread) <= 1e-6 && mEnd < bestMaxEnd - 1e-9) {
+            bestDelta = delta;
+            bestSpread = spread;
+            bestMaxEnd = mEnd;
+          }
+        }
+        if (bestDelta === -1) break;
+        counts[minIdx] += bestDelta;
+        counts[maxIdx] -= bestDelta;
+      }
+      return void 0;
+    };
     for (const candidateStep of stepsToTry) {
       if (candidateStep === 1) {
-        const accepted = recordCandidate(activeRaw);
+        const accepted = balanceExactAcrossBoundaries(activeRaw);
         if (accepted) return accepted;
         continue;
       }
@@ -1287,7 +1354,7 @@ function scheduleStage(seed, master, process2, sources, operationsByKey, warning
     const readyAt = usesRule ? rule.mode === "static" ? addDepartmentWorkMinutes(seed, predecessor?.end ?? source.releaseAt, rule.minutes) : parameter.leadStages?.length ? legacyReadyAt : dynamicHasSupplyCurve ? predecessor.start : predecessor?.end ?? source.releaseAt : legacyReadyAt;
     const storedOverride = placementOverride(source.id, source.product, !interrupted);
     const currentJob = seed.processCurrentJobs?.find((item) => item.batchId === source.id && item.process === process2);
-    const scheduleReadyAt = !currentJob && firstRemaining && (source.source === "wip" || source.source === "current-turning") && (!storedOverride || storedOverride.routeMode === "automatic" || storedOverride.routeMode === "priority") ? Math.max(readyAt, wipFloor) : readyAt;
+    const scheduleReadyAt = !currentJob && firstRemaining && (!storedOverride || storedOverride.routeMode === "automatic" || storedOverride.routeMode === "priority") ? Math.max(readyAt, wipFloor) : readyAt;
     const override = storedOverride?.routeMode === "automatic" && !storedOverride.parallelAllocations ? void 0 : storedOverride?.routeMode === "priority" ? { ...storedOverride, requestedStart: scheduleReadyAt } : storedOverride;
     const hours = (minutes) => String(Math.round(minutes / 60 * 100) / 100).replace(".", ",");
     const waitRuleLabel = currentJob ? "\xC7al\u0131\u015Fan i\u015F \xB7 kay\u0131tl\u0131 ba\u015Flang\u0131\xE7" : firstRemaining && source.source === "wip" ? "Kay\u0131tl\u0131 haz\u0131r olma (yar\u0131 mamul)" : usesRule ? rule.mode === "dynamic" ? `Biti\u015F fark\u0131 hedefi ${hours(rule.minutes)} takvim saati` : `${hours(rule.minutes)} \xE7al\u0131\u015Fma saati` : effectiveWaitWorkdays > 0 ? `${effectiveWaitWorkdays} i\u015F g\xFCn\xFC` : "Bekleme yok";
@@ -1505,8 +1572,9 @@ function scheduleStage(seed, master, process2, sources, operationsByKey, warning
     const singleMachine = requiresFilterSingleMachine(seed, source.product, process2);
     const singleProductKey = source.product.trim().toUpperCase();
     const pinnedProductResource = singleMachine && !currentJob && !override ? singleMachineResources.get(singleProductKey) : void 0;
-    const resourceCandidates = currentJob ? [currentJob.resourceId] : (override && !override.parallelAllocations ? activeResources.filter((id) => id === override.resourceId) : activeResources).filter((id) => (!sameFormResource || id === sameFormResource) && (!consolidatedResource || id === consolidatedResource) && (sameFormResource || !pinnedProductResource || id === pinnedProductResource));
-    const evaluated = resourceCandidates.flatMap((resourceId, priority) => {
+    const baseResourceCandidates = currentJob ? [currentJob.resourceId] : (override && !override.parallelAllocations ? activeResources.filter((id) => id === override.resourceId) : activeResources).filter((id) => (!sameFormResource || id === sameFormResource) && (!consolidatedResource || id === consolidatedResource));
+    const preferredCandidates = pinnedProductResource && !sameFormResource && baseResourceCandidates.includes(pinnedProductResource) ? [pinnedProductResource] : baseResourceCandidates;
+    const evaluateCandidates = (candidateIds) => candidateIds.flatMap((resourceId, priority) => {
       const resource = processResource(master, resourceId);
       const unitsPerShift = parameter.unitsPerShift[resourceId];
       if (!resource || resource.process !== process2 || !resource.active || resource.defaultShifts <= 0 || !resourceSupportsProcessProduct(resource, source.masterProduct) || !Number.isFinite(unitsPerShift) || unitsPerShift <= 0) return [];
@@ -1570,6 +1638,38 @@ function scheduleStage(seed, master, process2, sources, operationsByKey, warning
       }
       return options;
     }).sort((left, right) => left.end - right.end || left.priority - right.priority || left.resource.id.localeCompare(right.resource.id));
+    let evaluated = evaluateCandidates(preferredCandidates);
+    if (!evaluated.length && pinnedProductResource && preferredCandidates.length === 1 && baseResourceCandidates.length > 1) {
+      evaluated = evaluateCandidates(baseResourceCandidates);
+    }
+    if (singleMachine && !currentJob && !override && !pinnedProductResource && !sameFormResource && evaluated.length > 1) {
+      const remainingItems = pending.filter((other) => !other.currentJob && other.source.product.trim().toUpperCase() === singleProductKey);
+      if (remainingItems.length > 0) {
+        const shiftHours = getSetupSettings(seed).shiftHours;
+        const handlingHours = (parameter.handlingMinutes ?? 0) / 60;
+        const sortedRemaining = [...remainingItems].sort((a, b) => a.scheduleReadyAt - b.scheduleReadyAt);
+        const fittingAll = evaluated.filter((option) => {
+          const resource = option.resource;
+          if (!resource.planEnd) return true;
+          const horizon = Math.floor(resource.planEnd) + 1 + 1e-8;
+          let cursor = option.end;
+          for (const rem of sortedRemaining) {
+            const remStart = Math.max(cursor, rem.scheduleReadyAt, resource.availableStart ?? rem.scheduleReadyAt);
+            const remRunHours = rem.source.quantity / option.unitsPerShift * shiftHours;
+            const remTimeline = addMachineCapacityHours(
+              processCalendarSeed(seed, resource.id),
+              { id: resource.id, shiftFactor: resource.defaultShifts, finishOffset: 0 },
+              remStart,
+              handlingHours + remRunHours
+            );
+            cursor = remTimeline.end;
+            if (cursor > horizon) return false;
+          }
+          return true;
+        });
+        if (fittingAll.length > 0) evaluated = fittingAll;
+      }
+    }
     const uniqueParallelOptions = isFilterParallelProcess(seed, process2) ? [...new Map(evaluated.map((option) => [option.resource.id, option])).values()] : [];
     let parallel = isFilterParallelProcess(seed, process2) && !singleMachine && !currentJob && !override && !consolidatedResource && uniqueParallelOptions.length > 1 ? allocateSharedQuantity(source.quantity, uniqueParallelOptions.map((option) => {
       const predecessorAnchor = process2 === "filter-visual" ? scheduleReadyAt : predecessor?.end ?? scheduleReadyAt;
@@ -1907,6 +2007,7 @@ var lastDownstreamExecution = null;
 function downstreamBaseInputKey(seed, result) {
   return JSON.stringify([
     seed.productionArea,
+    filterSingleMachineThreshold(seed),
     wipPlanStartFloor(seed),
     seed.processMasterData,
     seed.machines,

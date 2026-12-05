@@ -978,3 +978,49 @@ def test_collab_data_entry_03_deliver_journey_wip_preserves_manual_batches_and_m
     actual = saved['current']['seed']
     assert actual['manualBatches'] == before_batches
     assert actual['planNeedsRecalculation'] is True
+
+
+def test_collab_data_entry_04_routine_downstream_progress_allows_draft_preview_while_scrap_blocks(factory):
+    from fastapi import HTTPException
+    from app.planning_delta import state_hash
+    world = _drilling_queue_world(factory)
+    draft = collab.save_scenario(
+        {**scenario(copy.deepcopy(world['seed'])), 'id': 'routine-preview-draft', 'name': 'Routine Preview Draft', 'worldRevision': world['updatedAt']},
+        A,
+    )
+
+    # 1) Routine non-scrap finishWipOperation on shared world -> draft publication_preview must succeed
+    cmd_ok = dict(
+        requestId='collab-de-04-routine',
+        expectedBasis=state_hash({**world['seed'], 'chargeJourneyNotes': [], 'planningEvents': []}),
+        command=dict(
+            kind='finishWipOperation',
+            args=[dict(
+                lotId='de-lot-l2', process='drilling', resourceId='D-01', resourceName='Delme',
+                quantity=100, startedAt=46276, completedAt=46276.25,
+            )],
+        ),
+    )
+    res_ok = collab.production_command(cmd_ok, O)
+    assert res_ok['current']['seed']['planNeedsRecalculation'] is False
+    preview = collab.publication_preview(draft['id'], {'revision': draft['revision'], 'worldRevision': res_ok['appliedRevision'], 'previousId': None}, A)
+    assert preview['previewId']
+
+    # 2) Scrap finishWipOperation on shared world -> draft publication_preview must reject with 409
+    world2 = db.planning_state()
+    cmd_scrap = dict(
+        requestId='collab-de-04-scrap',
+        expectedBasis=state_hash({**world2['seed'], 'chargeJourneyNotes': [], 'planningEvents': []}),
+        command=dict(
+            kind='finishWipOperation',
+            args=[dict(
+                lotId='de-lot-l3', process='drilling', resourceId='D-01', resourceName='Delme',
+                quantity=80, remainderAction='scrap', startedAt=46276.3, completedAt=46276.5,
+            )],
+        ),
+    )
+    res_scrap = collab.production_command(cmd_scrap, O)
+    assert res_scrap['current']['seed']['planNeedsRecalculation'] is True
+    with pytest.raises(HTTPException) as err:
+        collab.publication_preview(draft['id'], {'revision': draft['revision'], 'worldRevision': res_scrap['appliedRevision'], 'previousId': None}, A)
+    assert err.value.status_code == 409

@@ -270,7 +270,9 @@ def test_packaged_backend_sources_are_current_even_in_backend_only_checkout():
     current = {f"backend/{path.relative_to(backend).as_posix()}": path for path in (backend / "app").rglob("*.py") if not re.search(r" \d+\.", path.name)}
     assert set(current) == {name for name in packaged if name.startswith("backend/")}
     for name, path in current.items():
-        assert packaged[name]["sha256"] == hashlib.sha256(path.read_bytes()).hexdigest(), f"Stale Ravi source: {name}"
+        raw_bytes = path.read_bytes()
+        assert packaged[name]["sha256"] == hashlib.sha256(raw_bytes).hexdigest(), f"Stale Ravi source: {name}"
+        assert packaged[name]["source"] == raw_bytes.decode("utf-8"), f"Stale Ravi embedded content: {name}"
 
 
 def test_knowledge_is_user_facing_and_excel_inspection_uses_visible_headers():

@@ -85,7 +85,7 @@ def assert_user_configuration(current: dict | None, candidate: dict, *, operatio
             if not isinstance(new_inactive, list):
                 raise InputPermissionError("Pasif tezgah listesi geçersiz.")
             new_active_count = sum(1 for mid in new_eligible if mid not in set(new_inactive))
-            if new_eligible and old_active_count >= 1 and new_active_count == 0:
+            if old_active_count >= 1 and new_active_count == 0:
                 raise InputPermissionError(f"{key} · Torna için en az bir aktif kaynak kalmalıdır.")
     old_resources = _rows((current.get("processMasterData") or {}).get("resources"), "id")
     previous_master, next_master = deepcopy(current.get("processMasterData")), deepcopy(candidate.get("processMasterData"))
@@ -131,6 +131,9 @@ def assert_user_configuration(current: dict | None, candidate: dict, *, operatio
                         or any(not isinstance(rid, str) or rid not in priority for rid in inactive)
                     ):
                         raise InputPermissionError("Pasif iş merkezleri seçili iş merkezi listesinde yer almalıdır.")
+                    is_piston_planner_process = process in ("drilling", "deburring")
+                    if not is_piston_planner_process and rates != old_rates:
+                        raise InputPermissionError("Bu proses hızlarını (adet / vardiya) yalnız yönetici değiştirebilir.")
                     def _valid_rate(rid, v):
                         if isinstance(v, bool) or not isinstance(v, (int, float)) or not math.isfinite(v) or v < 0:
                             return False
@@ -151,7 +154,8 @@ def assert_user_configuration(current: dict | None, candidate: dict, *, operatio
                         new_active_count = sum(1 for rid in priority if rid not in set(inactive))
                         if old_active_count >= 1 and new_active_count == 0:
                             raise InputPermissionError(f"{code} · {process} için en az bir aktif kaynak kalmalıdır.")
-                    for field in PLANNER_PROCESS_FIELDS:
+                    allowed_fields = PLANNER_PROCESS_FIELDS if is_piston_planner_process else {"resourcePriority", "inactiveResourceIds"}
+                    for field in allowed_fields:
                         old_entry.pop(field, None)
                         new_entry.pop(field, None)
     if previous_master != next_master:
