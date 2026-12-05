@@ -556,3 +556,31 @@ def test_be_ap06_cubuk_filtre_zero_active_transition_rejected_via_planning_state
     assert response.status_code == 403, response.text
     assert "en az bir aktif kaynak" in response.text
     assert db.planning_state() == original
+
+
+@pytest.mark.parametrize("target", ["turning", "diameter-grinding"])
+def test_be_ap07_admin_cubuk_filtre_zero_active_transition_rejected(cubuk_filtre_workspace, target):
+    original = db.planning_state()
+    seed = copy.deepcopy(original["seed"])
+    if target == "turning":
+        product = seed["products"][0]
+        product["inactiveMachineIds"] = list(product["eligibleMachines"])
+    else:
+        entry = next(p for p in seed["processMasterData"]["products"][0]["processes"] if p["process"] == target)
+        entry["inactiveResourceIds"] = list(entry["resourcePriority"])
+
+    response = write_filter(cubuk_filtre_workspace, seed, role="admin", method="put", transaction_id=f"be-ap07-admin-{target}")
+    assert response.status_code == 422, response.text
+    assert "en az bir aktif kaynak" in response.text
+    assert db.planning_state() == original
+
+
+def test_be_ap08_operator_cannot_edit_cubuk_filtre_downstream_rate_via_api(cubuk_filtre_workspace):
+    original = db.planning_state()
+    seed = copy.deepcopy(original["seed"])
+    entry = next(p for p in seed["processMasterData"]["products"][0]["processes"] if p["process"] == "diameter-grinding")
+    first_rid = entry["resourcePriority"][0]
+    entry["unitsPerShift"][first_rid] = entry["unitsPerShift"][first_rid] + 50
+    response = write_filter(cubuk_filtre_workspace, seed, role="operator", method="put", transaction_id="be-ap08-rate")
+    assert response.status_code == 403, response.text
+    assert db.planning_state() == original

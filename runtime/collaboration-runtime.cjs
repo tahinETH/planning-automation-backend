@@ -4951,10 +4951,23 @@ function allocateSharedQuantity(quantity, resources, options = {}) {
   const roundSubset = (sol, stepsToTry) => {
     const active = [];
     const activeRaw = [];
+    const adjustedRaw = [...sol.rawCounts];
+    if (!allowSubset && quantity >= sol.subset.length && sol.subset.every((item) => capacity(item, item.end) >= 1)) {
+      for (let i = 0; i < adjustedRaw.length; i += 1) {
+        if (adjustedRaw[i] > 0) continue;
+        let donor = -1;
+        for (let j = 0; j < adjustedRaw.length; j += 1) {
+          if (adjustedRaw[j] > 1 && (donor === -1 || adjustedRaw[j] > adjustedRaw[donor])) donor = j;
+        }
+        if (donor === -1) break;
+        adjustedRaw[donor] -= 1;
+        adjustedRaw[i] = 1;
+      }
+    }
     for (let i = 0; i < sol.subset.length; i += 1) {
-      if (sol.rawCounts[i] > 0) {
+      if (adjustedRaw[i] > 0) {
         active.push(sol.subset[i]);
-        activeRaw.push(sol.rawCounts[i]);
+        activeRaw.push(adjustedRaw[i]);
       }
     }
     if (!active.length) return void 0;
@@ -4976,9 +4989,63 @@ function allocateSharedQuantity(quantity, resources, options = {}) {
       }
       return void 0;
     };
+    const balanceExactAcrossBoundaries = (initial) => {
+      const counts = [...initial];
+      const acceptedInitial = recordCandidate(counts);
+      if (acceptedInitial) return acceptedInitial;
+      for (let iter = 0; iter < 24; iter += 1) {
+        const ends = counts.map((qty, idx) => active[idx].timing(qty).end);
+        if (ends.some((end) => !Number.isFinite(end))) break;
+        let minIdx = 0;
+        let maxIdx = 0;
+        for (let i = 1; i < ends.length; i += 1) {
+          if (ends[i] < ends[minIdx]) minIdx = i;
+          if (ends[i] > ends[maxIdx]) maxIdx = i;
+        }
+        if (minIdx === maxIdx || counts[maxIdx] <= 1) break;
+        const maxTransfer = Math.min(counts[maxIdx] - 1, capacity(active[minIdx], active[minIdx].end) - counts[minIdx]);
+        if (maxTransfer < 1) break;
+        let lo = 1;
+        let hi = maxTransfer;
+        while (lo < hi) {
+          const mid = Math.floor((lo + hi) / 2);
+          const minEnd = active[minIdx].timing(counts[minIdx] + mid).end;
+          const maxEnd = active[maxIdx].timing(counts[maxIdx] - mid).end;
+          if (!Number.isFinite(minEnd) || minEnd > active[minIdx].end + 1e-6 || minEnd >= maxEnd) {
+            hi = mid;
+          } else {
+            lo = mid + 1;
+          }
+        }
+        const probes = [...new Set([1, lo - 1, lo, lo + 1].filter((d) => d >= 1 && d <= maxTransfer))];
+        let bestDelta = -1;
+        let bestSpread = (ends[maxIdx] - ends[minIdx]) * 24;
+        let bestMaxEnd = ends[maxIdx];
+        for (const delta of probes) {
+          const trial = [...counts];
+          trial[minIdx] += delta;
+          trial[maxIdx] -= delta;
+          const accepted = recordCandidate(trial);
+          if (accepted) return accepted;
+          const built = buildResult(active, trial);
+          if (!built || built.length !== active.length) continue;
+          const spread = spreadHoursOf(built);
+          const mEnd = Math.max(...built.map((item) => item.end));
+          if (spread < bestSpread - 1e-6 || Math.abs(spread - bestSpread) <= 1e-6 && mEnd < bestMaxEnd - 1e-9) {
+            bestDelta = delta;
+            bestSpread = spread;
+            bestMaxEnd = mEnd;
+          }
+        }
+        if (bestDelta === -1) break;
+        counts[minIdx] += bestDelta;
+        counts[maxIdx] -= bestDelta;
+      }
+      return void 0;
+    };
     for (const candidateStep of stepsToTry) {
       if (candidateStep === 1) {
-        const accepted = recordCandidate(activeRaw);
+        const accepted = balanceExactAcrossBoundaries(activeRaw);
         if (accepted) return accepted;
         continue;
       }
@@ -6001,7 +6068,7 @@ function scheduleStage(seed, master, process2, sources, operationsByKey, warning
     const readyAt = usesRule ? rule.mode === "static" ? addDepartmentWorkMinutes(seed, predecessor?.end ?? source.releaseAt, rule.minutes) : parameter.leadStages?.length ? legacyReadyAt : dynamicHasSupplyCurve ? predecessor.start : predecessor?.end ?? source.releaseAt : legacyReadyAt;
     const storedOverride = placementOverride(source.id, source.product, !interrupted);
     const currentJob = seed.processCurrentJobs?.find((item) => item.batchId === source.id && item.process === process2);
-    const scheduleReadyAt = !currentJob && firstRemaining && (source.source === "wip" || source.source === "current-turning") && (!storedOverride || storedOverride.routeMode === "automatic" || storedOverride.routeMode === "priority") ? Math.max(readyAt, wipFloor) : readyAt;
+    const scheduleReadyAt = !currentJob && firstRemaining && (!storedOverride || storedOverride.routeMode === "automatic" || storedOverride.routeMode === "priority") ? Math.max(readyAt, wipFloor) : readyAt;
     const override = storedOverride?.routeMode === "automatic" && !storedOverride.parallelAllocations ? void 0 : storedOverride?.routeMode === "priority" ? { ...storedOverride, requestedStart: scheduleReadyAt } : storedOverride;
     const hours = (minutes) => String(Math.round(minutes / 60 * 100) / 100).replace(".", ",");
     const waitRuleLabel = currentJob ? "\xC7al\u0131\u015Fan i\u015F \xB7 kay\u0131tl\u0131 ba\u015Flang\u0131\xE7" : firstRemaining && source.source === "wip" ? "Kay\u0131tl\u0131 haz\u0131r olma (yar\u0131 mamul)" : usesRule ? rule.mode === "dynamic" ? `Biti\u015F fark\u0131 hedefi ${hours(rule.minutes)} takvim saati` : `${hours(rule.minutes)} \xE7al\u0131\u015Fma saati` : effectiveWaitWorkdays > 0 ? `${effectiveWaitWorkdays} i\u015F g\xFCn\xFC` : "Bekleme yok";
@@ -6219,8 +6286,9 @@ function scheduleStage(seed, master, process2, sources, operationsByKey, warning
     const singleMachine = requiresFilterSingleMachine(seed, source.product, process2);
     const singleProductKey = source.product.trim().toUpperCase();
     const pinnedProductResource = singleMachine && !currentJob && !override ? singleMachineResources.get(singleProductKey) : void 0;
-    const resourceCandidates = currentJob ? [currentJob.resourceId] : (override && !override.parallelAllocations ? activeResources.filter((id) => id === override.resourceId) : activeResources).filter((id) => (!sameFormResource || id === sameFormResource) && (!consolidatedResource || id === consolidatedResource) && (sameFormResource || !pinnedProductResource || id === pinnedProductResource));
-    const evaluated = resourceCandidates.flatMap((resourceId, priority) => {
+    const baseResourceCandidates = currentJob ? [currentJob.resourceId] : (override && !override.parallelAllocations ? activeResources.filter((id) => id === override.resourceId) : activeResources).filter((id) => (!sameFormResource || id === sameFormResource) && (!consolidatedResource || id === consolidatedResource));
+    const preferredCandidates = pinnedProductResource && !sameFormResource && baseResourceCandidates.includes(pinnedProductResource) ? [pinnedProductResource] : baseResourceCandidates;
+    const evaluateCandidates = (candidateIds) => candidateIds.flatMap((resourceId, priority) => {
       const resource = processResource(master, resourceId);
       const unitsPerShift = parameter.unitsPerShift[resourceId];
       if (!resource || resource.process !== process2 || !resource.active || resource.defaultShifts <= 0 || !resourceSupportsProcessProduct(resource, source.masterProduct) || !Number.isFinite(unitsPerShift) || unitsPerShift <= 0) return [];
@@ -6284,6 +6352,38 @@ function scheduleStage(seed, master, process2, sources, operationsByKey, warning
       }
       return options;
     }).sort((left, right) => left.end - right.end || left.priority - right.priority || left.resource.id.localeCompare(right.resource.id));
+    let evaluated = evaluateCandidates(preferredCandidates);
+    if (!evaluated.length && pinnedProductResource && preferredCandidates.length === 1 && baseResourceCandidates.length > 1) {
+      evaluated = evaluateCandidates(baseResourceCandidates);
+    }
+    if (singleMachine && !currentJob && !override && !pinnedProductResource && !sameFormResource && evaluated.length > 1) {
+      const remainingItems = pending.filter((other) => !other.currentJob && other.source.product.trim().toUpperCase() === singleProductKey);
+      if (remainingItems.length > 0) {
+        const shiftHours = getSetupSettings(seed).shiftHours;
+        const handlingHours = (parameter.handlingMinutes ?? 0) / 60;
+        const sortedRemaining = [...remainingItems].sort((a, b) => a.scheduleReadyAt - b.scheduleReadyAt);
+        const fittingAll = evaluated.filter((option) => {
+          const resource = option.resource;
+          if (!resource.planEnd) return true;
+          const horizon = Math.floor(resource.planEnd) + 1 + 1e-8;
+          let cursor = option.end;
+          for (const rem of sortedRemaining) {
+            const remStart = Math.max(cursor, rem.scheduleReadyAt, resource.availableStart ?? rem.scheduleReadyAt);
+            const remRunHours = rem.source.quantity / option.unitsPerShift * shiftHours;
+            const remTimeline = addMachineCapacityHours(
+              processCalendarSeed(seed, resource.id),
+              { id: resource.id, shiftFactor: resource.defaultShifts, finishOffset: 0 },
+              remStart,
+              handlingHours + remRunHours
+            );
+            cursor = remTimeline.end;
+            if (cursor > horizon) return false;
+          }
+          return true;
+        });
+        if (fittingAll.length > 0) evaluated = fittingAll;
+      }
+    }
     const uniqueParallelOptions = isFilterParallelProcess(seed, process2) ? [...new Map(evaluated.map((option) => [option.resource.id, option])).values()] : [];
     let parallel = isFilterParallelProcess(seed, process2) && !singleMachine && !currentJob && !override && !consolidatedResource && uniqueParallelOptions.length > 1 ? allocateSharedQuantity(source.quantity, uniqueParallelOptions.map((option) => {
       const predecessorAnchor = process2 === "filter-visual" ? scheduleReadyAt : predecessor?.end ?? scheduleReadyAt;
@@ -7162,13 +7262,16 @@ function completeProcessCurrentJobInPlace(seed, result, resourceId, completedAt,
     confirmedBuffer
   });
   seed.processCurrentJobs = (seed.processCurrentJobs ?? []).filter((item) => item.resourceId !== resourceId);
-  seed.processOperationOverrides = (seed.processOperationOverrides ?? []).filter((item) => !(item.batchId === current.batchId && item.process === current.process));
+  const keptPartialRemainder = remainderAction === "keep" && quantity < current.originalQuantity;
+  if (!keptPartialRemainder) {
+    seed.processOperationOverrides = (seed.processOperationOverrides ?? []).filter((item) => !(item.batchId === current.batchId && item.process === current.process));
+  }
   compactDownstreamOverridesAfterOperationalChange(seed, result, {
     process: current.process,
     resourceId,
     lotIds: [current.wipLotId],
     fromCurrentJob: true,
-    keptBatchIds: remainderAction === "keep" && quantity < current.originalQuantity ? [current.batchId, current.wipLotId] : void 0
+    keptBatchIds: keptPartialRemainder ? [current.batchId, current.wipLotId] : void 0
   });
   const nextPlan = buildDownstreamProcessPlan(seed, result);
   const candidates = nextPlan.operations.filter((item) => !item.actual && !item.current && item.process === current.process && item.resourceId === resourceId).sort((left, right) => left.start - right.start || left.id.localeCompare(right.id));
@@ -7265,7 +7368,7 @@ function compactDownstreamOverridesAfterOperationalChange(seed, result, options 
   const kept = [];
   let prunedAny = false;
   for (const override of existing) {
-    if (isRunningOverride(override) || isIdentityProtectedOverride(override)) {
+    if (isProtectedOverride(override)) {
       kept.push(override);
       continue;
     }
@@ -7333,8 +7436,9 @@ function compactDownstreamOverridesAfterOperationalChange(seed, result, options 
       const item = nextOverrides[compactableIndices[position]];
       const originalOrder = item.queueOrder;
       const originalStart = item.requestedStart;
-      const isBystanderOrLegacy = !item.routeMode || item.routeMode === "priority" || item.routeMode === "automatic";
+      const isBystanderOrLegacy = !item.routeMode || item.routeMode === "priority";
       const isManualBehindPivot = item.routeMode === "manual" && (pivot.relaxAllManual || pivot.pivotOrder !== void 0 && (originalOrder ?? Number.POSITIVE_INFINITY) > pivot.pivotOrder || pivot.pivotOrder === void 0 && pivot.pivotStart !== void 0 && (originalStart ?? 0) >= pivot.pivotStart - 1e-8);
+      if (item.routeMode === "automatic") continue;
       if (item.queueOrder !== position) {
         item.queueOrder = position;
         mutated = true;
@@ -7349,7 +7453,7 @@ function compactDownstreamOverridesAfterOperationalChange(seed, result, options 
     }
   }
   for (const item of nextOverrides) {
-    if (isProtectedOverride(item)) continue;
+    if (isProtectedOverride(item) || item.routeMode === "automatic") continue;
     const procs = successorTargets.get(item.batchId);
     if (!procs?.has(item.process)) continue;
     if (item.routeMode !== "priority" || item.requestedStart !== 0) {
@@ -7477,6 +7581,7 @@ var lastDownstreamExecution = null;
 function downstreamBaseInputKey(seed, result) {
   return JSON.stringify([
     seed.productionArea,
+    filterSingleMachineThreshold(seed),
     wipPlanStartFloor(seed),
     seed.processMasterData,
     seed.machines,
@@ -7997,6 +8102,7 @@ function applyParameterDeactivations(seed, result, reviewedTargets, decisions, a
     const merged = batches.map((batch) => byId.get(batch.id) ?? batch);
     nextResult = { ...scenarioResultFromBatches(nextSeed, merged), planRun: result.planRun ?? seed.activePlanRun };
   }
+  const prePlan = buildDownstreamProcessPlan(seed, result);
   const downstreamByBatchProcess = /* @__PURE__ */ new Map();
   for (const impact of impacts) {
     if (impact.target.process === "turning") continue;
@@ -8008,14 +8114,35 @@ function applyParameterDeactivations(seed, result, reviewedTargets, decisions, a
       downstreamByBatchProcess.set(groupKey, entry);
     }
   }
+  const verifiedDownstreamExpectations = [];
   for (const { process: process2, batchId, jobs } of downstreamByBatchProcess.values()) {
     const existing = (nextSeed.processOperationOverrides ?? []).find((item) => item.batchId === batchId && item.process === process2);
     nextSeed.processOperationOverrides = (nextSeed.processOperationOverrides ?? []).filter((item) => !(item.batchId === batchId && item.process === process2));
     const jobDecisions = jobs.map((job) => ({ job, decision: byKey.get(job.key) }));
-    const anyReleased = jobDecisions.some((item) => item.decision.kind === "release-to-automatic");
+    const movedDecisions = jobDecisions.filter((item) => item.decision.kind === "move");
+    const releasedDecisions = jobDecisions.filter((item) => item.decision.kind === "release-to-automatic");
     const earliestStart = Math.min(...jobs.map((job) => job.start));
     const firstJob = jobs[0];
-    if (anyReleased) {
+    const preOps = prePlan.operations.filter(
+      (op) => !op.actual && !op.current && op.process === process2 && op.batchId === batchId
+    );
+    const deactivatedSet = new Set(
+      impacts.filter((impact) => impact.target.process === process2 && impact.target.product.toUpperCase() === firstJob.product.toUpperCase()).map((impact) => impact.target.resourceId)
+    );
+    const baseParts = existing?.parallelAllocations?.length ? existing.parallelAllocations.map((part) => ({ ...part })) : preOps.length > 0 ? preOps.map((op) => ({
+      id: op.id,
+      resourceId: op.resourceId,
+      quantity: op.quantity,
+      requestedStart: op.start
+    })) : jobs.map((job) => ({
+      id: `${batchId}:${job.resourceId}`,
+      resourceId: job.resourceId,
+      quantity: job.quantity,
+      requestedStart: job.start
+    }));
+    const expectedQuantity = baseParts.reduce((sum, part) => sum + part.quantity, 0);
+    const movedTargetTotals = /* @__PURE__ */ new Map();
+    if (movedDecisions.length === 0) {
       nextSeed.processOperationOverrides.push({
         batchId,
         process: process2,
@@ -8025,11 +8152,24 @@ function applyParameterDeactivations(seed, result, reviewedTargets, decisions, a
         sourceProduct: firstJob.product,
         updatedAt
       });
-    } else if (existing?.parallelAllocations?.length) {
-      const moveBySource = new Map(jobDecisions.map((item) => [item.job.resourceId, item.decision.targetResourceId]));
-      const remapped = existing.parallelAllocations.map((part) => {
+    } else {
+      const moveBySource = new Map(movedDecisions.map((item) => [item.job.resourceId, item.decision.targetResourceId]));
+      const releasedSources = new Set(releasedDecisions.map((item) => item.job.resourceId));
+      const masterProduct = nextSeed.processMasterData?.products.find((p) => p.product.toUpperCase() === firstJob.product.toUpperCase());
+      const stageParam = masterProduct?.processes.find((p) => p.process === process2);
+      const activeFallbackResources = (stageParam ? activeProcessResourceIds(stageParam) : []).filter((rid) => !deactivatedSet.has(rid));
+      const fallbackTarget = baseParts.find((part) => !deactivatedSet.has(part.resourceId) && !releasedSources.has(part.resourceId))?.resourceId ?? activeFallbackResources[0] ?? movedDecisions[0].decision.targetResourceId;
+      for (const { job, decision } of movedDecisions) {
+        const rid = decision.targetResourceId;
+        movedTargetTotals.set(rid, (movedTargetTotals.get(rid) ?? 0) + job.quantity);
+      }
+      const remapped = baseParts.map((part) => {
         const movedTo = moveBySource.get(part.resourceId);
-        return movedTo ? { ...part, resourceId: movedTo, preservedEnd: void 0 } : part;
+        if (movedTo) return { ...part, resourceId: movedTo, preservedEnd: void 0 };
+        if (releasedSources.has(part.resourceId) || deactivatedSet.has(part.resourceId)) {
+          return { ...part, resourceId: fallbackTarget, preservedEnd: void 0 };
+        }
+        return part;
       });
       const mergedByResource = /* @__PURE__ */ new Map();
       for (const part of remapped) {
@@ -8047,58 +8187,64 @@ function applyParameterDeactivations(seed, result, reviewedTargets, decisions, a
       }
       const mergedParts = [...mergedByResource.values()];
       if (mergedParts.length === 1) {
-        const { parallelAllocations: _dropped, preservedEnd: _end, ...rest } = existing;
+        const { parallelAllocations: _dropped, preservedEnd: _end, ...rest } = existing ?? {};
         nextSeed.processOperationOverrides.push({
           ...rest,
+          batchId,
+          process: process2,
           resourceId: mergedParts[0].resourceId,
           requestedStart: mergedParts[0].requestedStart,
           routeMode: "manual",
+          sourceProduct: existing?.sourceProduct ?? firstJob.product,
           updatedAt
         });
       } else {
-        const primaryTarget = moveBySource.get(existing.resourceId) ?? existing.resourceId;
+        const primaryTarget = moveBySource.get(existing?.resourceId ?? firstJob.resourceId) ?? mergedParts[0].resourceId;
         nextSeed.processOperationOverrides.push({
-          ...existing,
+          ...existing ?? {},
+          batchId,
+          process: process2,
           resourceId: primaryTarget,
+          requestedStart: Math.min(...mergedParts.map((part) => part.requestedStart)),
           routeMode: "manual",
           parallelAllocations: mergedParts,
+          sourceProduct: existing?.sourceProduct ?? firstJob.product,
           updatedAt
         });
       }
-    } else {
-      const uniqueTargets = [...new Set(jobDecisions.map((item) => item.decision.targetResourceId))];
-      if (uniqueTargets.length === 1) {
-        nextSeed.processOperationOverrides.push({
-          batchId,
-          process: process2,
-          resourceId: uniqueTargets[0],
-          requestedStart: earliestStart,
-          routeMode: "manual",
-          sourceProduct: firstJob.product,
-          updatedAt
-        });
-      } else {
-        const grouped = /* @__PURE__ */ new Map();
-        for (const { job, decision } of jobDecisions) {
-          const rid = decision.targetResourceId;
-          const existingPart = grouped.get(rid);
-          if (existingPart) {
-            existingPart.quantity += job.quantity;
-            existingPart.requestedStart = Math.min(existingPart.requestedStart, job.start);
-          } else {
-            grouped.set(rid, { id: `${batchId}:${rid}`, resourceId: rid, quantity: job.quantity, requestedStart: job.start });
-          }
+    }
+    verifiedDownstreamExpectations.push({
+      process: process2,
+      batchId,
+      expectedQuantity,
+      movedTargets: movedTargetTotals,
+      deactivatedResources: deactivatedSet
+    });
+  }
+  if (verifiedDownstreamExpectations.length > 0) {
+    const verifiedPlan = buildDownstreamProcessPlan(nextSeed, nextResult);
+    for (const check of verifiedDownstreamExpectations) {
+      const conflict = verifiedPlan.warnings.find(
+        (item) => item.batchId === check.batchId && item.code === "placement-conflict"
+      );
+      if (conflict) {
+        throw new Error(`Pasif atama aktar\u0131m\u0131 ge\xE7ersiz yerle\u015Fim olu\u015Fturdu (${check.batchId}): ${conflict.message}`);
+      }
+      const resultingOps = verifiedPlan.operations.filter(
+        (op) => !op.actual && !op.current && op.process === check.process && op.batchId === check.batchId
+      );
+      const resultingQty = resultingOps.reduce((sum, op) => sum + op.quantity, 0);
+      if (resultingQty !== check.expectedQuantity) {
+        throw new Error(`Pasif atama aktar\u0131m\u0131 ${check.batchId} i\xE7in toplam miktar\u0131 koruyamad\u0131 (${resultingQty} / ${check.expectedQuantity}).`);
+      }
+      if (resultingOps.some((op) => check.deactivatedResources.has(op.resourceId))) {
+        throw new Error(`Pasif atama aktar\u0131m\u0131 ${check.batchId} i\xE7in pasif kaynakta i\u015F b\u0131rakt\u0131.`);
+      }
+      for (const [targetRid, minQty] of check.movedTargets) {
+        const targetQty = resultingOps.filter((op) => op.resourceId === targetRid).reduce((sum, op) => sum + op.quantity, 0);
+        if (targetQty < minQty) {
+          throw new Error(`Pasif atama aktar\u0131m\u0131 ${check.batchId} i\xE7in se\xE7ilen ${targetRid} hedefine ta\u015F\u0131namad\u0131.`);
         }
-        nextSeed.processOperationOverrides.push({
-          batchId,
-          process: process2,
-          resourceId: uniqueTargets[0],
-          requestedStart: earliestStart,
-          routeMode: "manual",
-          parallelAllocations: [...grouped.values()],
-          sourceProduct: firstJob.product,
-          updatedAt
-        });
       }
     }
   }
@@ -9654,6 +9800,9 @@ function updateMachineCurrentJob(seed, result, machineId, input, remainingAsOf) 
   if (machine.currentJob.sharedCharge && (input.product !== machine.currentJob.product || input.originalQuantity !== machine.currentJob.quantity || input.workOrder.trim() !== machine.currentJob.workOrder)) throw new Error("Ortak \u015Farj\u0131n kimli\u011Fi ve atanm\u0131\u015F toplam adedi bu pencereden de\u011Fi\u015Ftirilemez.");
   const matchesRecordedCurrentJob = machine.currentJob.product.toUpperCase() === input.product.toUpperCase();
   if (!turningEnabled(nextSeed.processMasterData, input.product) && (!matchesRecordedCurrentJob || machine.currentJob.quantity <= 0)) throw new Error("Bu tipin Torna prosesi Pasif; yeni Torna i\u015Fi ba\u015Flat\u0131lamaz.");
+  if ((!matchesRecordedCurrentJob || machine.currentJob.quantity <= 0) && product && !isMachineEligibleForProduct(nextSeed, machineId, product.product)) {
+    throw new Error(`${product.product} \xB7 ${machineId} atamas\u0131 Pasif veya uygun de\u011Fil; yeni i\u015F ba\u015Flat\u0131lamaz.`);
+  }
   if (!product && !matchesRecordedCurrentJob) throw new Error("Ge\xE7erli bir \xFCr\xFCn se\xE7in.");
   if (input.originalQuantity <= 0 || input.remainingQuantity < 0 || input.remainingQuantity > input.originalQuantity) throw new Error("Kalan miktar 0 ile orijinal miktar aras\u0131nda olmal\u0131d\u0131r.");
   if (!input.start) throw new Error("\xDCretim ba\u015Flang\u0131\xE7 tarihi zorunludur.");
@@ -13462,7 +13611,7 @@ function metadataForCompletedRanges(optimizationGoal, ranges, policy, planId, ve
     createdAt
   };
 }
-function customerStageSeed(seed, allRanges, completedRangeCount, optimizationGoal, policy, sequenceCreatedAt, updatedAt) {
+function customerStageSeed(seed, allRanges, completedRangeCount, optimizationGoal, policy, sequenceCreatedAt, updatedAt, options) {
   if (!seed.customerDemand) throw new Error("A\u015Famal\u0131 planlama i\xE7in m\xFC\u015Fteri hafta verisi bulunamad\u0131.");
   if (completedRangeCount < 1 || completedRangeCount > allRanges.length) throw new Error("Planlama aral\u0131\u011F\u0131 s\u0131ras\u0131 ge\xE7ersiz.");
   const completedRanges = allRanges.slice(0, completedRangeCount);
@@ -13514,7 +13663,7 @@ function customerStageSeed(seed, allRanges, completedRangeCount, optimizationGoa
   const planEnd = inputDateToSerial3(filterStandard ? last.endDate : state.planEndDate);
   const todayDate = factoryDateInput(updatedAt);
   const planDay = inputDateToSerial3(todayDate);
-  if (Number.isFinite(planDay) && planEnd < planDay) {
+  if (!options?.allowPastWindow && Number.isFinite(planDay) && planEnd < planDay) {
     throw new Error(`Se\xE7ilen hafta aral\u0131\u011F\u0131n\u0131n plan penceresi bug\xFCnden (${formatDate(todayDate)}) \xF6nce bitiyor. Ge\xE7mi\u015F tarihlere yeni plan atanamaz.`);
   }
   stageSeed.orders = state.orders;
@@ -13530,7 +13679,7 @@ function customerStageSeed(seed, allRanges, completedRangeCount, optimizationGoa
     const operationalStart = machine.operationalAvailableStart ?? machine.availableStart;
     machine.operationalAvailableStart = operationalStart;
     const requestedStart = filterStandard || !policy.allowProductionBeforeScope ? Math.max(operationalStart, productionStart) : operationalStart;
-    machine.availableStart = Number.isFinite(planDay) ? Math.max(requestedStart, planDay) : requestedStart;
+    machine.availableStart = !options?.allowPastWindow && Number.isFinite(planDay) ? Math.max(requestedStart, planDay) : requestedStart;
     machine.planEnd = planEnd;
   }
   return { seed: stageSeed, metadata, sequence, deliveryPreview: deduction ?? void 0 };
@@ -13545,7 +13694,7 @@ function planRunDeliveryHistory(seed) {
     return instant && factoryDateInput(instant).startsWith(`${year}-`);
   });
 }
-function preparePlanRun(seed, request, createdAt = (/* @__PURE__ */ new Date()).toISOString()) {
+function preparePlanRun(seed, request, createdAt = (/* @__PURE__ */ new Date()).toISOString(), options) {
   if ((seed.schemaVersion ?? 0) < CURRENT_PLANNING_SCHEMA_VERSION && (seed.productionArea !== "cubuk-filtre" || seed.processMasterData)) seed = migratePlanningSeed(seed);
   if (seed.customerDemand) {
     const weeks = seed.customerDemand.weeks;
@@ -13580,7 +13729,7 @@ function preparePlanRun(seed, request, createdAt = (/* @__PURE__ */ new Date()).
       deliveryDeductionFilter: requestedDeliveryFilter
     };
     if (seed.productionArea === "cubuk-filtre" && request.optimizationGoal === "coarse") policy.allowProductionBeforeScope = false;
-    const preparedStages = allRanges.slice(completedRangeCount).map((_, index) => customerStageSeed(seed, allRanges, completedRangeCount + index + 1, request.optimizationGoal, policy, sequenceCreatedAt, createdAt));
+    const preparedStages = allRanges.slice(completedRangeCount).map((_, index) => customerStageSeed(seed, allRanges, completedRangeCount + index + 1, request.optimizationGoal, policy, sequenceCreatedAt, createdAt, options));
     const first = preparedStages[0];
     if (!first) throw new Error("Planlama i\xE7in \xE7al\u0131\u015Ft\u0131r\u0131lacak hafta aral\u0131\u011F\u0131 bulunamad\u0131.");
     return {
@@ -13610,13 +13759,14 @@ function preparePlanRun(seed, request, createdAt = (/* @__PURE__ */ new Date()).
     if (!start || !end || start > end) throw new Error("Planlama ba\u015Flang\u0131\xE7 ve biti\u015F tarihini kontrol edin.");
     const todayDate = factoryDateInput(createdAt);
     const planDay = inputDateToSerial3(todayDate);
-    if (Number.isFinite(planDay) && end < planDay) {
+    if (!options?.allowPastWindow && Number.isFinite(planDay) && end < planDay) {
       throw new Error(`Plan biti\u015F tarihi bug\xFCnden (${formatDate(todayDate)}) \xF6nce olamaz. Ge\xE7mi\u015F tarihlere yeni plan atanamaz.`);
     }
     for (const machine of planningSeed.machines) {
       const operationalStart = machine.operationalAvailableStart ?? machine.availableStart;
       machine.operationalAvailableStart = operationalStart;
-      machine.availableStart = Number.isFinite(planDay) ? Math.max(operationalStart, start, planDay) : Math.max(operationalStart, start);
+      const effectiveFloor = !options?.allowPastWindow && Number.isFinite(planDay) ? planDay : Number.NEGATIVE_INFINITY;
+      machine.availableStart = Math.max(operationalStart, start, effectiveFloor);
       machine.planEnd = end;
     }
     if (planningSeed.monthlyCustomerDemand) {
@@ -13849,7 +13999,7 @@ function projectPlanningRunInputs(world, run) {
   }
   const preparedSource = copy(world);
   promoteFilterMonthlyEvidence(preparedSource);
-  const prepared = preparePlanRun(preparedSource, request, run.createdAt).seed;
+  const prepared = preparePlanRun(preparedSource, request, run.createdAt, { allowPastWindow: true }).seed;
   const projected = copy(preparedSource);
   for (const field of ["orders", "customerDemand", "openingStock", "orderImport", "orderImportGrossOrders", "monthlyCustomerDemand", "orderCatalog"]) {
     if (Object.hasOwn(prepared, field)) projected[field] = structuredClone(prepared[field]);

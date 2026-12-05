@@ -35,7 +35,7 @@
     "id": "2026-12-05-veri-girisi-sonrasi-plan-ve-bosluk-duzeltmesi",
     "title": "Üretim veri girişi sonrası plan kayması ve boşluk sorunu düzeltildi",
     "bullets": [
-      "Delme, Çapak Alma ve diğer sonraki proseslerde bir şarj kapatıldığında veya erken bittiğinde sıradaki işlerin önünde takılı kalan boşluklar otomatik olarak kapatılır. Yarı mamul ilerleme ve teslimat girişleri artık Torna plan tarihlerini kaydırmaz ve gereksiz yeniden hesaplama uyarısı çıkarmaz."
+      "Delme, Çapak Alma ve diğer sonraki proseslerde bir şarj kapatıldığında veya erken bittiğinde sıradaki işlerin önünde takılı kalan boşluklar otomatik olarak kapatılır. Yarı mamul ilerleme ve teslimat girişleri artık Torna plan tarihlerini kaydırmaz; rutin yarı mamul ilerlemeleri gereksiz yeniden hesaplama uyarısı çıkarmaz."
     ],
     "created_at": "2026-12-05T08:00:01Z"
   }

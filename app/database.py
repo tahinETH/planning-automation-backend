@@ -838,6 +838,52 @@ def save_planning_state(
         if mode != "planning" and current and current["seed"].get("productionInterruptions") and "productionInterruptions" not in seed:
             raise ValueError("Yarım üretim kayıtlarını korumak için uygulamayı yenileyip ortak veriyi tekrar yükleyin.")
         saved_seed = preserve_live_operations(seed, current["seed"] if current else None, reconcile=not unresolved) if mode == "planning" else seed
+        if (saved_seed.get("productionArea") or production_area.get()) == "cubuk-filtre" and current and isinstance(current.get("seed"), dict):
+            prev_seed = current["seed"]
+            prev_products = {row.get("product"): row for row in prev_seed.get("products", []) if isinstance(row, dict)}
+            for row in saved_seed.get("products", []):
+                if not isinstance(row, dict) or row.get("retired"):
+                    continue
+                code = row.get("product")
+                prev_row = prev_products.get(code)
+                if not prev_row:
+                    continue
+                old_eligible = prev_row.get("eligibleMachines") if isinstance(prev_row.get("eligibleMachines"), list) else []
+                old_inactive = set(prev_row.get("inactiveMachineIds") or [])
+                old_active_count = sum(1 for mid in old_eligible if mid not in old_inactive)
+                new_eligible = row.get("eligibleMachines") if isinstance(row.get("eligibleMachines"), list) else []
+                new_inactive = set(row.get("inactiveMachineIds") or [])
+                new_active_count = sum(1 for mid in new_eligible if mid not in new_inactive)
+                if old_active_count >= 1 and new_active_count == 0:
+                    raise ValueError(f"{code} · Torna için en az bir aktif kaynak kalmalıdır.")
+            prev_master_products = {
+                row.get("product"): row
+                for row in ((prev_seed.get("processMasterData") or {}).get("products") or [])
+                if isinstance(row, dict)
+            }
+            for row in ((saved_seed.get("processMasterData") or {}).get("products") or []):
+                if not isinstance(row, dict):
+                    continue
+                code = row.get("product")
+                prev_row = prev_master_products.get(code)
+                if not prev_row:
+                    continue
+                prev_procs = {p.get("process"): p for p in (prev_row.get("processes") or []) if isinstance(p, dict)}
+                for proc in (row.get("processes") or []):
+                    if not isinstance(proc, dict):
+                        continue
+                    pname = proc.get("process")
+                    prev_proc = prev_procs.get(pname)
+                    if not prev_proc:
+                        continue
+                    old_prio = prev_proc.get("resourcePriority") if isinstance(prev_proc.get("resourcePriority"), list) else []
+                    old_inact = set(prev_proc.get("inactiveResourceIds") or [])
+                    old_active_count = sum(1 for rid in old_prio if rid not in old_inact)
+                    new_prio = proc.get("resourcePriority") if isinstance(proc.get("resourcePriority"), list) else []
+                    new_inact = set(proc.get("inactiveResourceIds") or [])
+                    new_active_count = sum(1 for rid in new_prio if rid not in new_inact)
+                    if old_active_count >= 1 and new_active_count == 0:
+                        raise ValueError(f"{code} · {pname} için en az bir aktif kaynak kalmalıdır.")
         from .product_type_deletion import assert_product_type_deletion_safe
         assert_product_type_deletion_safe(current["seed"] if current else None, saved_seed)
         from .piston_controls import assert_pasif_transition, validate_production_cancellations
