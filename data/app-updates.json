@@ -1,0 +1,42 @@
+[
+  {
+    "id": "2026-12-05-cubuk-filtre-tek-tezgah-siparis-esigi",
+    "title": "Çubuk Filtre için tek tezgah sipariş eşiği eklendi",
+    "bullets": [
+      "Çubuk Filtre Parametreler → Prosesler sekmesine Tek tezgah sipariş eşiği ayarı (varsayılan 100.000 adet) eklendi. Toplam siparişi bu eşiğin altında kalan ürünler Torna, GTM, Çap Taşlama, Form Taşlama ve Ölçme proseslerinde bölünmeden tek tezgahta sırayla planlanır; eşik 0 yapıldığında kural devre dışı kalır."
+    ],
+    "created_at": "2026-12-05T08:00:05Z"
+  },
+  {
+    "id": "2026-12-05-cubuk-filtre-operasyon-rotasi-aktif-pasif",
+    "title": "Çubuk Filtre Operasyon Rotasında tezgah aktif/pasif seçimi açıldı",
+    "bullets": [
+      "Çubuk Filtre Parametreler → Operasyon Rotası ekranında tüm prosesler için ürün bazlı Aktif/Pasif seçimi ve tek tıkla Yalnız bu aktif seçeneği kullanıma açıldı. Bir ürün için son aktif tezgahın pasife alınması engellenir ve pasife alınan tezgahlardaki planlı işler onay penceresiyle güvenle taşınır."
+    ],
+    "created_at": "2026-12-05T08:00:04Z"
+  },
+  {
+    "id": "2026-12-05-cubuk-filtre-sarj-bolme-ve-bitis-hizalama",
+    "title": "Çubuk Filtre şarj bölme ve bitiş zamanı hizalama iyileştirildi",
+    "bullets": [
+      "Çubuk Filtre planlamasında farklı günlerde boşa çıkan tezgahlara gereksiz şarj bölünmesi ve şarj bitmeden başka ürün ailesine geçilmesi engellendi. Eş zamanlı çalışan tezgahlar aynı şarjı mümkün olan en yakın saatte birlikte bitirecek şekilde dengelenir."
+    ],
+    "created_at": "2026-12-05T08:00:03Z"
+  },
+  {
+    "id": "2026-12-05-gecmis-tarihe-plan-atama-engellendi",
+    "title": "Geçmiş tarihlere yeni plan atanması engellendi",
+    "bullets": [
+      "Planı çalıştır ekranında geçmiş bir başlangıç tarihi içeren dönem seçildiğinde sipariş kapsamı korunur, ancak yeni planlanan işler bugünden önceki günlere atanmaz. Bitiş tarihi bugünden önce kalan tamamen geçmiş dönemlerde plan çalıştırılmasına izin verilmez."
+    ],
+    "created_at": "2026-12-05T08:00:02Z"
+  },
+  {
+    "id": "2026-12-05-veri-girisi-sonrasi-plan-ve-bosluk-duzeltmesi",
+    "title": "Üretim veri girişi sonrası plan kayması ve boşluk sorunu düzeltildi",
+    "bullets": [
+      "Delme, Çapak Alma ve diğer sonraki proseslerde bir şarj kapatıldığında veya erken bittiğinde sıradaki işlerin önünde takılı kalan boşluklar otomatik olarak kapatılır. Yarı mamul ilerleme ve teslimat girişleri artık Torna plan tarihlerini kaydırmaz ve gereksiz yeniden hesaplama uyarısı çıkarmaz."
+    ],
+    "created_at": "2026-12-05T08:00:01Z"
+  }
+]

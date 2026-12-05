@@ -25,7 +25,7 @@ from .delivery_reports import DeliveryReportError, report_snapshot
 from .models import DeliveryReportRequest, DeliveryReportExportRequest, TurningIdentityResolutionPayload
 from .models import AppUpdateCreate, CalendarEventExportPayload, CommentCreate, CommentUpdate, DataPackagePayload, DeliveryPlanPayload, DemandImportHistoryPayload, FeedbackCreate, FeedbackUpdate, LoginRequest, OverviewExportPayload, PlanningStatePayload, ProductionArchiveExportPayload, RevisionPayload, ScenarioPayload
 from .models import PlanningDeltaPayload
-from .database import merge_filter_platform_records, migrate_saved_direct_gkm_route, planning_transaction_status
+from .database import merge_filter_platform_records, migrate_saved_direct_gkm_route, planning_transaction_status, sync_shipped_app_updates
 from .calendar_export import build_calendar_event_workbook
 from .overview_export import build_overview_workbook
 from .order_import import MAX_XLSX_BYTES, OrderImportError, parse_order_xlsx
@@ -47,6 +47,9 @@ async def lifespan(_: FastAPI):
         finally:
             production_area.reset(token)
         merge_filter_platform_records()
+    seed_path = getattr(settings, "shipped_app_updates_path", None)
+    if seed_path is not None and getattr(settings, "app_env", "").lower() != "test":
+        sync_shipped_app_updates(seed_path)
     yield
 
 

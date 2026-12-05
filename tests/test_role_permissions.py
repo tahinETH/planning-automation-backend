@@ -281,3 +281,278 @@ def test_role06_planner_can_save_process_stock_settings_while_admin_fields_stay_
     response = write(workspace, seed, "user", method)
     assert response.status_code == 200, response.text
     assert db.planning_state()["seed"]["processStockSettings"]["opening"][0]["quantity"] == 500
+
+
+@pytest.fixture
+def cubuk_filtre_workspace(tmp_path, monkeypatch):
+    from app.production_area import production_area
+
+    monkeypatch.setattr(db, "settings", SimpleNamespace(database_path=tmp_path / "filter-roles.sqlite", upload_dir=tmp_path / "uploads"))
+    db.init_database()
+    token = production_area.set("cubuk-filtre")
+    db.init_database()
+    fixture = json.loads((Path(__file__).parent / "fixtures/filter-meeting.json").read_text())
+    seed = copy.deepcopy(fixture["seed"])
+    seed["manualBatches"] = []
+    seed["wipLots"] = []
+    seed["productionHistory"] = []
+    seed["processCurrentJobs"] = []
+    seed["processOperationOverrides"] = []
+    for machine in seed["machines"]:
+        machine["currentJob"] = {**machine["currentJob"], "product": "", "workOrder": "", "quantity": 0, "remainingQuantity": 0, "originalQuantity": 0}
+    db.save_planning_state(
+        seed,
+        can_manage_settings=True,
+        flow_settings_version=1,
+        route_placement_version=1,
+        production_split_version=1,
+        process_wait_settings_version=1,
+        stock_planning_version=1,
+        monthly_planning_version=1,
+    )
+    try:
+        yield TestClient(app)
+    finally:
+        production_area.reset(token)
+
+
+def write_filter(client, candidate, role="operator", method="put", transaction_id="cf-role-check"):
+    current = db.planning_state()
+    payload = dict(
+        expectedUpdatedAt=current["updatedAt"],
+        mode="planning",
+        flowSettingsVersion=1,
+        routePlacementVersion=1,
+        productionSplitVersion=1,
+        processWaitSettingsVersion=1,
+        stockPlanningVersion=1,
+        monthlyPlanningVersion=1,
+    )
+    if method == "patch":
+        payload.update(version=1, transactionId=transaction_id, baseHash=current["stateHash"], delta=build_delta(current["seed"], candidate))
+    else:
+        payload["seed"] = candidate
+    return getattr(client, method)(
+        "/api/planning-state",
+        json=payload,
+        headers={
+            "Authorization": "Bearer " + create_test_session("test-password", role),
+            "X-Production-Area": "cubuk-filtre",
+        },
+    )
+
+
+@pytest.mark.parametrize("method", ["put", "patch"])
+@pytest.mark.parametrize(
+    "process",
+    ["gtm", "diameter-grinding", "form-grinding", "measuring", "milling", "final-inspection", "filter-visual"],
+)
+def test_be_ap01_non_admin_can_toggle_and_reorder_all_cubuk_filtre_downstream_processes(cubuk_filtre_workspace, method, process):
+    seed = copy.deepcopy(db.planning_state()["seed"])
+    entry = next(p for p in seed["processMasterData"]["products"][0]["processes"] if p["process"] == process)
+    original_priority = list(entry["resourcePriority"])
+    assert len(original_priority) >= 2
+    reordered = [original_priority[1], original_priority[0], *original_priority[2:]]
+    entry["resourcePriority"] = reordered
+    entry["inactiveResourceIds"] = [original_priority[0]]
+
+    response = write_filter(cubuk_filtre_workspace, seed, role="operator", method=method, transaction_id=f"be-ap01-{process}-{method}")
+    assert response.status_code == 200, response.text
+    saved_entry = next(p for p in db.planning_state()["seed"]["processMasterData"]["products"][0]["processes"] if p["process"] == process)
+    assert saved_entry["resourcePriority"] == reordered
+    assert saved_entry["inactiveResourceIds"] == [original_priority[0]]
+
+
+def test_be_ap02_non_admin_allows_untouched_zero_rate_but_rejects_edited_zero_rate(cubuk_filtre_workspace):
+    # Admin seeds a product process with an untouched 0 rate on CFV-04 (like workbook 2.433.084.061)
+    seeded = copy.deepcopy(db.planning_state()["seed"])
+    visual = next(p for p in seeded["processMasterData"]["products"][0]["processes"] if p["process"] == "filter-visual")
+    visual["unitsPerShift"]["CFV-04"] = 0
+    assert write_filter(cubuk_filtre_workspace, seeded, role="admin", method="put").status_code == 200
+
+    # Non-admin toggles CFV-01 passive while leaving CFV-04 untouched at 0 -> allowed
+    toggle = copy.deepcopy(db.planning_state()["seed"])
+    toggle_visual = next(p for p in toggle["processMasterData"]["products"][0]["processes"] if p["process"] == "filter-visual")
+    toggle_visual["inactiveResourceIds"] = ["CFV-01"]
+    ok = write_filter(cubuk_filtre_workspace, toggle, role="operator", method="put")
+    assert ok.status_code == 200, ok.text
+    saved_visual = next(p for p in db.planning_state()["seed"]["processMasterData"]["products"][0]["processes"] if p["process"] == "filter-visual")
+    assert saved_visual["inactiveResourceIds"] == ["CFV-01"]
+    assert saved_visual["unitsPerShift"]["CFV-04"] == 0
+
+    # Non-admin edits an existing positive rate (CFV-02) to 0 -> rejected 403
+    before = db.planning_state()
+    bad = copy.deepcopy(before["seed"])
+    bad_visual = next(p for p in bad["processMasterData"]["products"][0]["processes"] if p["process"] == "filter-visual")
+    bad_visual["unitsPerShift"]["CFV-02"] = 0
+    rejected = write_filter(cubuk_filtre_workspace, bad, role="operator", method="put")
+    assert rejected.status_code == 403, rejected.text
+    assert db.planning_state() == before
+
+
+def test_be_ap03_non_admin_deactivate_parameters_command_on_cubuk_filtre_downstream_succeeds(tmp_path, monkeypatch):
+    from app.planning_delta import state_hash
+    from app.production_area import production_area
+
+    monkeypatch.setattr(db, "settings", SimpleNamespace(database_path=tmp_path / "filter-deact.sqlite", upload_dir=tmp_path / "uploads"))
+    db.init_database()
+    token = production_area.set("cubuk-filtre")
+    db.init_database()
+    fixture = json.loads((Path(__file__).parent / "fixtures/filter-meeting.json").read_text())
+    seed = copy.deepcopy(fixture["seed"])
+    seed["wipLots"] = []
+    seed["productionHistory"] = []
+    for machine in seed["machines"]:
+        machine["currentJob"] = {**machine["currentJob"], "product": "", "workOrder": "", "quantity": 0, "remainingQuantity": 0, "originalQuantity": 0}
+    db.save_planning_state(
+        seed,
+        can_manage_settings=True,
+        flow_settings_version=1,
+        route_placement_version=1,
+        production_split_version=1,
+        process_wait_settings_version=1,
+        stock_planning_version=1,
+        monthly_planning_version=1,
+    )
+    try:
+        client = TestClient(app)
+        world = db.planning_state()
+        candidate = copy.deepcopy(world["seed"])
+        measuring = next(p for p in candidate["processMasterData"]["products"][0]["processes"] if p["process"] == "measuring")
+        measuring["inactiveResourceIds"] = ["ME-01"]
+        candidate["planNeedsRecalculation"] = True
+
+        signature = json.dumps(
+            [["measuring:scenario-2", "ME-01", 500, 46340.299131, 46342.08786, False]],
+            separators=(",", ":"),
+        )
+        expected_basis = state_hash({**world["seed"], "chargeJourneyNotes": [], "planningEvents": []})
+        body = {
+            "requestId": "be-ap03-measuring-deact",
+            "expectedBasis": expected_basis,
+            "command": {
+                "kind": "deactivateParameters",
+                "args": [
+                    {
+                        "targets": [{"target": {"process": "measuring", "product": "F.00V.C15.100", "resourceId": "ME-01"}, "signature": signature}],
+                        "decisions": [
+                            {"key": "measuring:scenario-2", "kind": "release-to-automatic"},
+                        ],
+                        "delta": build_delta(world["seed"], candidate),
+                    }
+                ],
+            },
+        }
+        headers = {
+            "Authorization": "Bearer " + create_test_session("test-password", "operator"),
+            "X-Production-Area": "cubuk-filtre",
+        }
+        response = client.post("/api/production/commands", json=body, headers=headers)
+        assert response.status_code == 200, response.text
+        saved_measuring = next(p for p in db.planning_state()["seed"]["processMasterData"]["products"][0]["processes"] if p["process"] == "measuring")
+        assert saved_measuring["inactiveResourceIds"] == ["ME-01"]
+        overrides = [o for o in db.planning_state()["seed"].get("processOperationOverrides", []) if o.get("process") == "measuring"]
+        assert len(overrides) == 1
+        assert overrides[0].get("routeMode") == "automatic"
+    finally:
+        production_area.reset(token)
+
+
+@pytest.mark.parametrize("method", ["put", "patch"])
+@pytest.mark.parametrize(
+    "field",
+    ["setupMinutesByResource", "handlingMinutes", "route", "planningStrategies", "processMaxBatchSizes"],
+)
+def test_be_ap04_non_admin_cannot_edit_protected_cubuk_filtre_admin_fields(cubuk_filtre_workspace, method, field):
+    original = db.planning_state()
+    seed = copy.deepcopy(original["seed"])
+    master = seed["processMasterData"]
+    product_master = master["products"][0]
+    milling = next(p for p in product_master["processes"] if p["process"] == "milling")
+    if field == "setupMinutesByResource":
+        milling["setupMinutesByResource"] = {**(milling.get("setupMinutesByResource") or {}), "M-01": 999}
+    elif field == "handlingMinutes":
+        milling["handlingMinutes"] = (milling.get("handlingMinutes") or 30) + 15
+    elif field == "route":
+        product_master["route"] = ["turning", "milling"]
+    elif field == "planningStrategies":
+        master["planningStrategies"] = {**(master.get("planningStrategies") or {}), "milling": "campaign"}
+    elif field == "processMaxBatchSizes":
+        master["processMaxBatchSizes"] = {**(master.get("processMaxBatchSizes") or {}), "form-grinding": 5000}
+
+    response = write_filter(cubuk_filtre_workspace, seed, role="operator", method=method, transaction_id=f"be-ap04-{field}-{method}")
+    assert response.status_code == 403, response.text
+    assert db.planning_state() == original
+
+
+def test_be_ap05_non_admin_parameter_sheet_import_allows_cubuk_filtre_downstream_and_rejects_zero_active(cubuk_filtre_workspace):
+    from io import BytesIO
+    from openpyxl import load_workbook
+    from app.parameter_sheet import build_parameter_sheet
+
+    seed = db.planning_state()["seed"]
+    pkg = {
+        "productionArea": "cubuk-filtre",
+        "products": seed["products"],
+        "preferences": seed.get("preferences", []),
+        "restrictions": seed.get("restrictions", []),
+        "machineRates": [{"id": m["id"], "rates": m.get("rates", {})} for m in seed["machines"]],
+        "processMasterData": seed["processMasterData"],
+    }
+    sheet_bytes = build_parameter_sheet(pkg)
+
+    def edit_workbook(content, mutator):
+        wb = load_workbook(BytesIO(content))
+        mutator(wb.active)
+        out = BytesIO()
+        wb.save(out)
+        return out.getvalue()
+
+    headers = {
+        "Authorization": "Bearer " + create_test_session("test-password", "operator"),
+        "X-Production-Area": "cubuk-filtre",
+    }
+
+    # Toggle M-01 Aktif -> Pasif -> 200
+    valid_bytes = edit_workbook(
+        sheet_bytes,
+        lambda ws: [setattr(row[4], "value", "Pasif") for row in ws.iter_rows(min_row=2) if row[1].value == "milling" and row[2].value == "M-01"],
+    )
+    ok = cubuk_filtre_workspace.post(
+        "/api/parameter-sheet/import",
+        headers=headers,
+        files={"file": ("filter-edit.xlsx", valid_bytes, "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")},
+    )
+    assert ok.status_code == 200, ok.text
+    assert any(c["process"] == "milling" and c["resource"] == "M-01" and c["after"][1] == "Pasif" for c in ok.json()["changes"])
+
+    # Mark ALL diameter-grinding resources (CG-01 & CG-02) Pasif -> 422
+    zero_active_bytes = edit_workbook(
+        sheet_bytes,
+        lambda ws: [setattr(row[4], "value", "Pasif") for row in ws.iter_rows(min_row=2) if row[1].value == "diameter-grinding"],
+    )
+    rejected = cubuk_filtre_workspace.post(
+        "/api/parameter-sheet/import",
+        headers=headers,
+        files={"file": ("filter-zero-active.xlsx", zero_active_bytes, "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")},
+    )
+    assert rejected.status_code == 422, rejected.text
+    assert "en az bir aktif kaynak" in rejected.text
+
+
+@pytest.mark.parametrize("method", ["put", "patch"])
+@pytest.mark.parametrize("target", ["turning", "diameter-grinding"])
+def test_be_ap06_cubuk_filtre_zero_active_transition_rejected_via_planning_state(cubuk_filtre_workspace, method, target):
+    original = db.planning_state()
+    seed = copy.deepcopy(original["seed"])
+    if target == "turning":
+        product = seed["products"][0]
+        product["inactiveMachineIds"] = list(product["eligibleMachines"])
+    else:
+        entry = next(p for p in seed["processMasterData"]["products"][0]["processes"] if p["process"] == target)
+        entry["inactiveResourceIds"] = list(entry["resourcePriority"])
+
+    response = write_filter(cubuk_filtre_workspace, seed, role="operator", method=method, transaction_id=f"be-ap06-{target}-{method}")
+    assert response.status_code == 403, response.text
+    assert "en az bir aktif kaynak" in response.text
+    assert db.planning_state() == original

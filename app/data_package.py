@@ -185,6 +185,8 @@ def _filter_settings_sheets(workbook: Workbook, data: dict[str, Any]) -> None:
         ["CF-KALITE", "Kalite bekleme", data.get("filterQualityShifts", 1)],
         ["CF-DEMAND", "Aylık ihtiyaç dağılımı", 2],
     ])
+    if "Genel Ayarlar" in workbook.sheetnames:
+        workbook["Genel Ayarlar"].append(["Tek tezgah sipariş eşiği (adet)", data.get("filterSingleMachineThreshold", 100_000)])
     stock = data.get("processStockSettings") or {}
     groups = {"form-front": "Form Taşlama önünde", "mill-front": "Freze önü",
               "visual-front": "Isıl İşlem + Göz Kontrolü", "warehouse": "Ambar + BB"}

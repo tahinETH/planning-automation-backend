@@ -9,6 +9,7 @@ from openpyxl import load_workbook
 
 from .auth import CurrentUser, current_user
 from .data_package import build_data_package, parse_data_package, DataPackageError, MAX_DATA_PACKAGE_BYTES, _append_rows
+from .input_permissions import PLANNER_DOWNSTREAM_PROCESSES
 from .models import DataPackagePayload
 from .production_area import production_area
 
@@ -76,8 +77,11 @@ def parse_parameter_sheet(content, admin=False):
                 raise DataPackageError(f"Satır {line}: öncelik pozitif tam sayı olmalıdır.")
             if status not in ("Aktif", "Pasif") or isinstance(rate, bool) or not isinstance(rate, (int, float)) or not math.isfinite(rate) or not 0 <= rate <= 1_000_000_000:
                 raise DataPackageError(f"Satır {line}: durum Aktif/Pasif, hız 0–1.000.000.000 adet/vardiya olmalıdır. Formül kullanmayın.")
-            if not admin and key[1] not in ("turning", "drilling", "deburring") and row != original[key]:
-                raise DataPackageError("Torna, Delme ve Çapak Alma dışındaki proses parametrelerini yalnız yönetici değiştirebilir.")
+            if not admin and row != original[key]:
+                if key[1] not in ({"turning"} | PLANNER_DOWNSTREAM_PROCESSES):
+                    raise DataPackageError("Bu proses parametrelerini yalnız yönetici değiştirebilir.")
+                if key[1] not in ("turning", "drilling", "deburring") and row[5] != original[key][5]:
+                    raise DataPackageError("Bu proses parametrelerini yalnız yönetici değiştirebilir.")
             rows[key] = row
         if rows.keys() != original.keys():
             raise DataPackageError("Atama satırı silinemez. Kullanılmayacak atamayı Pasif yapın.")
@@ -96,6 +100,10 @@ def parse_parameter_sheet(content, admin=False):
             changes.extend({"product": row[0], "process": row[1], "resource": row[2], "before": original[tuple(row[:3])][3:], "after": row[3:]} for row in changed)
             ids = [row[2] for row in group]
             inactive = [row[2] for row in group if row[4] == "Pasif"]
+            if base.get("productionArea") == "cubuk-filtre" and ids:
+                old_inactive = [row[2] for row in group if original[tuple(row[:3])][4] == "Pasif"]
+                if len(ids) - len(old_inactive) >= 1 and len(ids) - len(inactive) == 0:
+                    raise DataPackageError(f"{code} / {process}: en az bir aktif kaynak kalmalıdır.")
             if process == "turning":
                 product = next(row for row in data["products"] if row["product"] == code)
                 product.update(eligibleMachines=ids, alternativeMachines=ids, generalMachine=ids[0], inactiveMachineIds=inactive)
