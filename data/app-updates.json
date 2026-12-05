@@ -1,5 +1,23 @@
 [
   {
+    "id": "2026-12-05-cpm-uygun-urun-ve-iskarta-ayrimi",
+    "title": "CPM ekranlarında Toplam, Uygun ve Iskarta ürün ayrımı eklendi",
+    "bullets": [
+      "Plan → CPM Test ve Tezgahlar → Mevcut üretim alanlarında artık CPM Toplam Üretilen, CPM Uygun Ürün ve CPM Iskarta adetleri ayrı ayrı gösterilir; kalan adet ve tamamlanma kontrolleri ıskarta hariç uygun ürün üzerinden hesaplanır.",
+      "Tezgahlar → CPM Torna Bildirimleri üzerinden Tamamlamayı İncele açıldığında Gerçek tamamlanma tarihi ve saati alanı artık şu anki saat yerine son CPM vardiya zamanıyla, tamamlanan adet ise uygun ürün miktarıyla ön dolu gelir."
+    ],
+    "created_at": "2026-12-05T15:30:02Z"
+  },
+  {
+    "id": "2026-12-05-tezgahlar-uretim-gecmisi-ve-sadelestirme",
+    "title": "Tezgahlar ekranında Üretim geçmişi penceresi eklendi ve 3D Atölye kaldırıldı",
+    "bullets": [
+      "Tezgahlar ekranında Planlamada aktif anahtarının hemen yanına Üretim geçmişi düğmesi eklendi; tıklandığında seçili tezgahın tüm üretim geçmişi aranabilir pencere içinde açılırken Planlama işlemleri alt bölümde korunur.",
+      "Tezgahlar, Parametreler ve Tezgah dolulukları ekranlarındaki 3D Atölye düğmesi kaldırıldı."
+    ],
+    "created_at": "2026-12-05T15:30:01Z"
+  },
+  {
     "id": "2026-12-05-cubuk-filtre-tek-tezgah-siparis-esigi",
     "title": "Çubuk Filtre için tek tezgah sipariş eşiği eklendi",
     "bullets": [

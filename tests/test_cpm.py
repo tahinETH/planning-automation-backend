@@ -480,3 +480,73 @@ def test_cpm_collector_ingest_accepts_gzip_and_rejects_corrupt_or_unsupported_en
     )
     assert bad_enc.status_code == 415
     assert bad_enc.json()["detail"]["code"] == "unsupported-encoding"
+
+
+def test_cpm_collector_stage_completion_uses_good_qty_and_downstream_start(cpm_env):
+    import importlib.util
+    from pathlib import Path
+
+    script_path = Path(__file__).resolve().parents[1] / "scripts" / "cpm_piston_collector.py"
+    spec = importlib.util.spec_from_file_location("cpm_piston_collector_under_test", script_path)
+    assert spec and spec.loader
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+
+    # C-13 live case: Hedef=2020, Toplam=1861, Iskarta=6 -> Uygun=1855, OPDURUM=10, 040 not started
+    # Must remain turning-in-progress (no 90% premature completion shortcut).
+    c13_stages = [
+        {"workCenterCode": "010", "targetQty": 2020.0, "totalProducedQty": 1861.0, "scrapQty": 6.0, "goodQty": 1855.0, "producedQty": 1855.0, "opStatus": 10},
+        {"workCenterCode": "040", "targetQty": 2020.0, "totalProducedQty": 0.0, "scrapQty": 0.0, "goodQty": 0.0, "producedQty": 0.0, "opStatus": 0},
+    ]
+    assert mod._derive_wo_stage(c13_stages) == "turning-in-progress"
+
+    # Gross produced hits target (2020) with 15 scrap -> Uygun=2005 < 2020, OPDURUM=10 -> still in progress!
+    gross_only_stages = [
+        {"workCenterCode": "010", "targetQty": 2020.0, "totalProducedQty": 2020.0, "scrapQty": 15.0, "goodQty": 2005.0, "producedQty": 2005.0, "opStatus": 10},
+        {"workCenterCode": "040", "targetQty": 2020.0, "totalProducedQty": 0.0, "scrapQty": 0.0, "goodQty": 0.0, "producedQty": 0.0, "opStatus": 0},
+    ]
+    assert mod._derive_wo_stage(gross_only_stages) == "turning-in-progress"
+
+    # C-01 live case: Hedef=2010, Toplam=2066, Iskarta=56 -> Uygun=2010, OPDURUM=20 -> drilling-queue
+    c01_stages = [
+        {"workCenterCode": "010", "targetQty": 2010.0, "totalProducedQty": 2066.0, "scrapQty": 56.0, "goodQty": 2010.0, "producedQty": 2010.0, "opStatus": 20},
+        {"workCenterCode": "040", "targetQty": 2010.0, "totalProducedQty": 0.0, "scrapQty": 0.0, "goodQty": 0.0, "producedQty": 0.0, "opStatus": 0},
+    ]
+    assert mod._derive_wo_stage(c01_stages) == "drilling-queue"
+
+    # C-03 live case: closed under target (OPDURUM=20, Uygun=1012 < 1020) -> drilling-queue
+    c03_stages = [
+        {"workCenterCode": "010", "targetQty": 1020.0, "totalProducedQty": 1036.0, "scrapQty": 24.0, "goodQty": 1012.0, "producedQty": 1012.0, "opStatus": 20},
+        {"workCenterCode": "040", "targetQty": 1020.0, "totalProducedQty": 0.0, "scrapQty": 0.0, "goodQty": 0.0, "producedQty": 0.0, "opStatus": 0},
+    ]
+    assert mod._derive_wo_stage(c03_stages) == "drilling-queue"
+
+    # 320-2600849 live case: 010 OPDURUM=10 under target (Uygun=984/1000), but 040 already started -> drilling-in-progress
+    downstream_started_stages = [
+        {"workCenterCode": "010", "targetQty": 1000.0, "totalProducedQty": 996.0, "scrapQty": 12.0, "goodQty": 984.0, "producedQty": 984.0, "opStatus": 10},
+        {"workCenterCode": "040", "targetQty": 1000.0, "totalProducedQty": 984.0, "scrapQty": 0.0, "goodQty": 984.0, "producedQty": 984.0, "opStatus": 10},
+    ]
+    assert mod._derive_wo_stage(downstream_started_stages) == "drilling-in-progress"
+
+    # Ingest accepts explicit totalProducedQty / goodQty / turningScrapQty fields cleanly
+    client = TestClient(app)
+    collector_headers = {"X-CPM-Collector-Token": "test-collector-secret-token"}
+    payload = _sample_piston_payload()
+    wo = payload["workOrders"][0]
+    wo["turningProducedQty"] = 2010.0
+    wo["turningTotalProducedQty"] = 2066.0
+    wo["turningGoodQty"] = 2010.0
+    wo["turningScrapQty"] = 56.0
+    wo["stages"][0]["producedQty"] = 2010.0
+    wo["stages"][0]["totalProducedQty"] = 2066.0
+    wo["stages"][0]["goodQty"] = 2010.0
+    wo["stages"][0]["scrapQty"] = 56.0
+    res = client.post("/api/cpm/collector/ingest", json=payload, headers=collector_headers)
+    assert res.status_code == 200, res.text
+    latest = client.get("/api/cpm/latest", headers=_auth_headers()).json()["snapshot"]
+    stored_wo = latest["workOrders"][0]
+    assert stored_wo["turningTotalProducedQty"] == 2066.0
+    assert stored_wo["turningGoodQty"] == 2010.0
+    assert stored_wo["turningScrapQty"] == 56.0
+    assert stored_wo["stages"][0]["totalProducedQty"] == 2066.0
+    assert stored_wo["stages"][0]["goodQty"] == 2010.0

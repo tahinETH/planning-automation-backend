@@ -162,6 +162,8 @@ class CpmWorkOrderStage(BaseModel):
     workCenterName: str = Field("", max_length=120)
     targetQty: float = Field(0.0)
     producedQty: float = Field(0.0)
+    totalProducedQty: float | None = Field(default=None)
+    goodQty: float | None = Field(default=None)
     scrapQty: float = Field(0.0)
     opStatus: int = Field(0)
     lastMachineCode: str | None = Field(default=None, max_length=32)
@@ -185,6 +187,11 @@ class CpmWorkOrderStage(BaseModel):
     def _val_qty(cls, v: float) -> float:
         return _check_finite(v, allow_negative=False)
 
+    @field_validator("totalProducedQty", "goodQty")
+    @classmethod
+    def _val_opt_qty(cls, v: float | None) -> float | None:
+        return None if v is None else _check_finite(v, allow_negative=False)
+
 
 class CpmWorkOrderMachineOutput(BaseModel):
     model_config = ConfigDict(extra="forbid")
@@ -193,6 +200,8 @@ class CpmWorkOrderMachineOutput(BaseModel):
     machineName: str = Field("", max_length=120)
     erpCode: str = Field("", max_length=40)
     producedQty: float = Field(0.0)
+    totalProducedQty: float | None = Field(default=None)
+    goodQty: float | None = Field(default=None)
     scrapQty: float = Field(0.0)
     runCount: int = Field(0, ge=0)
     lastRunAt: str | None = Field(default=None, max_length=64)
@@ -206,6 +215,11 @@ class CpmWorkOrderMachineOutput(BaseModel):
     @classmethod
     def _val_qty(cls, v: float) -> float:
         return _check_finite(v, allow_negative=False)
+
+    @field_validator("totalProducedQty", "goodQty")
+    @classmethod
+    def _val_opt_qty(cls, v: float | None) -> float | None:
+        return None if v is None else _check_finite(v, allow_negative=False)
 
 
 class CpmWorkOrderRow(BaseModel):
@@ -250,6 +264,9 @@ class CpmWorkOrderRow(BaseModel):
     turningMachineName: str | None = Field(default=None, max_length=120)
     turningErpCode: str | None = Field(default=None, max_length=40)
     turningProducedQty: float = Field(0.0)
+    turningTotalProducedQty: float | None = Field(default=None)
+    turningGoodQty: float | None = Field(default=None)
+    turningScrapQty: float | None = Field(default=None)
     turningLastRunAt: str | None = Field(default=None, max_length=64)
     fasonDispatchedQty: float = Field(0.0)
     fasonReturnedQty: float = Field(0.0)
@@ -265,6 +282,11 @@ class CpmWorkOrderRow(BaseModel):
     @classmethod
     def _val_qty(cls, v: float) -> float:
         return _check_finite(v, allow_negative=False)
+
+    @field_validator("turningTotalProducedQty", "turningGoodQty", "turningScrapQty")
+    @classmethod
+    def _val_opt_qty(cls, v: float | None) -> float | None:
+        return None if v is None else _check_finite(v, allow_negative=False)
 
 
 class CpmBomWeightRow(BaseModel):

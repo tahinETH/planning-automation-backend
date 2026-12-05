@@ -485,7 +485,10 @@ def test_derive_filter_wo_stage_all_key_transitions():
     assert collector._derive_filter_wo_stage([st("101", op_status=20), st("290")]) == "filter-visual-queue"
     assert collector._derive_filter_wo_stage([st("101", op_status=20), st("291", produced=50)]) == "filter-visual-in-progress"
     assert collector._derive_filter_wo_stage([st("101", op_status=20), st("290", op_status=20, produced=100)]) == "filter-completed"
-    assert collector._derive_filter_wo_stage([st("101", op_status=20), st("292", produced=95)]) == "filter-completed"
+    # Reviewed 2026-12-05 rule: no premature 90% completion without op_status=20 or goodQty >= targetQty
+    assert collector._derive_filter_wo_stage([st("101", op_status=20), st("292", produced=95)]) == "filter-visual-in-progress"
+    assert collector._derive_filter_wo_stage([st("101", op_status=20), st("292", produced=100)]) == "filter-completed"
+    assert collector._derive_filter_wo_stage([st("101", op_status=20), st("292", op_status=20, produced=95)]) == "filter-completed"
     assert collector._derive_filter_wo_stage([st("290"), st("300", op_status=10, produced=10)]) == "filter-completed"
 
 

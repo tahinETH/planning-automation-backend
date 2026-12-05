@@ -279,6 +279,34 @@ def _f(value: Any) -> float:
     return 0.0 if value is None else float(value)
 
 
+def _stage_good_qty(stage: dict[str, Any]) -> float:
+    if stage.get("goodQty") is not None:
+        return max(0.0, float(stage["goodQty"]))
+    return max(0.0, float(stage.get("producedQty", 0.0)))
+
+
+def _stage_total_qty(stage: dict[str, Any]) -> float:
+    if stage.get("totalProducedQty") is not None:
+        return max(0.0, float(stage["totalProducedQty"]))
+    return max(0.0, float(stage.get("producedQty", 0.0)))
+
+
+def _is_stage_done(stage: dict[str, Any]) -> bool:
+    good_qty = _stage_good_qty(stage)
+    target_qty = float(stage.get("targetQty", 0.0))
+    return stage["opStatus"] == 20 or (
+        target_qty > 0 and good_qty >= target_qty
+    )
+
+
+def _is_stage_active(stage: dict[str, Any]) -> bool:
+    return (
+        _stage_good_qty(stage) > 0
+        or _stage_total_qty(stage) > 0
+        or stage["opStatus"] in (10, 20)
+    )
+
+
 def _derive_wo_stage(stages: list[dict[str, Any]]) -> str:
     by_wc = {s["workCenterCode"]: s for s in stages}
     s290 = by_wc.get("290")
@@ -287,37 +315,27 @@ def _derive_wo_stage(stages: list[dict[str, Any]]) -> str:
     s040 = by_wc.get("040")
     s010 = by_wc.get("010")
 
-    if s290 and (s290["opStatus"] == 20 or (s290["producedQty"] > 0 and s290["producedQty"] >= s290["targetQty"] * 0.9)):
+    if s290 and _is_stage_done(s290):
         return "gkm-completed"
-    if s290 and s290["producedQty"] > 0:
+    if s290 and _is_stage_active(s290):
         return "gkm-in-progress"
-    if s160 and (s160["opStatus"] == 20 or (s160["producedQty"] > 0 and s160["producedQty"] >= s160["targetQty"] * 0.9)):
+    if s160 and _is_stage_done(s160):
         return "gkm-queue"
-    if s160 and s160["producedQty"] > 0:
+    if s160 and _is_stage_active(s160):
         return "washing-in-progress"
-    if s060 and (s060["opStatus"] == 20 or (s060["producedQty"] > 0 and s060["producedQty"] >= s060["targetQty"] * 0.9)):
+    if s060 and _is_stage_done(s060):
         return "washing-queue" if s160 else "gkm-queue"
-    if s060 and s060["producedQty"] > 0:
+    if s060 and _is_stage_active(s060):
         return "deburring-in-progress"
-    if s040 and (s040["opStatus"] == 20 or (s040["producedQty"] > 0 and s040["producedQty"] >= s040["targetQty"] * 0.9)):
+    if s040 and _is_stage_done(s040):
         return "deburring-queue" if s060 else ("washing-queue" if s160 else "gkm-queue")
-    if s040 and s040["producedQty"] > 0:
+    if s040 and _is_stage_active(s040):
         return "drilling-in-progress"
-    if s010 and (s010["opStatus"] == 20 or (s010["producedQty"] > 0 and s010["producedQty"] >= s010["targetQty"] * 0.9)):
+    if s010 and _is_stage_done(s010):
         return "drilling-queue"
-    if s010 and s010["producedQty"] > 0:
+    if s010 and _is_stage_active(s010):
         return "turning-in-progress"
     return "not-started"
-
-
-def _is_stage_done(stage: dict[str, Any]) -> bool:
-    return stage["opStatus"] == 20 or (
-        stage["producedQty"] > 0 and stage["producedQty"] >= stage["targetQty"] * 0.9
-    )
-
-
-def _is_stage_active(stage: dict[str, Any]) -> bool:
-    return stage["producedQty"] > 0 or stage["opStatus"] in (10, 20)
 
 
 def _derive_filter_wo_stage(stages: list[dict[str, Any]]) -> str:
@@ -465,6 +483,29 @@ def _query_urtrko_turning_machine_outputs(
         for start in range(0, len(wo_ids), 250):
             chunk = wo_ids[start : start + 250]
             wph = ",".join(["%s"] * len(chunk))
+            rkh_scrap_by_wo_machine: dict[tuple[str, str], float] = {}
+            try:
+                rkh_rows = _query(
+                    conn,
+                    f"""
+                    SELECT h.URETIMNO, LTRIM(RTRIM(h.KAYNAKKOD)) AS KAYNAKKOD,
+                           SUM(ISNULL(h.MIKTAR, 0)) AS SCRAP_QTY
+                    FROM dbo.URTRKH h WITH (NOLOCK)
+                    WHERE h.SIRKETNO='17' AND h.EVRAKTIP=54
+                          AND h.URETIMNO IN ({wph})
+                          AND ISNULL(LTRIM(RTRIM(h.KAYNAKKOD)), '') <> ''
+                          AND h.ISMERKEZKOD IN ({wc_ph})
+                    GROUP BY h.URETIMNO, LTRIM(RTRIM(h.KAYNAKKOD))
+                    """,
+                    tuple(chunk) + tuple(turning_codes),
+                )
+                for rkh_uo, rkh_mc, rkh_qty in rkh_rows:
+                    key = (str(rkh_uo).strip(), str(rkh_mc).strip())
+                    if key[0] and key[1]:
+                        rkh_scrap_by_wo_machine[key] = max(0.0, round(_f(rkh_qty), 4))
+            except Exception as rkh_exc:
+                logger.debug("URTRKH per-machine turning scrap aggregation skipped: %s", rkh_exc)
+
             rows = _query(
                 conn,
                 f"""
@@ -489,13 +530,20 @@ def _query_urtrko_turning_machine_outputs(
                 mcode = str(row[1]).strip()
                 if not uo or not mcode:
                     continue
+                total_qty = max(0.0, round(_f(row[4]), 4))
+                rko_scrap = max(0.0, round(_f(row[5]), 4))
+                rkh_scrap = rkh_scrap_by_wo_machine.get((uo, mcode), 0.0)
+                scrap_qty = max(rko_scrap, rkh_scrap)
+                good_qty = max(0.0, round(total_qty - scrap_qty, 4))
                 outputs_by_wo[uo].append(
                     {
                         "machineCode": mcode,
                         "machineName": str(row[2] or "").strip(),
                         "erpCode": str(row[3] or "").strip(),
-                        "producedQty": max(0.0, round(_f(row[4]), 4)),
-                        "scrapQty": max(0.0, round(_f(row[5]), 4)),
+                        "producedQty": good_qty,
+                        "totalProducedQty": total_qty,
+                        "goodQty": good_qty,
+                        "scrapQty": scrap_qty,
                         "runCount": int(row[6] or 0),
                         "lastRunAt": _combine_sql_dt(row[7], row[8]),
                     }
@@ -737,22 +785,31 @@ def _collect_area_snapshot(
                            ) AS rn
                     FROM dbo.URTRKO WITH (NOLOCK)
                     WHERE SIRKETNO='17' AND EVRAKTIP=54 AND URETIMNO IN ({wph})
+                ),
+                StageScrap AS (
+                    SELECT EVRAKNO, OPERASYONNO, SUM(ISNULL(MIKTAR, 0)) AS SCRAP_QTY
+                    FROM dbo.URTRKH WITH (NOLOCK)
+                    WHERE SIRKETNO='17' AND EVRAKTIP=54 AND URETIMNO IN ({wph})
+                    GROUP BY EVRAKNO, OPERASYONNO
                 )
                 SELECT k.URETIMNO, k.EVRAKNO, ISNULL(k.VERSIYONNO, ''), k.MIKTAR,
                        r.OPERASYONNO, ISNULL(r.ISMERKEZKOD, ''), ISNULL(r.ACIKLAMA, ''),
                        ISNULL(r.OPMIKTAR, 0), ISNULL(r.OPFIREMIKTAR, 0), ISNULL(r.OPDURUM, 0),
                        lr.KAYNAKKOD, ISNULL(u.KAYNAKAD, ''), ISNULL(u.LKOD1, ''),
-                       lr.BITTARIH, lr.BITTARIHSAAT, lr.VARDIYAKOD
+                       lr.BITTARIH, lr.BITTARIHSAAT, lr.VARDIYAKOD,
+                       ISNULL(ss.SCRAP_QTY, 0) AS RKH_SCRAP_QTY
                 FROM dbo.URTKRT k WITH (NOLOCK)
                 JOIN dbo.URTROT r WITH (NOLOCK)
                   ON r.SIRKETNO=k.SIRKETNO AND r.EVRAKTIP=k.EVRAKTIP AND r.EVRAKNO=k.EVRAKNO
                 LEFT JOIN LatestRuns lr
                   ON lr.EVRAKNO=k.EVRAKNO AND lr.OPERASYONNO=r.OPERASYONNO AND lr.rn=1
+                LEFT JOIN StageScrap ss
+                  ON ss.EVRAKNO=k.EVRAKNO AND ss.OPERASYONNO=r.OPERASYONNO
                 LEFT JOIN dbo.URTKYN u WITH (NOLOCK)
                   ON u.SIRKETNO=k.SIRKETNO AND u.KAYNAKKOD=lr.KAYNAKKOD
                 WHERE k.SIRKETNO='17' AND k.EVRAKTIP=54 AND k.URETIMNO IN ({wph})
                 """,
-                tuple(chunk) + tuple(chunk),
+                tuple(chunk) + tuple(chunk) + tuple(chunk),
             )
             for row in stage_rows:
                 uo = str(row[0]).strip()
@@ -766,6 +823,11 @@ def _collect_area_snapshot(
                         run_dt = row[13].replace(hour=row[14].hour, minute=row[14].minute, second=row[14].second)
                     else:
                         run_dt = row[13]
+                total_produced = max(0.0, round(_f(row[7]), 4))
+                op_fire = max(0.0, round(_f(row[8]), 4))
+                rkh_scrap = max(0.0, round(_f(row[16]), 4)) if len(row) > 16 else 0.0
+                scrap_qty = max(op_fire, rkh_scrap)
+                good_qty = max(0.0, round(total_produced - scrap_qty, 4))
                 stages_by_wo[uo].append(
                     {
                         "isemriNo": str(row[1]).strip(),
@@ -773,8 +835,10 @@ def _collect_area_snapshot(
                         "workCenterCode": wc,
                         "workCenterName": str(row[6]).strip(),
                         "targetQty": max(0.0, round(_f(row[3]), 4)),
-                        "producedQty": max(0.0, round(_f(row[7]), 4)),
-                        "scrapQty": max(0.0, round(_f(row[8]), 4)),
+                        "producedQty": good_qty,
+                        "totalProducedQty": total_produced,
+                        "goodQty": good_qty,
+                        "scrapQty": scrap_qty,
                         "opStatus": int(row[9] or 0),
                         "lastMachineCode": str(row[10]).strip() if row[10] else None,
                         "lastMachineName": str(row[11]).strip() if row[11] else None,
@@ -799,15 +863,20 @@ def _collect_area_snapshot(
             continue
         if is_filter:
             current_stage = _derive_filter_wo_stage(stages)
+            turning_stages = [s for s in stages if s["workCenterCode"] in _FILTER_TURNING_CODES]
             turning = next(
-                (s for s in stages if s["workCenterCode"] in _FILTER_TURNING_CODES and (s["producedQty"] > 0 or s["lastRunAt"])),
+                (s for s in turning_stages if _stage_total_qty(s) > 0 or s["lastRunAt"]),
                 None,
-            ) or next((s for s in stages if s["workCenterCode"] in _FILTER_TURNING_CODES), None)
+            ) or (turning_stages[0] if turning_stages else None)
             fason_dispatched_qty, fason_returned_qty = _derive_filter_fason_qtys(stages, current_stage)
         else:
             current_stage = _derive_wo_stage(stages)
-            turning = next((s for s in stages if s["workCenterCode"] == "010"), None)
+            turning_stages = [s for s in stages if s["workCenterCode"] == "010"]
+            turning = turning_stages[0] if turning_stages else None
             fason_dispatched_qty, fason_returned_qty = 0.0, 0.0
+        turning_total_qty = round(sum(_stage_total_qty(s) for s in turning_stages), 4) if turning_stages else 0.0
+        turning_scrap_qty = round(sum(float(s.get("scrapQty", 0.0)) for s in turning_stages), 4) if turning_stages else 0.0
+        turning_good_qty = round(sum(_stage_good_qty(s) for s in turning_stages), 4) if turning_stages else 0.0
         work_orders.append(
             {
                 **meta,
@@ -815,7 +884,10 @@ def _collect_area_snapshot(
                 "turningMachineCode": turning["lastMachineCode"] if turning else None,
                 "turningMachineName": turning["lastMachineName"] if turning else None,
                 "turningErpCode": turning["lastErpCode"] if turning else None,
-                "turningProducedQty": turning["producedQty"] if turning else 0.0,
+                "turningProducedQty": turning_good_qty,
+                "turningTotalProducedQty": turning_total_qty,
+                "turningGoodQty": turning_good_qty,
+                "turningScrapQty": turning_scrap_qty,
                 "turningLastRunAt": turning["lastRunAt"] if turning else None,
                 "fasonDispatchedQty": fason_dispatched_qty,
                 "fasonReturnedQty": fason_returned_qty,
