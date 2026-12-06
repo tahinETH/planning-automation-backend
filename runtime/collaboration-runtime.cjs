@@ -5245,7 +5245,7 @@ function weekLabel(seed, dueDate) {
   if (activeStart && dueDate < activeStart) return "Devreden";
   return new Intl.DateTimeFormat("tr-TR", { day: "2-digit", month: "short", timeZone: "UTC" }).format(/* @__PURE__ */ new Date(`${dueDate}T00:00:00Z`));
 }
-function excludedPriorBacklogStatus(seed, result, readinessEvents) {
+function excludedPriorBacklogStatus(seed, _result, readinessEvents) {
   const demand = seed.customerDemand;
   if (!demand || (seed.activePlanRun?.includePriorBacklog ?? true)) return null;
   const startIndex = demand.weeks.findIndex((week) => week.id === demand.activeScope.startWeekId);
@@ -8516,8 +8516,6 @@ function runScenario(seed, fixedBatches, strategy, optimizationGoal) {
   const readinessEvents = seed.productionArea === "cubuk-filtre" && seed.monthlyCustomerDemand && seed.orders.some((order) => inputDateSerial3(order.dueDate)) ? buildDeliveryReadinessEvents(seed, { batches }) : void 0;
   const resultsInSourceOrder = seed.orders.map((order) => {
     const productCode = order.product.toUpperCase();
-    const existingQuantity = existingByProduct.get(productCode) ?? 0;
-    const newlyPlanned = newlyPlannedByOrder.get(order.id) ?? 0;
     const breakdown = orderProductionBreakdown(seed, batches, order, readinessEvents);
     const planned2 = breakdown.existingProduction + breakdown.newlyPlanned;
     const assignedMachines = assignedMachinesByOrder.get(order.id) ?? unique(frozen.filter((batch) => batch.product.toUpperCase() === productCode).map((batch) => batch.machineId));
@@ -8690,7 +8688,7 @@ function previewOrderRevision(seed, currentResult, request, strategy = "v51") {
     }
   };
 }
-function manualMachineAllowed(seed, machineId, productCode, diameter) {
+function manualMachineAllowed(seed, machineId, productCode, _diameter) {
   const machine = seed.machines.find((item) => item.id === machineId);
   if (!machine?.active) return false;
   return isMachineEligibleForProduct(seed, machineId, productCode);

@@ -326,7 +326,8 @@ def test_t17_runtime_failure_is_explicit_bounded_and_does_not_change_saved_scena
             kwargs["stdout"].write(b'{"version":1,"scenarios":["invalid-record"]}')
         return subprocess.CompletedProcess(command, 0)
 
-    monkeypatch.setattr(plans.subprocess, "run", run)
+    from app import node_runtime
+    monkeypatch.setattr(node_runtime.subprocess, "run", run)
     from app.database import scenario_record
     result = plans.scenario_plans([saved], scenario_record)
     assert result["error"], "Failed runtime must not certify a computed plan"
@@ -413,7 +414,8 @@ def test_t17_runtime_date_outside_excel_range_is_rejected_before_workbook_render
         kwargs["stdout"].write(json.dumps(output).encode())
         return subprocess.CompletedProcess(command, 0)
 
-    monkeypatch.setattr(plans.subprocess, "run", run)
+    from app import node_runtime
+    monkeypatch.setattr(node_runtime.subprocess, "run", run)
     content = build_data_package("scenarios", [saved])
     assert parse_data_package(content, "scenarios") == [saved]
     workbook = load_workbook(BytesIO(content))

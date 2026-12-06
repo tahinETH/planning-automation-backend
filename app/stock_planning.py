@@ -1,5 +1,5 @@
 """Validate reviewed daily-demand, stock-group and working-wait inputs."""
-from datetime import date, datetime, timezone
+from datetime import date, datetime
 from zoneinfo import ZoneInfo
 import math
 import re

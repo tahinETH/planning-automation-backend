@@ -10,7 +10,7 @@ from fastapi.testclient import TestClient
 from openpyxl import load_workbook
 
 from app import delivery_reports as reports
-from app import main
+from app import main, node_runtime
 
 
 @pytest.fixture
@@ -103,7 +103,7 @@ def test_runtime_timeout_is_bounded_and_does_not_fallback(saved, monkeypatch):
         assert "NODE_OPTIONS" not in kwargs["env"]
         assert "shell" not in kwargs
         raise subprocess.TimeoutExpired(args[0], kwargs["timeout"])
-    monkeypatch.setattr(reports.subprocess, "run", timeout)
+    monkeypatch.setattr(node_runtime.subprocess, "run", timeout)
     with pytest.raises(reports.DeliveryReportError) as error:
         reports.report_snapshot(state["updatedAt"], scope)
     assert error.value.status == 503
@@ -113,7 +113,7 @@ def test_runtime_output_schema_and_bundle_integrity_fail_closed(saved, monkeypat
     state, scope = saved
     def malformed(*args, **kwargs):
         kwargs["stdout"].write(b'{"error":"", "complete":true}')
-    monkeypatch.setattr(reports.subprocess, "run", malformed)
+    monkeypatch.setattr(node_runtime.subprocess, "run", malformed)
     with pytest.raises(reports.DeliveryReportError):
         reports.report_snapshot(state["updatedAt"], scope)
     runtime = tmp_path / "delivery-runtime.cjs"
