@@ -447,13 +447,11 @@ def get_planning_transaction_status(transaction_id: str, user: CurrentUser = Dep
 
 @app.get("/api/planning-state/history")
 def get_planning_state_history(summary: bool = False, _: CurrentUser = Depends(current_user)):
-    from .database import planning_history_summaries
     return planning_history_summaries() if summary else planning_state_history()
 
 
 @app.get("/api/planning-state/history/{record_id}")
 def get_planning_history_detail(record_id: str, _: CurrentUser = Depends(current_user)):
-    from .database import planning_history_detail
     record = planning_history_detail(record_id)
     if record is None:
         raise HTTPException(404, "Versiyon kaydı bulunamadı.")
