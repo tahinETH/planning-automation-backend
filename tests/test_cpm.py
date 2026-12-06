@@ -2,13 +2,15 @@
 from __future__ import annotations
 
 import hashlib
+import json
+import sqlite3
 from pathlib import Path
 
 from fastapi.testclient import TestClient
 import pytest
 
 from app.auth import create_test_session
-from app.cpm.config import CpmConfig, CpmError, validate_store_path
+from app.cpm.config import CpmConfig, CpmError, validate_cpm_pilot_command, validate_store_path
 from app.main import app
 
 
@@ -160,6 +162,60 @@ def cpm_env(monkeypatch, tmp_path):
 def _auth_headers(role: str = "user", area: str = "torna") -> dict[str, str]:
     token = create_test_session("test-password", role=role)
     return {"Authorization": f"Bearer {token}", "X-Production-Area": area}
+
+
+def test_urtrkh_scrap_exceeds_gross(monkeypatch):
+    from scripts import cpm_piston_collector as collector
+
+    def query(connection, sql, params=None):
+        if "SELECT DISTINCT MALKOD FROM (" in sql:
+            return [("TEST-P",)]
+        if "GROUP BY URETIMNO" in sql:
+            return [("320-1001", "TEST-P", 100, "2026-11-29", 1)]
+        if "WITH LatestRuns AS" in sql:
+            assert "dbo.URTRKH" in sql
+            return [("320-1001", "IE-01", "010", 100, 10, "010", "Torna", 8, 1, 10,
+                     "111", "C-01", "010", None, None, None, 12)]
+        return []
+
+    monkeypatch.setattr(collector, "_query", query)
+    snapshot = collector.collect_piston_snapshot(None, collector_id="test", trigger_kind="scheduled-15m")
+    order, = snapshot["workOrders"]
+    stage, = order["stages"]
+    assert [stage[key] for key in ("totalProducedQty", "scrapQty", "goodQty", "producedQty")] == [8, 12, 0, 0]
+    assert [order[key] for key in ("turningTotalProducedQty", "turningScrapQty", "turningGoodQty", "turningProducedQty")] == [8, 12, 0, 0]
+
+
+@pytest.mark.parametrize("area", ["torna", "cubuk-filtre"])
+@pytest.mark.parametrize("kind", ["syncCpmWipLots", "syncCpmSharedChargeCompletions", "syncCpmTurningProgress"])
+def test_phase_one_write_boundary(monkeypatch, area, kind):
+    monkeypatch.setenv("CPM_PILOT_MODE", "phase-1")
+    command = {"kind": kind, "args": [[{"machineId": "C-03"}]]}
+    if (area, kind) == ("torna", "syncCpmTurningProgress"):
+        validate_cpm_pilot_command(area, command)
+    else:
+        with pytest.raises(ValueError, match="Faz 1 CPM pilot"):
+            validate_cpm_pilot_command(area, command)
+
+
+def test_read_stored_legacy_snapshot_without_good_or_gross(cpm_env):
+    client = TestClient(app)
+    legacy = _sample_piston_payload()
+    order, = legacy["workOrders"]
+    assert "turningGoodQty" not in order and "turningTotalProducedQty" not in order
+    assert all("goodQty" not in stage and "totalProducedQty" not in stage for stage in order["stages"])
+    receipt = client.post("/api/cpm/collector/ingest", json=legacy, headers={"X-CPM-Collector-Token": "test-collector-secret-token"})
+    assert receipt.status_code == 200
+    snapshot_id = receipt.json()["snapshotId"]
+    with sqlite3.connect(cpm_env) as connection:
+        assert connection.execute("UPDATE cpm_snapshots SET payload_json=? WHERE id=?", (json.dumps(legacy), snapshot_id)).rowcount == 1
+    latest = client.get("/api/cpm/piston/latest", headers=_auth_headers())
+    assert latest.status_code == 200
+    assert latest.json()["status"]["lastSnapshot"]["snapshotId"] == snapshot_id
+    restored, = latest.json()["snapshot"]["workOrders"]
+    assert restored["uretimNo"] == order["uretimNo"]
+    assert restored["turningProducedQty"] == order["turningProducedQty"]
+    assert [stage["producedQty"] for stage in restored["stages"]] == [2025, 1993]
 
 
 def test_cpm_routes_require_authentication_and_respect_disabled_default(monkeypatch, tmp_path):
