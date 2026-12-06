@@ -6,15 +6,12 @@ only names the scenarios; its dates are never presented as verified.
 """
 from __future__ import annotations
 
-import hashlib
-import json
 import math
-import os
-import subprocess
-import tempfile
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
+
+from .node_runtime import NodeRuntimeError, run_node_runtime
 
 RUNTIME = Path(__file__).resolve().parents[1] / "runtime" / "scenario-plan-runtime.cjs"
 MAX_SCENARIOS = 50
@@ -36,31 +33,24 @@ class ScenarioPlanError(ValueError):
 
 def _run(records: list[dict[str, Any]]) -> tuple[dict[str, Any], str]:
     try:
-        manifest = json.loads(RUNTIME.with_suffix(".cjs.json").read_text())
-        engine = hashlib.sha256(RUNTIME.read_bytes()).hexdigest()
-        if engine != manifest["runtimeSha256"]:
-            raise ValueError("runtime mismatch")
-    except (OSError, ValueError, KeyError):
-        raise ScenarioPlanError("Senaryo plan hesaplama bileşeni hazır değil.")
-    try:
-        data = json.dumps({"scenarios": records}, ensure_ascii=False, allow_nan=False).encode()
-    except (ValueError, TypeError) as error:
-        raise ScenarioPlanError("Kayıtlı senaryo geçersiz sayısal veri içeriyor; plan hesaplanmadı.") from error
-    if len(data) > MAX_INPUT:
-        raise ScenarioPlanError("Seçilen senaryolar plan hesaplama sınırını aşıyor.")
-    # Fixed executable/entrypoint; no shell, no inherited Node options.
-    env = {key: value for key, value in os.environ.items() if key in {"PATH", "SYSTEMROOT"}}
-    env["TZ"] = "Europe/Istanbul"
-    try:
-        with tempfile.TemporaryFile() as output, tempfile.TemporaryFile() as errors:
-            subprocess.run([os.environ.get("DELIVERY_NODE_BINARY", "node"), "--max-old-space-size=512", str(RUNTIME)], input=data,
-                           stdout=output, stderr=errors, timeout=RUNTIME_TIMEOUT, check=True, env=env)
-            if output.tell() > MAX_OUTPUT:
-                raise ScenarioPlanError("Senaryo plan çıktısı sınırı aşıyor.")
-            output.seek(0)
-            result = json.loads(output.read(MAX_OUTPUT + 1))
-    except (OSError, subprocess.SubprocessError, ValueError):
-        raise ScenarioPlanError("Senaryo planları hesaplanamadı.")
+        result, engine = run_node_runtime(
+            RUNTIME,
+            {"scenarios": records},
+            max_input=MAX_INPUT,
+            max_output=MAX_OUTPUT,
+            timeout=RUNTIME_TIMEOUT,
+            max_old_space_mb=512,
+        )
+    except NodeRuntimeError as error:
+        if error.code == "manifest":
+            raise ScenarioPlanError("Senaryo plan hesaplama bileşeni hazır değil.") from error
+        if error.code == "encode":
+            raise ScenarioPlanError("Kayıtlı senaryo geçersiz sayısal veri içeriyor; plan hesaplanmadı.") from error
+        if error.code == "input_limit":
+            raise ScenarioPlanError("Seçilen senaryolar plan hesaplama sınırını aşıyor.") from error
+        if error.code == "output_limit":
+            raise ScenarioPlanError("Senaryo plan çıktısı sınırı aşıyor.") from error
+        raise ScenarioPlanError("Senaryo planları hesaplanamadı.") from error
     if not isinstance(result, dict) or result.get("version") != 1 or not isinstance(result.get("scenarios"), list) or result.get("error"):
         raise ScenarioPlanError(str(result.get("error")) if isinstance(result, dict) and result.get("error") else "Senaryo plan çıktısı geçersiz.")
     expected_ids = [record.get("id") for record in records]

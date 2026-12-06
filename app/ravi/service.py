@@ -18,7 +18,7 @@ from ..database import planning_state
 from . import knowledge
 from .models import ChatRequest
 from .provider_stream import RaviResponseCapError, mark_deepseek_exhausted, provider_request_body, provider_stream, provider_targets, ravi_configured
-from .tools import ToolSession, definitions
+from .tools import ToolSession
 
 logger = logging.getLogger(__name__)
 
