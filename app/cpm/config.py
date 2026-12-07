@@ -141,7 +141,12 @@ def validate_cpm_pilot_command(area: str, command: dict) -> None:
     if mode == "unrestricted":
         return
     kind = str(command.get("kind") or "")
-    if kind not in {"syncCpmTurningProgress", "syncCpmSharedChargeCompletions", "syncCpmWipLots"}:
+    if kind not in {
+        "syncCpmTurningProgress",
+        "syncCpmTurningAutoCompletions",
+        "syncCpmSharedChargeCompletions",
+        "syncCpmWipLots",
+    }:
         return
     if kind == "syncCpmWipLots":
         raise ValueError(

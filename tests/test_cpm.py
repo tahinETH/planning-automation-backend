@@ -606,3 +606,28 @@ def test_cpm_collector_stage_completion_uses_good_qty_and_downstream_start(cpm_e
     assert stored_wo["turningScrapQty"] == 56.0
     assert stored_wo["stages"][0]["totalProducedQty"] == 2066.0
     assert stored_wo["stages"][0]["goodQty"] == 2010.0
+
+
+def test_cpm_pilot_guard_allows_auto_completions_for_torna_and_blocks_filter(monkeypatch):
+    from app.cpm.config import validate_cpm_pilot_command
+
+    auto_cmd = {
+        "kind": "syncCpmTurningAutoCompletions",
+        "args": [[{"machineId": "C-04", "workOrder": "320-2600921"}]],
+    }
+
+    monkeypatch.setenv("CPM_PILOT_MODE", "phase-1")
+    # Allowed for all Piston (torna) lathes in Phase 1
+    validate_cpm_pilot_command("torna", auto_cmd)
+    # Blocked for Çubuk Filtre in Phase 1
+    with pytest.raises(ValueError, match="Çubuk Filtre"):
+        validate_cpm_pilot_command("cubuk-filtre", auto_cmd)
+
+    # Strict 3-machine mode allows C-01 and blocks C-04
+    monkeypatch.setenv("CPM_PILOT_MODE", "phase-1-strict")
+    validate_cpm_pilot_command(
+        "torna",
+        {"kind": "syncCpmTurningAutoCompletions", "args": [[{"machineId": "C-01"}]]},
+    )
+    with pytest.raises(ValueError, match="C-01, C-10 ve C-13"):
+        validate_cpm_pilot_command("torna", auto_cmd)

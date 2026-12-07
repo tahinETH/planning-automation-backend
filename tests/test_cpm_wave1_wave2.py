@@ -237,8 +237,16 @@ def test_wave2_sync_cpm_turning_progress_command_idempotency_and_roles(wave_work
     older_resp = wave_workspace.post("/api/production/commands", json=older_payload, headers=_headers("operator"))
     assert older_resp.status_code == 422
 
-    # Operator succeeds with fresher CPM snapshot
-    op_resp = wave_workspace.post("/api/production/commands", json=cmd_payload, headers=_headers("operator"))
+    # Manual-locked Piston turning job rejects even a fresher CPM shift unless releaseManualLock=True (422)
+    locked_resp = wave_workspace.post("/api/production/commands", json=cmd_payload, headers=_headers("operator"))
+    assert locked_resp.status_code == 422
+    assert "manuel kilitli" in locked_resp.text.lower()
+
+    # Explicitly releasing the manual lock succeeds (200), adopts CPM 210, and preserves previousManualEntry
+    unlock_payload = deepcopy(cmd_payload)
+    unlock_payload["requestId"] = "w2-trn-unlock-1"
+    unlock_payload["command"]["args"][0][0]["releaseManualLock"] = True
+    op_resp = wave_workspace.post("/api/production/commands", json=unlock_payload, headers=_headers("operator"))
     assert op_resp.status_code == 200, op_resp.text
     op_body = op_resp.json()
     assert op_body["replayed"] is False
@@ -250,14 +258,100 @@ def test_wave2_sync_cpm_turning_progress_command_idempotency_and_roles(wave_work
     assert c01_job["cpmProvenance"]["previousManualEntry"]["value"] == 400
 
     # Idempotent replay returns replayed=True
-    replay_resp = wave_workspace.post("/api/production/commands", json=cmd_payload, headers=_headers("operator"))
+    replay_resp = wave_workspace.post("/api/production/commands", json=unlock_payload, headers=_headers("operator"))
     assert replay_resp.status_code == 200, replay_resp.text
     assert replay_resp.json()["replayed"] is True
 
     # Stale expectedBasis with new requestId returns 409 conflict
-    stale_payload = {**cmd_payload, "requestId": "w2-trn-stale"}
+    stale_payload = {**unlock_payload, "requestId": "w2-trn-stale"}
     stale_resp = wave_workspace.post("/api/production/commands", json=stale_payload, headers=_headers("operator"))
     assert stale_resp.status_code == 409
+
+
+def test_wave2_sync_cpm_turning_auto_completions_end_to_end(wave_workspace: TestClient):
+    world = db.planning_state()
+    seed = deepcopy(world["seed"])
+    prod = seed["products"][0]["product"]
+    seed["machines"][0]["currentJob"] = {
+        "workOrder": "320-2600921",
+        "product": prod,
+        "quantity": 1000,
+        "originalQuantity": 1000,
+        "remainingQuantity": 120,
+        "start": 46266,
+        "end": 46269,
+        "dailyRate": 729,
+        "diameter": "Ø 19,8",
+        "cpmProvenance": {
+            "source": "cpm-auto",
+            "cpmCapturedAt": "2026-11-30T10:00:00+03:00",
+            "cpmValue": 120,
+        },
+    }
+    db.save_planning_state(
+        seed,
+        world["updatedAt"],
+        mode="operational",
+        can_manage_settings=True,
+        flow_settings_version=1,
+        route_placement_version=1,
+        production_split_version=1,
+        process_wait_settings_version=1,
+        stock_planning_version=1,
+        monthly_planning_version=1,
+    )
+
+    world = db.planning_state()
+    basis = _expected_basis(world["seed"])
+
+    # Below 95% (850/1000) is rejected by collaboration runtime (422)
+    low_payload = {
+        "requestId": "w2-auto-low",
+        "expectedBasis": basis,
+        "command": {
+            "kind": "syncCpmTurningAutoCompletions",
+            "args": [
+                [
+                    {
+                        "machineId": "C-01",
+                        "machineName": seed["machines"][0]["name"],
+                        "product": prod,
+                        "workOrder": "320-2600921",
+                        "assignedQty": 1000,
+                        "appRemainingQty": 120,
+                        "cpmProducedQty": 850,
+                        "cpmTotalProducedQty": 850,
+                        "cpmScrapQty": 0,
+                        "cpmStage": "drilling-queue",
+                        "cpmCapturedAt": "2026-11-30T15:00:00+03:00",
+                        "cpmLastRunAt": "2026-11-30T14:30:00+03:00",
+                        "completedAtSerial": 46268.5,
+                        "completionRatio": 0.85,
+                        "triggerReason": "closed-within-threshold",
+                    }
+                ]
+            ],
+        },
+    }
+    low_resp = wave_workspace.post("/api/production/commands", json=low_payload, headers=_headers("operator"))
+    assert low_resp.status_code == 422
+
+    # 999/1000 (>=95%) succeeds end-to-end through Phase 1 pilot guard + Node runtime
+    ok_payload = deepcopy(low_payload)
+    ok_payload["requestId"] = "w2-auto-999"
+    ok_payload["command"]["args"][0][0]["cpmProducedQty"] = 999
+    ok_payload["command"]["args"][0][0]["cpmTotalProducedQty"] = 1000
+    ok_payload["command"]["args"][0][0]["cpmScrapQty"] = 1
+    ok_payload["command"]["args"][0][0]["completionRatio"] = 0.999
+    ok_resp = wave_workspace.post("/api/production/commands", json=ok_payload, headers=_headers("operator"))
+    assert ok_resp.status_code == 200, ok_resp.text
+
+    after = db.planning_state()["seed"]
+    hist_good = [h for h in after.get("productionHistory", []) if h.get("workOrder") == "320-2600921" and h.get("inventoryStatus") == "semi-finished"]
+    hist_scrap = [h for h in after.get("productionHistory", []) if h.get("workOrder") == "320-2600921" and h.get("inventoryStatus") == "scrapped"]
+    assert len(hist_good) == 1 and hist_good[0]["completedQuantity"] == 999
+    assert len(hist_scrap) == 1 and hist_scrap[0]["completedQuantity"] == 1
+    assert after["machines"][0]["currentJob"].get("workOrder") != "320-2600921"
 
 
 def test_wave2_sync_cpm_wip_lots_command_stage_and_scrap(wave_workspace: TestClient, monkeypatch):

@@ -12767,7 +12767,7 @@ function consolidateFilterSharedRemainders(seed, result, at) {
 }
 
 // lib/production-command.ts
-var productionCommandNames = ["correctJourneyDates", "recordManualArchiveReceipt", "saveMachineAvailability", "setMachineQueueLock", "setAllMachineQueueLocks", "saveCurrentJob", "replaceTurningJob", "recordOutsidePlanProduction", "completeCurrentJob", "changeProductionHistoryStatus", "restoreProductionDelivery", "editProductionHistoryEntry", "allocateProductionHistory", "deliverJourneyWip", "releaseJourneyBuffer", "finishWipOperation", "beginDownstreamCurrentJob", "replaceDownstreamCurrentJob", "saveDownstreamCurrentJob", "finishDownstreamCurrentJob", "changeWipStage", "releaseHeldWip", "saveJourneyNote", "cancelRemainingProduction", "reviewProductionCancellation", "reviseOfficialOrder", "deactivateParameters", "syncCpmTurningProgress", "syncCpmSharedChargeCompletions", "syncCpmWipLots"];
+var productionCommandNames = ["correctJourneyDates", "recordManualArchiveReceipt", "saveMachineAvailability", "setMachineQueueLock", "setAllMachineQueueLocks", "saveCurrentJob", "replaceTurningJob", "recordOutsidePlanProduction", "completeCurrentJob", "changeProductionHistoryStatus", "restoreProductionDelivery", "editProductionHistoryEntry", "allocateProductionHistory", "deliverJourneyWip", "releaseJourneyBuffer", "finishWipOperation", "beginDownstreamCurrentJob", "replaceDownstreamCurrentJob", "saveDownstreamCurrentJob", "finishDownstreamCurrentJob", "changeWipStage", "releaseHeldWip", "saveJourneyNote", "cancelRemainingProduction", "reviewProductionCancellation", "reviseOfficialOrder", "deactivateParameters", "syncCpmTurningProgress", "syncCpmTurningAutoCompletions", "syncCpmSharedChargeCompletions", "syncCpmWipLots"];
 function productionCommandBasis(seed, command) {
   if (seed.productionArea === "cubuk-filtre" && command.kind !== "saveJourneyNote") return { ...seed, chargeJourneyNotes: [], planningEvents: [] };
   if (command.kind === "completeCurrentJob" || command.kind === "deliverJourneyWip") {
@@ -13484,6 +13484,7 @@ function isCpmTurningMachineInPilot(area, machineId, scope = CPM_PHASE1_PILOT_SC
 }
 
 // lib/cpm-turning-sync.ts
+var CPM_TURNING_AUTO_COMPLETE_MIN_RATIO = 0.95;
 function applyCpmTurningProgressSync(seed, result, updates, nowSerial = factoryNowSerial(), options) {
   if (!Array.isArray(updates) || updates.length === 0) {
     throw new Error("E\u015Fitlenecek CPM torna ilerleme kayd\u0131 bulunamad\u0131.");
@@ -13527,7 +13528,13 @@ function applyCpmTurningProgressSync(seed, result, updates, nowSerial = factoryN
     }
     const validatedProvenance = validateCpmFieldProvenance(update.nextProvenance);
     const liveProv = machine.currentJob.cpmProvenance;
-    if (liveProv?.source === "manual" && liveProv.manualEditedAt) {
+    const isPistonManualLock = seedArea === "torna" && liveProv?.source === "manual";
+    if (isPistonManualLock && !update.releaseManualLock) {
+      throw new Error(
+        `${machine.id} tezgah\u0131 manuel kilitli; CPM verisini uygulamak i\xE7in \xF6nce manuel kilidi kald\u0131r\u0131n.`
+      );
+    }
+    if (!isPistonManualLock && liveProv?.source === "manual" && liveProv.manualEditedAt) {
       const manualMs = Date.parse(liveProv.manualEditedAt);
       if (Number.isFinite(manualMs) && cpmMs <= manualMs) {
         throw new Error(
@@ -13539,19 +13546,34 @@ function applyCpmTurningProgressSync(seed, result, updates, nowSerial = factoryN
     if (liveRemaining === update.nextRemaining && liveProv?.source === "cpm-auto" && liveProv?.cpmCapturedAt === update.cpmCapturedAt) {
       continue;
     }
-    const prec = resolveCpmPrecedence({
-      currentValue: liveRemaining,
-      currentProvenance: liveProv,
-      incomingCpmValue: update.nextRemaining,
-      incomingCpmAt: update.cpmCapturedAt,
-      legacyEnteredAtFallback: machine.currentJob.remainingAsOf ? void 0 : update.cpmCapturedAt
-    });
-    if (!prec.shouldAdopt) {
-      throw new Error(`${machine.id} tezgah\u0131nda daha yeni CPM kayd\u0131 zaten uygulanm\u0131\u015F.`);
-    }
-    const supersedesTracked = (liveProv?.source === "manual" || liveProv?.source === "cpm-auto") && prec.shouldAdopt;
-    if (!supersedesTracked && update.nextRemaining > liveRemaining) {
-      throw new Error(`${machine.id} tezgah\u0131nda kalan miktar CPM ile otomatik art\u0131r\u0131lamaz.`);
+    let finalProvenance = validatedProvenance;
+    if (update.releaseManualLock && liveProv?.source === "manual") {
+      finalProvenance = validateCpmFieldProvenance({
+        source: "cpm-auto",
+        cpmCapturedAt: update.cpmCapturedAt,
+        cpmValue: update.nextRemaining,
+        previousManualEntry: validatedProvenance.previousManualEntry ?? {
+          value: liveRemaining,
+          enteredAt: liveProv.manualEditedAt ?? (/* @__PURE__ */ new Date()).toISOString(),
+          ...liveProv.manualEditedBy ? { enteredBy: liveProv.manualEditedBy } : {},
+          supersededAt: (/* @__PURE__ */ new Date()).toISOString()
+        }
+      });
+    } else {
+      const prec = resolveCpmPrecedence({
+        currentValue: liveRemaining,
+        currentProvenance: liveProv,
+        incomingCpmValue: update.nextRemaining,
+        incomingCpmAt: update.cpmCapturedAt,
+        legacyEnteredAtFallback: machine.currentJob.remainingAsOf ? void 0 : update.cpmCapturedAt
+      });
+      if (!prec.shouldAdopt) {
+        throw new Error(`${machine.id} tezgah\u0131nda daha yeni CPM kayd\u0131 zaten uygulanm\u0131\u015F.`);
+      }
+      const supersedesTracked = (liveProv?.source === "manual" || liveProv?.source === "cpm-auto") && prec.shouldAdopt;
+      if (!supersedesTracked && update.nextRemaining > liveRemaining) {
+        throw new Error(`${machine.id} tezgah\u0131nda kalan miktar CPM ile otomatik art\u0131r\u0131lamaz.`);
+      }
     }
     const obsSerial = Math.max(
       machine.currentJob.start,
@@ -13574,7 +13596,7 @@ function applyCpmTurningProgressSync(seed, result, updates, nowSerial = factoryN
     nextResult = updated.result;
     const updatedMachine = nextSeed.machines.find((item) => item.id === machine.id);
     if (updatedMachine) {
-      updatedMachine.currentJob.cpmProvenance = structuredClone(validatedProvenance);
+      updatedMachine.currentJob.cpmProvenance = structuredClone(finalProvenance);
     }
     appliedCount += 1;
   }
@@ -13613,6 +13635,11 @@ function applyCpmSharedChargeCompletions(seed, result, completions, nowSerial = 
     }
     for (const m of openMachines) {
       const prov = m.currentJob?.cpmProvenance;
+      if (seedArea === "torna" && prov?.source === "manual") {
+        throw new Error(
+          `${m.id} tezgah\u0131 manuel kilitli oldu\u011Fu i\xE7in ortak \u015Farj CPM tamamlamas\u0131 uygulanamad\u0131.`
+        );
+      }
       if (prov?.source === "manual" && prov.manualEditedAt) {
         const manualMs = Date.parse(prov.manualEditedAt);
         if (Number.isFinite(manualMs) && cpmMs <= manualMs) {
@@ -13721,6 +13748,168 @@ function applyCpmSharedChargeCompletions(seed, result, completions, nowSerial = 
   if (appliedCount === 0) {
     return { seed, result, appliedCount: 0, variances: [] };
   }
+  return {
+    seed: nextSeed,
+    result: nextResult,
+    appliedCount,
+    variances
+  };
+}
+function applyCpmTurningAutoCompletions(seed, result, completions, nowSerial = factoryNowSerial(), options) {
+  if (!Array.isArray(completions) || completions.length === 0) {
+    return { seed, result, appliedCount: 0, variances: [] };
+  }
+  const scope = options?.pilotScope ?? CPM_UNRESTRICTED_SCOPE;
+  const seedArea = seed.productionArea ?? "torna";
+  if (seedArea !== "torna" || !isCpmAreaTurningEnabled(seedArea, scope)) {
+    throw new Error("CPM otomatik i\u015F ge\xE7i\u015Fi \u015Fu an yaln\u0131zca Piston (Torna) alan\u0131nda aktiftir.");
+  }
+  let nextSeed = structuredClone(seed);
+  let nextResult = structuredClone(result);
+  let appliedCount = 0;
+  const variances = [];
+  const seenMachines = /* @__PURE__ */ new Set();
+  for (const item of completions) {
+    if (!item || typeof item !== "object") {
+      throw new Error("Ge\xE7ersiz CPM otomatik ge\xE7i\u015F kayd\u0131.");
+    }
+    if (!isCpmTurningMachineInPilot(seedArea, item.machineId, scope)) {
+      throw new Error(`${item.machineId} tezgah\u0131 aktif CPM pilot kapsam\u0131 d\u0131\u015F\u0131ndad\u0131r.`);
+    }
+    if (seenMachines.has(item.machineId)) {
+      throw new Error(`${item.machineId} i\xE7in yinelenen CPM otomatik ge\xE7i\u015F kayd\u0131 g\xF6nderildi.`);
+    }
+    seenMachines.add(item.machineId);
+    const machine = nextSeed.machines.find((m) => m.id === item.machineId);
+    if (!machine || !machine.currentJob?.product) {
+      continue;
+    }
+    const cj = machine.currentJob;
+    if (cj.product.trim().toUpperCase() !== item.product.trim().toUpperCase() || (cj.workOrder ?? "").trim() !== item.workOrder.trim()) {
+      continue;
+    }
+    if (cj.sharedCharge) {
+      throw new Error(`${machine.id} ortak \u015Farj\u0131 tekil otomatik ge\xE7i\u015Fle kapat\u0131lamaz.`);
+    }
+    if (cj.cpmProvenance?.source === "manual") {
+      throw new Error(`${machine.id} tezgah\u0131 manuel kilitli oldu\u011Fu i\xE7in otomatik i\u015F ge\xE7i\u015Fi uygulanamad\u0131.`);
+    }
+    if (hasActiveProductionInterruption(nextSeed, cj.batchId, cj.interruptionId)) {
+      throw new Error(`${machine.id} tezgah\u0131ndaki yar\u0131m kalan i\u015F otomatik ge\xE7irilemez.`);
+    }
+    const assignedQty = cj.originalQuantity ?? cj.quantity;
+    if (assignedQty <= 0) continue;
+    const actualGoodQty = Math.round(item.cpmProducedQty);
+    if (!Number.isSafeInteger(actualGoodQty) || actualGoodQty <= 0) {
+      throw new Error(`${machine.id} i\xE7in 0 uygun \xFCr\xFCnle otomatik i\u015F ge\xE7i\u015Fi yap\u0131lamaz.`);
+    }
+    if (actualGoodQty < assignedQty && actualGoodQty / assignedQty < CPM_TURNING_AUTO_COMPLETE_MIN_RATIO) {
+      throw new Error(
+        `${machine.id} uygun \xFCretimi (%${Math.round(actualGoodQty / assignedQty * 100)}) otomatik ge\xE7i\u015F e\u015Fi\u011Finin (%95) alt\u0131nda.`
+      );
+    }
+    const cpmMs = Date.parse(item.cpmCapturedAt);
+    if (!Number.isFinite(cpmMs)) {
+      throw new Error(`${machine.id} i\xE7in ge\xE7ersiz CPM zaman damgas\u0131.`);
+    }
+    const plannedStart = cj.start;
+    const plannedEnd = cj.end;
+    const appRemainingBefore = cj.remainingQuantity ?? assignedQty;
+    const appProducedBefore = Math.max(0, assignedQty - appRemainingBefore);
+    const completedAt = Math.min(nowSerial, Math.max(plannedStart, item.completedAtSerial));
+    const remainderAction = actualGoodQty < assignedQty ? "scrap" : "keep";
+    const completed = completeMachineCurrentJob(
+      nextSeed,
+      nextResult,
+      machine.id,
+      completedAt,
+      actualGoodQty,
+      remainderAction
+    );
+    const lot = registerTurningCompletion(completed.seed, completed.archived);
+    if (!lot) {
+      throw new Error(`${item.workOrder} i\xE7in yar\u0131 mam\xFCl kayd\u0131 olu\u015Fturulamad\u0131; \xFCr\xFCn rotas\u0131n\u0131 kontrol edin.`);
+    }
+    if (completed.scrapped) {
+      const scrapLot = registerTurningCompletion(completed.seed, {
+        ...completed.scrapped,
+        inventoryStatus: "semi-finished"
+      });
+      if (!scrapLot) {
+        throw new Error(`${item.workOrder} i\xE7in fire yar\u0131 mam\xFCl kayd\u0131 olu\u015Fturulamad\u0131.`);
+      }
+      scrapWipQuantity(
+        completed.seed,
+        scrapLot.id,
+        completed.scrapped.completedQuantity,
+        completedAt,
+        completed.scrapped.archivedAt
+      );
+    }
+    nextSeed = completed.seed;
+    nextResult = completed.result;
+    const updatedMachine = nextSeed.machines.find((m) => m.id === machine.id);
+    if (updatedMachine) {
+      updatedMachine.currentJob.cpmProvenance = void 0;
+      if (completed.promotedBatch && item.nextCpmWorkOrder?.uretimNo && !updatedMachine.currentJob.workOrder?.trim() && updatedMachine.currentJob.product.trim().toUpperCase() === item.nextCpmWorkOrder.product.trim().toUpperCase()) {
+        const candidateWo = item.nextCpmWorkOrder.uretimNo.trim();
+        const candidateKey = candidateWo.toUpperCase();
+        const alreadyUsed = nextSeed.machines.some((m) => (m.currentJob?.workOrder ?? "").trim().toUpperCase() === candidateKey) || nextResult.batches.some((b) => (b.workOrder ?? "").trim().toUpperCase() === candidateKey) || (nextSeed.wipLots ?? []).some((l) => (l.workOrder ?? "").trim().toUpperCase() === candidateKey) || (nextSeed.productionHistory ?? []).some(
+          (h) => h.inventoryStatus !== "voided" && (h.workOrder ?? "").trim().toUpperCase() === candidateKey
+        );
+        if (!alreadyUsed) {
+          updatedMachine.currentJob.workOrder = candidateWo;
+        }
+      }
+    }
+    const finishDeltaHours = Number.isFinite(plannedEnd) ? Math.round((completedAt - plannedEnd) * 24 * 10) / 10 : null;
+    const variance = {
+      scope: "single-machine",
+      workOrder: item.workOrder,
+      product: item.product,
+      plannedTotalQty: assignedQty,
+      priorArchivedQty: 0,
+      cpmActualTotalQty: actualGoodQty,
+      cpmScrapQty: Math.round(item.cpmScrapQty),
+      quantityDelta: actualGoodQty - assignedQty,
+      unloggedAppDelta: actualGoodQty - appProducedBefore,
+      finishDeltaHours,
+      cpmCapturedAt: item.cpmCapturedAt,
+      cpmLastRunAt: item.cpmLastRunAt,
+      channels: [
+        {
+          machineId: machine.id,
+          machineName: machine.name,
+          plannedQty: assignedQty,
+          appRemainingBeforeSync: appRemainingBefore,
+          appProducedBeforeSync: appProducedBefore,
+          cpmActualQty: actualGoodQty,
+          cpmScrapQty: Math.round(item.cpmScrapQty),
+          plannedStart,
+          plannedEnd,
+          cpmLastRunAt: item.cpmLastRunAt
+        }
+      ]
+    };
+    const promotedText = completed.promotedBatch ? ` \u2192 s\u0131radaki i\u015F \xFCretime al\u0131nd\u0131 (${completed.promotedBatch.product}${updatedMachine?.currentJob.workOrder ? ` \xB7 ${updatedMachine.currentJob.workOrder}` : ""})` : " \xB7 s\u0131rada yeni i\u015F yok";
+    const scrapText = item.cpmScrapQty > 0 ? ` \xB7 ${Math.round(item.cpmScrapQty)} \u0131skarta` : "";
+    appendPlanningEvent(nextSeed, {
+      type: "complete",
+      machineId: machine.id,
+      message: `${item.workOrder} (${item.product}) CPM otomatik ge\xE7i\u015F ile tamamland\u0131 (${actualGoodQty} / ${assignedQty} uygun${scrapText})${promotedText}.`,
+      cpmVariance: variance
+    });
+    variances.push(variance);
+    appliedCount += 1;
+  }
+  if (appliedCount === 0) {
+    return { seed, result, appliedCount: 0, variances: [] };
+  }
+  if (nextResult.state === "planned") {
+    nextSeed.manualBatches = nextResult.batches.map((batch) => ({ ...batch }));
+  }
+  nextSeed.planNeedsRecalculation = true;
+  nextSeed.lastAutomaticPlan = void 0;
   return {
     seed: nextSeed,
     result: nextResult,
@@ -14365,13 +14554,30 @@ function createProductionActions({ seed, result, commitOperationalChange: commit
   }
   function syncCpmTurningProgress(updates) {
     const next = applyCpmTurningProgressSync(seed, result, updates, factoryNowSerial());
+    if (next.appliedCount === 0) return;
     next.seed.lastAutomaticPlan = void 0;
+    const unlockedOnly = updates.every((u) => u.releaseManualLock);
     const summary = updates.map((u) => `${u.machineId}: ${u.nextRemaining}`).join(", ");
     commitOperationalChange(
       next.seed,
       next.result,
-      `CPM Torna ilerlemesi g\xFCncellendi (${next.appliedCount} tezgah)`,
-      { type: "current-job", machineId: updates[0]?.machineId, message: `CPM vardiya kapan\u0131\u015F\u0131yla kalan adetler g\xFCncellendi (${summary}).` }
+      unlockedOnly ? `Manuel kilit kald\u0131r\u0131ld\u0131, CPM otomati\u011Fine ge\xE7ildi (${summary})` : `CPM Torna ilerlemesi g\xFCncellendi (${next.appliedCount} tezgah)`,
+      {
+        type: "current-job",
+        machineId: updates[0]?.machineId,
+        message: unlockedOnly ? `Manuel kilit kald\u0131r\u0131larak CPM kalan adedine ge\xE7ildi (${summary}).` : `CPM vardiya kapan\u0131\u015F\u0131yla kalan adetler g\xFCncellendi (${summary}).`
+      }
+    );
+  }
+  function syncCpmTurningAutoCompletions(completions) {
+    const next = applyCpmTurningAutoCompletions(seed, result, completions, factoryNowSerial());
+    if (next.appliedCount === 0) return;
+    next.seed.lastAutomaticPlan = void 0;
+    const summary = next.variances.map((v) => `${v.channels[0]?.machineId ?? ""} ${v.workOrder}: ${v.cpmActualTotalQty} uygun`).join(", ");
+    commitOperationalChange(
+      next.seed,
+      next.result,
+      `CPM otomatik i\u015F ge\xE7i\u015Fi tamamland\u0131 (${summary})`
     );
   }
   function syncCpmSharedChargeCompletions(completions) {
@@ -14685,6 +14891,7 @@ function createProductionActions({ seed, result, commitOperationalChange: commit
     releaseHeldWip,
     saveJourneyNote,
     syncCpmTurningProgress,
+    syncCpmTurningAutoCompletions,
     syncCpmSharedChargeCompletions,
     syncCpmWipLots
   };
