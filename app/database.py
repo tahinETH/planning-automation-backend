@@ -2,7 +2,6 @@ from __future__ import annotations
 from .stock_planning import uses_stock_planning, validate_stock_planning
 from .flow_settings import validate_flow_settings
 
-from .production_merge import merge_production_refresh
 from .product_weights import initial_product_weights, preserve_missing_weights, validate_product_weights
 from .raw_materials import initial_raw_material_settings, validate_raw_material_settings
 
@@ -399,12 +398,6 @@ def order_details() -> list[dict[str, Any]]:
             "deliveryMilestones": milestones,
         })
     return details
-
-
-def save_orders(orders: list[dict[str, Any]]) -> None:
-    timestamp = now_iso()
-    with connection() as db:
-        _save_orders(db, orders, timestamp)
 
 
 def _save_orders(db: sqlite3.Connection, orders: list[dict[str, Any]], timestamp: str, replace: bool = False) -> None:
@@ -953,22 +946,6 @@ def production_refresh_inputs() -> tuple[dict[str, Any] | None, str, dict[str, A
             _loads(base_row["seed_json"]) if base_row else None)
 
 
-class RefreshPreviewStale(Exception):
-    """The reviewed preview no longer matches the stored or source state."""
-
-
-PRODUCTION_SYNC_BACKUP_LIMIT = 30
-
-
-def production_refresh_inputs() -> tuple[dict[str, Any] | None, str, dict[str, Any] | None]:
-    """Local staging seed, its revision and the last production baseline (read-only)."""
-    with connection() as db:
-        local_row = db.execute("SELECT seed_json, updated_at FROM planning_state WHERE state_key='default'").fetchone()
-        base_row = db.execute("SELECT seed_json FROM production_sync_baseline WHERE state_key='production'").fetchone()
-    return (_loads(local_row["seed_json"]) if local_row else None, local_row["updated_at"] if local_row else "",
-            _loads(base_row["seed_json"]) if base_row else None)
-
-
 def replace_planning_state_from_production(
     seed: dict[str, Any],
     source_updated_at: str,
@@ -1124,33 +1101,6 @@ def scenarios() -> list[dict[str, Any]]:
     with connection() as db:
         rows = db.execute("SELECT s.* FROM scenarios s LEFT JOIN scenario_owners o ON o.scenario_id=s.id WHERE o.owner_id IS NULL OR o.shared=1 ORDER BY s.created_at DESC").fetchall()
     return [{"id": row["id"], "name": row["name"], "createdAt": row["created_at"], "notes": row["notes"], "seed": _loads(row["inputs_json"]), "result": _loads(row["result_json"])} for row in rows]
-
-
-def scenario_summaries(limit: int = 20, offset: int = 0) -> dict[str, Any]:
-    safe_limit = max(1, min(100, int(limit)))
-    safe_offset = max(0, int(offset))
-    with connection() as db:
-        total = int(db.execute("SELECT COUNT(*) FROM scenarios").fetchone()[0])
-        rows = db.execute(
-            """SELECT id,name,created_at,notes,
-            COALESCE(json_extract(result_json, '$.summary.plannedBatchCount'), 0) AS planned_batch_count,
-            json_extract(result_json, '$.planRun') AS result_plan_run,
-            json_extract(inputs_json, '$.activePlanRun') AS seed_plan_run
-            FROM scenarios ORDER BY created_at DESC, id DESC LIMIT ? OFFSET ?""",
-            (safe_limit, safe_offset),
-        ).fetchall()
-    items = []
-    for row in rows:
-        raw_plan_run = row["result_plan_run"] or row["seed_plan_run"]
-        items.append({
-            "id": row["id"],
-            "name": row["name"],
-            "createdAt": row["created_at"],
-            "notes": row["notes"],
-            "plannedBatchCount": max(0, int(row["planned_batch_count"] or 0)),
-            "planRun": _loads(raw_plan_run) if raw_plan_run else None,
-        })
-    return {"items": items, "total": total, "limit": safe_limit, "offset": safe_offset, "hasMore": safe_offset + len(items) < total}
 
 
 def scenario_record(scenario_id: str) -> dict[str, Any] | None:

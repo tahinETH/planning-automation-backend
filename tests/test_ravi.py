@@ -266,13 +266,29 @@ def test_actual_http_adapter_uses_backend_key_and_v4(monkeypatch):
 
 def test_packaged_backend_sources_are_current_even_in_backend_only_checkout():
     backend = Path(__file__).resolve().parents[1]
-    packaged = knowledge.source_map()["modules"]
+    packaged_map = knowledge.source_map()
+    topics_sha = hashlib.sha256((knowledge.DIRECTORY / "topics.json").read_bytes()).hexdigest()
+    assert packaged_map.get("topicsSha256") == topics_sha, (
+        "Stale Ravi topicsSha256; refresh with: python scripts/refresh_ravi_source_map.py"
+    )
+    packaged = packaged_map["modules"]
     current = {f"backend/{path.relative_to(backend).as_posix()}": path for path in (backend / "app").rglob("*.py") if not re.search(r" \d+\.", path.name)}
     assert set(current) == {name for name in packaged if name.startswith("backend/")}
     for name, path in current.items():
         raw_bytes = path.read_bytes()
         assert packaged[name]["sha256"] == hashlib.sha256(raw_bytes).hexdigest(), f"Stale Ravi source: {name}"
         assert packaged[name]["source"] == raw_bytes.decode("utf-8"), f"Stale Ravi embedded content: {name}"
+    for sibling_name in ("planning-automation-frontend", "frontend"):
+        frontend = backend.parent / sibling_name
+        if (frontend / "package.json").is_file() and (frontend / "lib").is_dir():
+            for name, entry in packaged.items():
+                if not name.startswith("frontend/"):
+                    continue
+                target = frontend / name.removeprefix("frontend/")
+                assert target.is_file(), f"Missing Ravi frontend source: {name}"
+                raw_bytes = target.read_bytes()
+                assert entry["sha256"] == hashlib.sha256(raw_bytes).hexdigest(), f"Stale Ravi frontend source: {name}"
+            break
 
 
 def test_knowledge_is_user_facing_and_excel_inspection_uses_visible_headers():

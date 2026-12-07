@@ -3,9 +3,6 @@ from __future__ import annotations
 
 import hashlib
 import json
-import os
-import subprocess
-import tempfile
 from datetime import datetime, timezone
 from pathlib import Path
 from zoneinfo import ZoneInfo
@@ -16,6 +13,7 @@ from .auth import CurrentUser
 from .collaboration import get_scenario, run_domain
 from .database import planning_state
 from .models import DeliveryPlanPayload
+from .node_runtime import NodeRuntimeError, run_node_runtime
 
 RUNTIME = Path(__file__).resolve().parents[1] / "runtime" / "delivery-runtime.cjs"
 MAX_INPUT = 16 * 1024 * 1024
@@ -30,32 +28,26 @@ class DeliveryReportError(ValueError):
 
 
 def run_delivery_runtime(seed: dict, scope: dict, today: str) -> tuple[dict, str]:
-    try:
-        manifest = json.loads(RUNTIME.with_suffix(".cjs.json").read_text())
-        engine = hashlib.sha256(RUNTIME.read_bytes()).hexdigest()
-        if engine != manifest["runtimeSha256"]:
-            raise ValueError("runtime mismatch")
-    except (OSError, ValueError, KeyError):
-        raise DeliveryReportError("Teslimat hesaplama bileşeni hazır değil. Sistem yöneticisine bildirin.", 503)
     runtime_payload = {"seed": seed, "range": {key: scope[key] for key in ("startDate", "endDate")}, "today": today, "basis": scope.get("basis", "route")}
     if scope.get("granularity") is not None:
         runtime_payload["granularity"] = scope["granularity"]
-    data = json.dumps(runtime_payload, ensure_ascii=False, allow_nan=False).encode()
-    if len(data) > MAX_INPUT:
-        raise DeliveryReportError("Üretim verisi teslimat hesaplama sınırını aşıyor.", 413)
-    # Fixed executable/entrypoint; never invoke a shell or inherit Node injection options.
-    env = {key: value for key, value in os.environ.items() if key in {"PATH", "SYSTEMROOT"}}
-    env["TZ"] = "Europe/Istanbul"
     try:
-        with tempfile.TemporaryFile() as output, tempfile.TemporaryFile() as errors:
-            subprocess.run([os.environ.get("DELIVERY_NODE_BINARY", "node"), "--max-old-space-size=256", str(RUNTIME)], input=data,
-                           stdout=output, stderr=errors, timeout=RUNTIME_TIMEOUT, check=True, env=env)
-            if output.tell() > MAX_OUTPUT:
-                raise DeliveryReportError("Teslimat hesaplama çıktısı sınırı aşıyor.", 503)
-            output.seek(0)
-            report = json.loads(output.read(MAX_OUTPUT + 1))
-    except (OSError, subprocess.SubprocessError, ValueError):
-        raise DeliveryReportError("Teslimat hesabı tamamlanamadı. Plan değişmedi; tekrar deneyin.", 503)
+        report, engine = run_node_runtime(
+            RUNTIME,
+            runtime_payload,
+            max_input=MAX_INPUT,
+            max_output=MAX_OUTPUT,
+            timeout=RUNTIME_TIMEOUT,
+            max_old_space_mb=256,
+        )
+    except NodeRuntimeError as error:
+        if error.code == "manifest":
+            raise DeliveryReportError("Teslimat hesaplama bileşeni hazır değil. Sistem yöneticisine bildirin.", 503) from error
+        if error.code == "input_limit":
+            raise DeliveryReportError("Üretim verisi teslimat hesaplama sınırını aşıyor.", 413) from error
+        if error.code == "output_limit":
+            raise DeliveryReportError("Teslimat hesaplama çıktısı sınırı aşıyor.", 503) from error
+        raise DeliveryReportError("Teslimat hesabı tamamlanamadı. Plan değişmedi; tekrar deneyin.", 503) from error
     if not isinstance(report, dict) or not isinstance(report.get("error"), str) or type(report.get("complete")) is not bool:
         raise DeliveryReportError("Teslimat hesabı geçersiz çıktı üretti.", 503)
     if report["error"] or report.get("payload") is None:

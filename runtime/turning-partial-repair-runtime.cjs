@@ -2714,7 +2714,7 @@ function orderProductionBreakdown(seed, batches, order, readinessEvents) {
     onTimeDifference: onTimePlanned === null ? null : onTimePlanned - order.quantity
   };
 }
-function manualMachineAllowed(seed, machineId, productCode, diameter) {
+function manualMachineAllowed(seed, machineId, productCode, _diameter) {
   const machine = seed.machines.find((item) => item.id === machineId);
   if (!machine?.active) return false;
   return isMachineEligibleForProduct(seed, machineId, productCode);

@@ -4,7 +4,7 @@ from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
 from functools import lru_cache
 import logging
-from typing import Any, Callable, Literal
+from typing import Any, Literal
 
 import jwt
 from fastapi import Depends, HTTPException

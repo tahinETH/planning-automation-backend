@@ -2,11 +2,17 @@
 from __future__ import annotations
 
 import json
+from pathlib import Path
 import uuid
-from typing import Any
 from fastapi import HTTPException
 from .auth import CurrentUser
 from .database import connection, now_iso
+from .node_runtime import NodeRuntimeError, run_node_runtime
+
+RUNTIME = Path(__file__).resolve().parents[1] / "runtime" / "collaboration-runtime.cjs"
+MAX_INPUT = 32 * 1024 * 1024
+MAX_OUTPUT = 32 * 1024 * 1024
+RUNTIME_TIMEOUT = 20
 
 FACTS = ("productionInterruptions", "productionCancellations", "productionHistory", "wipLots", "wipMovements", "chargeJourneyNotes", "planningEvents", "processCurrentJobs")
 
@@ -295,35 +301,29 @@ def delete_scenario(scenario_id, revision, user):
 
 def run_domain(request):
     """Run the shipped TypeScript rules. Input, execution time and output are bounded."""
-    import hashlib
-    import os
-    import subprocess
-    import tempfile
-    from pathlib import Path
-    runtime = Path(__file__).resolve().parents[1] / "runtime" / "collaboration-runtime.cjs"
-    manifest = json.loads(runtime.with_suffix(".cjs.json").read_text())
-    if hashlib.sha256(runtime.read_bytes()).hexdigest() != manifest["runtimeSha256"]:
-        raise HTTPException(503, "Üretim kuralları doğrulanamadı.")
-    data = json.dumps(request, allow_nan=False).encode()
-    if len(data) > 32 * 1024 * 1024:
-        raise HTTPException(413, "İşlem boyutu sınırı aşıldı.")
-    env = {k: v for k, v in os.environ.items() if k in {"PATH", "SYSTEMROOT"}}
-    env["TZ"] = "Europe/Istanbul"
     try:
-        with tempfile.TemporaryFile() as output, tempfile.TemporaryFile() as errors:
-            subprocess.run([os.environ.get("DELIVERY_NODE_BINARY", "node"), "--max-old-space-size=512", str(runtime)],
-                input=data, stdout=output, stderr=errors, timeout=20, check=True, env=env)
-            if output.tell() > 32 * 1024 * 1024:
-                raise ValueError("output limit")
-            output.seek(0)
-            result = json.load(output)
-    except (OSError, subprocess.SubprocessError, ValueError) as error:
+        result, engine = run_node_runtime(
+            RUNTIME,
+            request,
+            max_input=MAX_INPUT,
+            max_output=MAX_OUTPUT,
+            timeout=RUNTIME_TIMEOUT,
+            max_old_space_mb=512,
+            ensure_ascii=True,
+        )
+    except NodeRuntimeError as error:
+        if error.code == "manifest":
+            raise HTTPException(503, "Üretim kuralları doğrulanamadı.") from error
+        if error.code == "input_limit":
+            raise HTTPException(413, "İşlem boyutu sınırı aşıldı.") from error
         raise HTTPException(503, "İşlem doğrulanamadı. Yerel isteği koruyun.") from error
+    if not isinstance(result, dict):
+        raise HTTPException(503, "İşlem yanıtı geçersiz.")
     if result.get("error"):
         raise HTTPException(409 if result.get("conflict") else 422, result["error"])
     if not isinstance(result.get("seed"), dict) or not isinstance(result.get("result"), dict):
         raise HTTPException(503, "İşlem yanıtı geçersiz.")
-    result["engineHash"] = manifest["runtimeSha256"]
+    result["engineHash"] = engine
     return result
 
 

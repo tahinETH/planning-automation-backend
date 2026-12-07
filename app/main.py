@@ -14,16 +14,16 @@ from fastapi.middleware.cors import CORSMiddleware
 from starlette.middleware.gzip import GZipMiddleware
 from fastapi.responses import FileResponse, StreamingResponse, Response
 
-from .production_area import ProductionAreaMiddleware, production_area, validate_seed_area, area_available
+from .production_area import ProductionAreaMiddleware, production_area, area_available
 from .auth import CurrentUser, create_test_session, current_user, require_admin, require_area_writer
 from .config import settings
-from .database import PlanningStateConflict, ProtectedSettingsChange, all_app_updates, all_feedback, app_update_record, connection, demand_import_history, feedback_record, init_database, list_app_user_area_roles, now_iso, order_details, planning_state, planning_state_history, production_archive_history, revisions, save_demand_import_history, save_orders, save_planning_state, scenario_record, scenario_summaries, scenarios, set_app_user_area_role
+from .database import PlanningStateConflict, ProtectedSettingsChange, all_app_updates, all_feedback, app_update_record, connection, demand_import_history, feedback_record, init_database, list_app_user_area_roles, now_iso, order_details, planning_state, planning_state_history, production_archive_history, revisions, save_demand_import_history, save_planning_state, set_app_user_area_role
 from .database import planning_history_summaries, planning_history_detail, revision_summaries, revision_detail
 from .data_package import DataPackageError, MAX_DATA_PACKAGE_BYTES, SCOPE_LABELS, build_data_package, parse_data_package
 from .delivery_plan import DeliveryPlanError, build_delivery_plan
 from .delivery_reports import DeliveryReportError, report_snapshot
 from .models import DeliveryReportRequest, DeliveryReportExportRequest, TurningIdentityResolutionPayload
-from .models import AppUpdateCreate, CalendarEventExportPayload, CommentCreate, CommentUpdate, DataPackagePayload, DeliveryPlanPayload, DemandImportHistoryPayload, FeedbackCreate, FeedbackUpdate, LoginRequest, OverviewExportPayload, PlanningStatePayload, ProductionArchiveExportPayload, RevisionPayload, ScenarioPayload
+from .models import AppUpdateCreate, CalendarEventExportPayload, CommentCreate, CommentUpdate, DataPackagePayload, DemandImportHistoryPayload, FeedbackCreate, FeedbackUpdate, LoginRequest, OverviewExportPayload, PlanningStatePayload, ProductionArchiveExportPayload, RevisionPayload, ScenarioPayload
 from .models import PlanningDeltaPayload
 from .database import merge_filter_platform_records, migrate_saved_direct_gkm_route, planning_transaction_status, sync_shipped_app_updates
 from .calendar_export import build_calendar_event_workbook
@@ -450,13 +450,11 @@ def get_planning_transaction_status(transaction_id: str, user: CurrentUser = Dep
 
 @app.get("/api/planning-state/history")
 def get_planning_state_history(summary: bool = False, _: CurrentUser = Depends(current_user)):
-    from .database import planning_history_summaries
     return planning_history_summaries() if summary else planning_state_history()
 
 
 @app.get("/api/planning-state/history/{record_id}")
 def get_planning_history_detail(record_id: str, _: CurrentUser = Depends(current_user)):
-    from .database import planning_history_detail
     record = planning_history_detail(record_id)
     if record is None:
         raise HTTPException(404, "Versiyon kaydı bulunamadı.")
@@ -678,13 +676,11 @@ def collaboration_status(baseWorldRevision: str | None = None, _: CurrentUser = 
 
 @app.get("/api/revisions")
 def get_revisions(summary: bool = False, _: CurrentUser = Depends(current_user)):
-    from .database import revision_summaries
     return revision_summaries() if summary else revisions()
 
 
 @app.get("/api/revisions/{record_id}")
 def get_revision_detail(record_id: str, _: CurrentUser = Depends(current_user)):
-    from .database import revision_detail
     record = revision_detail(record_id)
     if record is None:
         raise HTTPException(404, "Sipariş revizyonu bulunamadı.")
