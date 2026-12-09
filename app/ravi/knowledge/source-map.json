@@ -237,34 +237,39 @@
           "endLine": 465
         },
         {
+          "name": "_command_is_plan_neutral",
+          "line": 479,
+          "endLine": 509
+        },
+        {
           "name": "_only_plan_neutral_since",
-          "line": 471,
-          "endLine": 481
+          "line": 512,
+          "endLine": 522
         },
         {
           "name": "publication_preview",
-          "line": 484,
-          "endLine": 507
+          "line": 525,
+          "endLine": 548
         },
         {
           "name": "publish_scenario",
-          "line": 510,
-          "endLine": 546
+          "line": 551,
+          "endLine": 587
         },
         {
           "name": "collaboration_status",
-          "line": 549,
-          "endLine": 560
+          "line": 590,
+          "endLine": 601
         },
         {
           "name": "assert_shared_inputs_only",
-          "line": 563,
-          "endLine": 595
+          "line": 604,
+          "endLine": 636
         },
         {
           "name": "request_status",
-          "line": 598,
-          "endLine": 611
+          "line": 639,
+          "endLine": 652
         }
       ],
       "dependencies": [
@@ -377,57 +382,57 @@
         {
           "name": "_filter_settings_sheets",
           "line": 181,
-          "endLine": 200
+          "endLine": 202
         },
         {
           "name": "group",
-          "line": 191,
-          "endLine": 193
+          "line": 193,
+          "endLine": 195
         },
         {
           "name": "_scenario_sheets",
-          "line": 203,
-          "endLine": 217
+          "line": 205,
+          "endLine": 219
         },
         {
           "name": "_scenario_plan_sheet_names",
-          "line": 220,
-          "endLine": 223
+          "line": 222,
+          "endLine": 225
         },
         {
           "name": "_excel_datetime",
-          "line": 229,
-          "endLine": 240
+          "line": 231,
+          "endLine": 242
         },
         {
           "name": "_plain",
-          "line": 243,
-          "endLine": 249
+          "line": 245,
+          "endLine": 251
         },
         {
           "name": "_scenario_plan_sheets",
-          "line": 252,
-          "endLine": 331
+          "line": 254,
+          "endLine": 333
         },
         {
           "name": "readable_layout",
-          "line": 256,
-          "endLine": 282
+          "line": 258,
+          "endLine": 284
         },
         {
           "name": "literal_text_cells",
-          "line": 334,
-          "endLine": 344
+          "line": 336,
+          "endLine": 346
         },
         {
           "name": "build_data_package",
-          "line": 347,
-          "endLine": 440
+          "line": 349,
+          "endLine": 442
         },
         {
           "name": "parse_data_package",
-          "line": 443,
-          "endLine": 466
+          "line": 445,
+          "endLine": 468
         }
       ],
       "dependencies": [
@@ -619,132 +624,132 @@
         {
           "name": "save_planning_state",
           "line": 675,
-          "endLine": 891
+          "endLine": 937
         },
         {
           "name": "RefreshPreviewStale",
-          "line": 894,
-          "endLine": 895
+          "line": 940,
+          "endLine": 941
         },
         {
           "name": "production_refresh_inputs",
-          "line": 901,
-          "endLine": 907
+          "line": 947,
+          "endLine": 953
         },
         {
           "name": "RefreshPreviewStale",
-          "line": 910,
-          "endLine": 911
+          "line": 956,
+          "endLine": 957
         },
         {
           "name": "production_refresh_inputs",
-          "line": 917,
-          "endLine": 923
+          "line": 963,
+          "endLine": 969
         },
         {
           "name": "replace_planning_state_from_production",
-          "line": 926,
-          "endLine": 1016
+          "line": 972,
+          "endLine": 1062
         },
         {
           "name": "demand_import_history",
-          "line": 1019,
-          "endLine": 1031
+          "line": 1065,
+          "endLine": 1077
         },
         {
           "name": "_demand_import_record",
-          "line": 1034,
-          "endLine": 1049
+          "line": 1080,
+          "endLine": 1095
         },
         {
           "name": "part",
-          "line": 1036,
-          "endLine": 1037
+          "line": 1082,
+          "endLine": 1083
         },
         {
           "name": "_insert_demand_import_history",
-          "line": 1052,
-          "endLine": 1060
+          "line": 1098,
+          "endLine": 1106
         },
         {
           "name": "save_demand_import_history",
-          "line": 1063,
-          "endLine": 1074
+          "line": 1109,
+          "endLine": 1120
         },
         {
           "name": "scenarios",
-          "line": 1077,
-          "endLine": 1080
+          "line": 1123,
+          "endLine": 1126
         },
         {
           "name": "scenario_summaries",
-          "line": 1083,
-          "endLine": 1107
+          "line": 1129,
+          "endLine": 1153
         },
         {
           "name": "scenario_record",
-          "line": 1110,
-          "endLine": 1115
+          "line": 1156,
+          "endLine": 1161
         },
         {
           "name": "revisions",
-          "line": 1118,
-          "endLine": 1121
+          "line": 1164,
+          "endLine": 1167
         },
         {
           "name": "app_update_record",
-          "line": 1124,
-          "endLine": 1134
+          "line": 1170,
+          "endLine": 1180
         },
         {
           "name": "merge_filter_platform_records",
-          "line": 1137,
-          "endLine": 1176
+          "line": 1183,
+          "endLine": 1222
         },
         {
           "name": "all_app_updates",
-          "line": 1179,
-          "endLine": 1182
-        },
-        {
-          "name": "load_shipped_app_updates",
-          "line": 1189,
+          "line": 1225,
           "endLine": 1228
         },
         {
+          "name": "load_shipped_app_updates",
+          "line": 1235,
+          "endLine": 1274
+        },
+        {
           "name": "sync_shipped_app_updates",
-          "line": 1231,
-          "endLine": 1256
+          "line": 1277,
+          "endLine": 1302
         },
         {
           "name": "app_user_role",
-          "line": 1259,
-          "endLine": 1265
+          "line": 1305,
+          "endLine": 1311
         },
         {
           "name": "app_user_area_roles",
-          "line": 1268,
-          "endLine": 1280
+          "line": 1314,
+          "endLine": 1326
         },
         {
           "name": "list_app_user_area_roles",
-          "line": 1283,
-          "endLine": 1295
+          "line": 1329,
+          "endLine": 1341
         },
         {
           "name": "set_app_user_area_role",
-          "line": 1298,
-          "endLine": 1319
+          "line": 1344,
+          "endLine": 1365
         },
         {
           "name": "feedback_record",
-          "line": 1322,
-          "endLine": 1335
+          "line": 1368,
+          "endLine": 1381
         },
         {
           "name": "all_feedback",
-          "line": 1338,
-          "endLine": 1341
+          "line": 1384,
+          "endLine": 1387
         }
       ],
       "dependencies": [
@@ -1108,28 +1113,28 @@
         },
         {
           "name": "_without",
-          "line": 36,
-          "endLine": 37
+          "line": 37,
+          "endLine": 38
         },
         {
           "name": "_rows",
-          "line": 40,
-          "endLine": 47
+          "line": 41,
+          "endLine": 48
         },
         {
           "name": "assert_user_configuration",
-          "line": 50,
-          "endLine": 190
+          "line": 51,
+          "endLine": 195
         },
         {
           "name": "_valid_rate",
-          "line": 133,
-          "endLine": 139
+          "line": 137,
+          "endLine": 143
         },
         {
           "name": "non_holiday_shifts",
-          "line": 172,
-          "endLine": 188
+          "line": 177,
+          "endLine": 193
         }
       ],
       "dependencies": [
@@ -2242,17 +2247,17 @@
         {
           "name": "parse_parameter_sheet",
           "line": 52,
-          "endLine": 121
+          "endLine": 124
         },
         {
           "name": "export_sheet",
-          "line": 125,
-          "endLine": 128
+          "line": 128,
+          "endLine": 131
         },
         {
           "name": "import_sheet",
-          "line": 132,
-          "endLine": 139
+          "line": 135,
+          "endLine": 142
         }
       ],
       "dependencies": [
@@ -2272,12 +2277,12 @@
         {
           "method": "POST",
           "path": "/export",
-          "line": 124
+          "line": 127
         },
         {
           "method": "POST",
           "path": "/import",
-          "line": 131
+          "line": 134
         }
       ],
       "source": "\"\"\"Editable assignment rates, priority and active state; separate from backup restore.\"\"\"\nfrom copy import deepcopy\nfrom io import BytesIO\nimport math\n\nfrom fastapi import APIRouter, Depends, File, HTTPException, UploadFile\nfrom fastapi.responses import Response\nfrom openpyxl import load_workbook\n\nfrom .auth import CurrentUser, current_user\nfrom .data_package import build_data_package, parse_data_package, DataPackageError, MAX_DATA_PACKAGE_BYTES, _append_rows\nfrom .input_permissions import PLANNER_DOWNSTREAM_PROCESSES\nfrom .models import DataPackagePayload\nfrom .production_area import production_area\n\nrouter = APIRouter(prefix=\"/api/parameter-sheet\", tags=[\"parameters\"])\nSHEET = \"Düzenlenebilir Hızlar\"\nHEADERS = [\"Ürün\", \"Proses kodu\", \"Tezgah\", \"Öncelik\", \"Durum\", \"Adet / vardiya\"]\n\n\ndef assignment_rows(data):\n    rates = {row[\"id\"]: row.get(\"rates\", {}) for row in data.get(\"machineRates\", [])}\n    rows = []\n    for product in data.get(\"products\", []):\n        code = product[\"product\"]\n        machines = next((rule[\"machines\"] for rule in data.get(\"preferences\", []) if rule.get(\"key\") == code), product.get(\"eligibleMachines\", product.get(\"alternativeMachines\", [])))\n        for rank, machine in enumerate(machines, 1):\n            rows.append([code, \"turning\", machine, rank, \"Pasif\" if machine in product.get(\"inactiveMachineIds\", []) else \"Aktif\", rates.get(machine, {}).get(code, 0)])\n    for product in (data.get(\"processMasterData\") or {}).get(\"products\", []):\n        for process in product.get(\"processes\", []):\n            if process[\"process\"] == \"turning\":\n                continue\n            for rank, resource in enumerate(process.get(\"resourcePriority\", []), 1):\n                rows.append([product[\"product\"], process[\"process\"], resource, rank, \"Pasif\" if resource in process.get(\"inactiveResourceIds\", []) else \"Aktif\", process.get(\"unitsPerShift\", {}).get(resource, 0)])\n    return rows\n\n\ndef build_parameter_sheet(data):\n    workbook = load_workbook(BytesIO(build_data_package(\"parameters\", data)))\n    sheet = workbook.create_sheet(SHEET, 0)\n    _append_rows(sheet, HEADERS, assignment_rows(data))\n    for row in sheet:\n        for cell in row:\n            if isinstance(cell.value, str):\n                cell.data_type = \"s\"\n    workbook.active = 0\n    buffer = BytesIO()\n    workbook.save(buffer)\n    return buffer.getvalue()\n\n\ndef parse_parameter_sheet(content, admin=False):\n    base = parse_data_package(content, \"parameters\")\n    if base.get(\"productionArea\", \"torna\") != production_area.get():\n        raise DataPackageError(\"Dosya başka bir üretim alanına ait.\")\n    workbook = load_workbook(BytesIO(content), read_only=True, data_only=False)\n    try:\n        if SHEET not in workbook.sheetnames:\n            raise DataPackageError(\"Düzenlenebilir parametre şablonunu kullanın.\")\n        sheet = workbook[SHEET]\n        if sheet.max_row > 50001 or sheet.max_column != len(HEADERS):\n            raise DataPackageError(\"Parametre tablosu en çok 50.000 satır ve altı sütun içerebilir.\")\n        values = sheet.iter_rows(values_only=True)\n        if list(next(values, [])) != HEADERS:\n            raise DataPackageError(\"Parametre sütun başlıklarını değiştirmeyin.\")\n        original = {tuple(row[:3]): row for row in assignment_rows(base)}\n        rows = {}\n        for line, raw in enumerate(values, 2):\n            if all(value is None for value in raw):\n                continue\n            row = list(raw)\n            key = tuple(row[:3])\n            if key not in original or key in rows:\n                raise DataPackageError(f\"Satır {line}: ürün, proses ve tezgah kimliğini değiştirmeyin veya çoğaltmayın.\")\n            priority, status, rate = row[3:]\n            if isinstance(priority, bool) or not isinstance(priority, (int, float)) or not math.isfinite(priority) or priority < 1 or priority != int(priority):\n                raise DataPackageError(f\"Satır {line}: öncelik pozitif tam sayı olmalıdır.\")\n            if status not in (\"Aktif\", \"Pasif\") or isinstance(rate, bool) or not isinstance(rate, (int, float)) or not math.isfinite(rate) or not 0 <= rate <= 1_000_000_000:\n                raise DataPackageError(f\"Satır {line}: durum Aktif/Pasif, hız 0–1.000.000.000 adet/vardiya olmalıdır. Formül kullanmayın.\")\n            if not admin and row != original[key]:\n                if key[1] not in ({\"turning\"} | PLANNER_DOWNSTREAM_PROCESSES):\n                    raise DataPackageError(\"Bu proses parametrelerini yalnız yönetici değiştirebilir.\")\n                if key[1] not in (\"turning\", \"drilling\", \"deburring\") and row[5] != original[key][5]:\n                    raise DataPackageError(\"Bu proses parametrelerini yalnız yönetici değiştirebilir.\")\n            rows[key] = row\n        if rows.keys() != original.keys():\n            raise DataPackageError(\"Atama satırı silinemez. Kullanılmayacak atamayı Pasif yapın.\")\n        groups = {}\n        for row in rows.values():\n            groups.setdefault(tuple(row[:2]), []).append(row)\n        data = deepcopy(base)\n        changes = []\n        for (code, process), group in groups.items():\n            group.sort(key=lambda row: row[3])\n            if [row[3] for row in group] != list(range(1, len(group) + 1)):\n                raise DataPackageError(f\"{code} / {process}: öncelikler 1'den başlayıp tekrarsız ilerlemelidir.\")\n            changed = [row for row in group if row != original[tuple(row[:3])]]\n            if not changed:\n                continue\n            changes.extend({\"product\": row[0], \"process\": row[1], \"resource\": row[2], \"before\": original[tuple(row[:3])][3:], \"after\": row[3:]} for row in changed)\n            ids = [row[2] for row in group]\n            inactive = [row[2] for row in group if row[4] == \"Pasif\"]\n            if base.get(\"productionArea\") == \"cubuk-filtre\" and ids:\n                old_inactive = [row[2] for row in group if original[tuple(row[:3])][4] == \"Pasif\"]\n                if len(ids) - len(old_inactive) >= 1 and len(ids) - len(inactive) == 0:\n                    raise DataPackageError(f\"{code} / {process}: en az bir aktif kaynak kalmalıdır.\")\n            if process == \"turning\":\n                product = next(row for row in data[\"products\"] if row[\"product\"] == code)\n                product.update(eligibleMachines=ids, alternativeMachines=ids, generalMachine=ids[0], inactiveMachineIds=inactive)\n                preference = next((row for row in data[\"preferences\"] if row[\"key\"] == code), None)\n                if preference is None:\n                    data[\"preferences\"].append({\"key\": code, \"machines\": ids, \"ruleType\": \"Ürün parametresi\", \"description\": \"Excel şablonundaki tezgah sırası\", \"source\": \"Web Parametreleri\"})\n                else:\n                    preference[\"machines\"] = ids\n                for row in group:\n                    next(machine for machine in data[\"machineRates\"] if machine[\"id\"] == row[2])[\"rates\"][code] = row[5]\n            else:\n                product = next(row for row in data[\"processMasterData\"][\"products\"] if row[\"product\"] == code)\n                parameter = next(row for row in product[\"processes\"] if row[\"process\"] == process)\n                parameter.update(resourcePriority=ids, inactiveResourceIds=inactive)\n                parameter.setdefault(\"unitsPerShift\", {}).update({row[2]: row[5] for row in group})\n        return {\"base\": base, \"data\": data, \"changes\": changes}\n    finally:\n        workbook.close()\n\n\n@router.post(\"/export\")\ndef export_sheet(payload: DataPackagePayload, _: CurrentUser = Depends(current_user)):\n    if payload.scope != \"parameters\" or not isinstance(payload.data, dict) or payload.data.get(\"productionArea\", \"torna\") != production_area.get():\n        raise HTTPException(422, \"Bu alanın parametrelerini seçin.\")\n    return Response(build_parameter_sheet(payload.data), media_type=\"application/vnd.openxmlformats-officedocument.spreadsheetml.sheet\", headers={\"Content-Disposition\": 'attachment; filename=\"Selsa_Parametre_Duzenleme.xlsx\"'})\n\n\n@router.post(\"/import\")\nasync def import_sheet(file: UploadFile = File(...), user: CurrentUser = Depends(current_user)):\n    if not file.filename or not file.filename.lower().endswith(\".xlsx\"):\n        raise HTTPException(422, \"Bir .xlsx şablonu seçin.\")\n    content = await file.read(MAX_DATA_PACKAGE_BYTES + 1)\n    try:\n        return parse_parameter_sheet(content, user.is_admin)\n    except (DataPackageError, ValueError, KeyError, TypeError) as error:\n        raise HTTPException(422, str(error)) from error\n"
@@ -3198,7 +3203,7 @@
         {
           "name": "validate_stock_planning",
           "line": 21,
-          "endLine": 100
+          "endLine": 102
         }
       ],
       "dependencies": [
@@ -4307,8 +4312,8 @@
       "source": "import type { PlanningSeed } from \"@/lib/planning\";\nimport type { ProcessKind } from \"@/lib/process-master-data\";\n\nexport type MachineModelKind = \"lathe\" | \"drill\" | \"deburr\" | \"grinder\" | \"mill\" | \"inspection\";\n// Visual state only; planned maintenance has no state of its own yet (rule still open).\nexport type MachineDisplayState = \"running\" | \"idle\" | \"passive\";\n\nconst KIND_BY_PROCESS: Record<ProcessKind, MachineModelKind> = {\n  turning: \"lathe\",\n  drilling: \"drill\",\n  deburring: \"deburr\",\n  \"diameter-grinding\": \"grinder\",\n  \"form-grinding\": \"grinder\",\n  milling: \"mill\",\n  gtm: \"mill\",\n  gkm: \"inspection\",\n  measuring: \"inspection\",\n  \"final-inspection\": \"inspection\",\n  \"filter-visual\": \"inspection\",\n};\n\nexport function machineModelKind(process: ProcessKind): MachineModelKind {\n  return KIND_BY_PROCESS[process] ?? \"lathe\";\n}\n\n// One model per operation (process card). It runs when any of its machines has a\n// current job, idles when at least one is active, and is gray when none are active.\nexport function operationDisplayState(machines: { active: boolean; hasCurrentJob: boolean }[]): MachineDisplayState {\n  if (machines.some((machine) => machine.active && machine.hasCurrentJob)) return \"running\";\n  return machines.some((machine) => machine.active) ? \"idle\" : \"passive\";\n}\n\nexport const MACHINE_DISPLAY_STATE_LABEL: Record<MachineDisplayState, string> = {\n  running: \"En az bir tezgahta mevcut üretim var\",\n  idle: \"Aktif tezgahlarda mevcut üretim yok\",\n  passive: \"Aktif tezgah yok\",\n};\n\nexport type ProcessMachineCounts = { running: number; idle: number; passive: number; total: number };\n\nfunction processMachines(seed: PlanningSeed, process: ProcessKind) {\n  if (process === \"turning\") return seed.machines.map((machine) => ({ active: machine.active, hasCurrentJob: Boolean(machine.currentJob?.product) }));\n  const currentJobs = seed.processCurrentJobs ?? [];\n  return (seed.processMasterData?.resources ?? []).filter((resource) => resource.process === process).map((resource) => ({\n    active: resource.active && resource.defaultShifts > 0,\n    hasCurrentJob: currentJobs.some((job) => job.process === process && job.resourceId === resource.id),\n  }));\n}\n\nexport function processDisplayState(seed: PlanningSeed, process: ProcessKind): MachineDisplayState {\n  return operationDisplayState(processMachines(seed, process));\n}\n\n// Counts behind the 3D Atölye labels: \"üretimde\" = active with Mevcut üretim, \"boşta\" = active\n// without one, \"pasif\" = Planlamada aktif off (or 0 shifts outside Torna).\nexport function processMachineCounts(seed: PlanningSeed, process: ProcessKind): ProcessMachineCounts {\n  const machines = processMachines(seed, process);\n  const running = machines.filter((machine) => machine.active && machine.hasCurrentJob).length;\n  const idle = machines.filter((machine) => machine.active && !machine.hasCurrentJob).length;\n  return { running, idle, passive: machines.length - running - idle, total: machines.length };\n}\n"
     },
     "frontend/components/machine-model/machine-scene.ts": {
-      "sha256": "9b80ac6792b421384b3321b630b66ad4169f4b161599f5cf321aed60d3da430d",
-      "lines": 481,
+      "sha256": "5c03ce81081d27f803a224da132433f1847ec1ce0c2aad2cd8327973e3f8e099",
+      "lines": 531,
       "symbols": [
         {
           "name": "Vec3",
@@ -4332,83 +4337,83 @@
         },
         {
           "name": "LIGHT_ON",
-          "line": 21
+          "line": 27
         },
         {
           "name": "LIGHT_OFF",
-          "line": 22
+          "line": 28
         },
         {
           "name": "canvasTexture",
-          "line": 25
+          "line": 31
         },
         {
           "name": "sharedTextures",
-          "line": 34
+          "line": 40
         },
         {
           "name": "createBuilder",
-          "line": 56
+          "line": 62
         },
         {
           "name": "Builder",
-          "line": 116
+          "line": 134
         },
         {
           "name": "MODELS",
-          "line": 118
+          "line": 136
         },
         {
           "name": "build",
-          "line": 283
+          "line": 333
         },
         {
           "name": "applyState",
-          "line": 295
+          "line": 345
         },
         {
           "name": "createStage",
-          "line": 307
+          "line": 357
         },
         {
           "name": "disposeObject",
-          "line": 334
+          "line": 384
         },
         {
           "name": "thumbCache",
-          "line": 341
+          "line": 391
         },
         {
           "name": "renderMachineImage",
-          "line": 342
+          "line": 392
         },
         {
           "name": "reducedMotion",
-          "line": 362
+          "line": 412
         },
         {
           "name": "mountRenderer",
-          "line": 365
+          "line": 415
         },
         {
           "name": "startLoop",
-          "line": 373
+          "line": 423
         },
         {
           "name": "LiveScene",
-          "line": 383
+          "line": 433
         },
         {
           "name": "createMachineViewer",
-          "line": 385
+          "line": 435
         },
         {
           "name": "WorkshopItem",
-          "line": 411
+          "line": 461
         },
         {
           "name": "createWorkshop",
-          "line": 414
+          "line": 464
         }
       ],
       "dependencies": [
@@ -4417,7 +4422,7 @@
         "three/examples/jsm/controls/OrbitControls.js"
       ],
       "endpoints": [],
-      "source": "// three.js models for the operation cards and the 3D Atölye (Tezgahlar, Parametreler,\n// Tezgah dolulukları). Visual only: it reads a model kind and a display state and never\n// touches planning data. Loaded lazily from ProcessModelImage.tsx / WorkshopDialog.tsx.\nimport * as THREE from \"three\";\nimport { OrbitControls } from \"three/examples/jsm/controls/OrbitControls.js\";\nimport type { MachineDisplayState, MachineModelKind } from \"./machine-model-kind\";\n\ntype Vec3 = [number, number, number];\ntype Update = (a: number, t: number, running: boolean) => void;\ntype Built = { group: THREE.Group; update: Update; lights: THREE.MeshStandardMaterial[]; materials: THREE.Material[] };\n\ntype MaterialDef = { c: number; r?: number; m?: number; glass?: boolean; map?: \"screen\" | \"hazard\"; e?: number; ei?: number };\nconst DEF: Record<string, MaterialDef> = {\n  body: { c: 0xf3f1eb, r: 0.55 }, body2: { c: 0xdedbd2, r: 0.6 }, acc: { c: 0xe2572a, r: 0.42 }, accD: { c: 0xb9461f, r: 0.5 },\n  dark: { c: 0x4c4b46, r: 0.5, m: 0.3 }, steel: { c: 0xc4c8cb, r: 0.28, m: 0.85 }, part: { c: 0xd9ae45, r: 0.3, m: 0.8 },\n  rubber: { c: 0x2c2c2a, r: 0.9 }, belt: { c: 0x262624, r: 0.95 }, brush: { c: 0x7b5c3d, r: 0.95 }, wheel: { c: 0xd6d1c3, r: 0.9 },\n  red: { c: 0xd8433a, r: 0.4 }, green: { c: 0x41a85a, r: 0.4 }, white: { c: 0xffffff, r: 0.5 }, slot: { c: 0x6d7276, r: 0.5, m: 0.5 },\n  hose: { c: 0x3f86b8, r: 0.35 }, glass: { c: 0xcfe5ef, glass: true }, screen: { c: 0xffffff, r: 0.4, map: \"screen\", e: 0xffffff, ei: 0.7 },\n  hazard: { c: 0xffffff, r: 0.6, map: \"hazard\" }, ring: { c: 0xeaf6ff, e: 0xbfe6ff, ei: 1.2 },\n};\nconst LIGHT_ON = [0x41c062, 0xf4b02a];\nconst LIGHT_OFF = [0x4f6656, 0x6f6248, 0x6e4642];\n\nlet textures: { screen: THREE.Texture; hazard: THREE.Texture } | null = null;\nfunction canvasTexture(w: number, h: number, draw: (g: CanvasRenderingContext2D) => void) {\n  const canvas = document.createElement(\"canvas\");\n  canvas.width = w; canvas.height = h;\n  draw(canvas.getContext(\"2d\")!);\n  const texture = new THREE.CanvasTexture(canvas);\n  texture.colorSpace = THREE.SRGBColorSpace;\n  texture.anisotropy = 4;\n  return texture;\n}\nfunction sharedTextures() {\n  if (textures) return textures;\n  const screen = canvasTexture(256, 160, (g) => {\n    g.fillStyle = \"#1b2f40\"; g.fillRect(0, 0, 256, 160);\n    g.strokeStyle = \"#6fb7e0\"; g.lineWidth = 4; g.beginPath();\n    for (let i = 0; i <= 12; i++) { const x = 16 + i * 18, y = 96 - 30 * Math.abs(Math.sin(i * 1.3)); if (i) g.lineTo(x, y); else g.moveTo(x, y); }\n    g.stroke();\n    g.fillStyle = \"#3e6b8c\"; for (let i = 0; i < 5; i++) g.fillRect(16 + i * 26, 128, 18, 18);\n    g.fillStyle = \"#41c062\"; g.fillRect(190, 16, 50, 26);\n    g.fillStyle = \"#9fd0ee\"; g.fillRect(16, 16, 120, 8); g.fillRect(16, 32, 80, 8);\n  });\n  const hazard = canvasTexture(256, 32, (g) => {\n    g.fillStyle = \"#2e2e2b\"; g.fillRect(0, 0, 256, 32); g.fillStyle = \"#f0b429\";\n    for (let x = -32; x < 288; x += 32) { g.beginPath(); g.moveTo(x, 32); g.lineTo(x + 16, 32); g.lineTo(x + 32, 0); g.lineTo(x + 16, 0); g.fill(); }\n  });\n  hazard.wrapS = THREE.RepeatWrapping; hazard.repeat.set(6, 1);\n  textures = { screen, hazard };\n  return textures;\n}\n\n// Builder context. Coordinates are in \"plan\" space: x along the machine, y toward the\n// viewer, z up. They are converted to three.js space (y up) in one place.\nfunction createBuilder() {\n  const cache: Record<string, THREE.Material> = {};\n  const materials: THREE.Material[] = [];\n  let parent = new THREE.Group();\n  const root = parent;\n  const material = (key: string) => {\n    if (cache[key]) return cache[key];\n    const d = DEF[key];\n    const tex = d.map ? sharedTextures()[d.map] : null;\n    const m = d.glass\n      ? new THREE.MeshPhysicalMaterial({ color: d.c, transparent: true, opacity: 0.22, roughness: 0.05, metalness: 0, depthWrite: false })\n      : new THREE.MeshStandardMaterial({ color: d.c, roughness: d.r ?? 0.6, metalness: d.m ?? 0, map: tex, emissive: d.e ?? 0, emissiveIntensity: d.ei ?? 0, emissiveMap: d.e && tex ? tex : null });\n    m.userData.orig = m.color.clone();\n    m.userData.ei = d.ei ?? 0;\n    cache[key] = m; materials.push(m);\n    return m;\n  };\n  const add = <T extends THREE.Object3D>(o: T) => { o.traverse((c) => { c.castShadow = true; c.receiveShadow = true; }); parent.add(o); return o; };\n  const mesh = (geometry: THREE.BufferGeometry, key: string) => add(new THREE.Mesh(geometry, material(key)));\n  const B = (x: number, y: number, z: number, w: number, d: number, h: number, k: string) => { const m = mesh(new THREE.BoxGeometry(w, h, d), k); m.position.set(x + w / 2, z + h / 2, y + d / 2); return m; };\n  const Bc = (x: number, y: number, z: number, w: number, d: number, h: number, k: string) => B(x - w / 2, y - d / 2, z - h / 2, w, d, h, k);\n  const Cy = (ax: \"x\" | \"y\" | \"z\", x: number, y: number, z: number, r: number, len: number, k: string, seg = 28) => {\n    const m = mesh(new THREE.CylinderGeometry(r, r, len, seg), k);\n    if (ax === \"z\") m.position.set(x, z + len / 2, y);\n    else if (ax === \"x\") { m.rotation.z = Math.PI / 2; m.position.set(x + len / 2, z, y); }\n    else { m.rotation.x = Math.PI / 2; m.position.set(x, z, y + len / 2); }\n    return m;\n  };\n  const FY = (y: number, x1: number, z1: number, x2: number, z2: number, k: string) => { const m = mesh(new THREE.PlaneGeometry(x2 - x1, z2 - z1), k); m.position.set((x1 + x2) / 2, (z1 + z2) / 2, y + 0.012); return m; };\n  const FX = (x: number, y1: number, z1: number, y2: number, z2: number, k: string) => { const m = mesh(new THREE.PlaneGeometry(y2 - y1, z2 - z1), k); m.rotation.y = Math.PI / 2; m.position.set(x + 0.012, (z1 + z2) / 2, (y1 + y2) / 2); return m; };\n  const FZ = (z: number, x1: number, y1: number, x2: number, y2: number, k: string) => { const m = mesh(new THREE.PlaneGeometry(x2 - x1, y2 - y1), k); m.rotation.x = -Math.PI / 2; m.position.set((x1 + x2) / 2, z + 0.012, (y1 + y2) / 2); return m; };\n  const Tube = (pts: Vec3[], k: string, r: number) => mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts.map(([x, y, z]) => new THREE.Vector3(x, z, y))), 24, r, 8, false), k);\n  const Grp = (x: number, y: number, z: number) => { const g = new THREE.Group(); g.position.set(x, z, y); parent.add(g); return g; };\n  const within = (g: THREE.Group, fn: () => void) => { const previous = parent; parent = g; fn(); parent = previous; };\n  const enclosure = (x0: number, y0: number, z0: number, w: number, d: number, h: number, k: string, [x1, x2, z1, z2]: [number, number, number, number]) => {\n    const t = 0.12, yf = y0 + d - t;\n    B(x0, y0, z0, w, t, h, k); B(x0, y0, z0, t, d, h, k); B(x0 + w - t, y0, z0, t, d, h, k); B(x0, y0, z0 + h - t, w, d, t, k);\n    B(x0 + t, y0 + t, z0 + t, w - 2 * t, 0.03, h - 2 * t, \"dark\");\n    B(x0, yf, z0, w, t, z1 - z0, k); B(x0, yf, z2, w, t, z0 + h - z2, k); B(x0, yf, z1, x1 - x0, t, z2 - z1, k); B(x2, yf, z1, x0 + w - x2, t, z2 - z1, k);\n    B(x1, y0 + d - 0.07, z1, x2 - x1, 0.03, z2 - z1, \"glass\");\n  };\n  const frame = (x1: number, x2: number, z1: number, z2: number, y: number, k: string) => {\n    const b = 0.14;\n    B(x1 - b, y, z1 - b, x2 - x1 + 2 * b, 0.07, b, k); B(x1 - b, y, z2, x2 - x1 + 2 * b, 0.07, b, k);\n    B(x1 - b, y, z1, b, 0.07, z2 - z1, k); B(x2, y, z1, b, 0.07, z2 - z1, k);\n  };\n  const stack = (x: number, y: number, z: number) => {\n    Cy(\"z\", x, y, z, 0.07, 0.7, \"steel\");\n    const lights = [0, 1, 2].map((i) => {\n      const m = new THREE.MeshStandardMaterial({ color: LIGHT_OFF[i], roughness: 0.3, emissive: LIGHT_ON[i] ?? 0xee4038, emissiveIntensity: 0 });\n      const segment = new THREE.Mesh(new THREE.CylinderGeometry(0.22, 0.22, 0.32, 24), m);\n      segment.position.set(x, z + 0.86 + i * 0.34, y); add(segment); materials.push(m);\n      return m;\n    });\n    Cy(\"z\", x, y, z + 1.72, 0.2, 0.08, \"dark\");\n    return lights;\n  };\n  const fan = (x: number, y: number, z: number, r: number) => { const g = Grp(x, y, z); within(g, () => { Bc(0, 0, 0.03, r * 1.6, 0.12, 0.06, \"steel\"); Bc(0, 0, 0.03, 0.12, r * 1.6, 0.06, \"steel\"); }); return g; };\n  return { root, materials, material, add, B, Bc, Cy, FY, FX, FZ, Tube, Grp, within, enclosure, frame, stack, fan };\n}\ntype Builder = ReturnType<typeof createBuilder>;\n\nconst MODELS: Record<MachineModelKind, (b: Builder) => { update: Update; lights: THREE.MeshStandardMaterial[] }> = {\n  lathe(b) {\n    const { B, Bc, Cy, FY, FX, Tube, Grp, within } = b;\n    B(-5.4, 1.75, 0, 0.4, 0.7, 1.3, \"dark\"); B(-2.2, 1.75, 0, 0.4, 0.7, 1.3, \"dark\"); B(-5.8, 1.6, 1.3, 5.8, 1.0, 0.35, \"dark\");\n    Cy(\"x\", -5.8, 2.1, 2.05, 0.38, 5.8, \"body2\");\n    const pusher = B(-5.4, 1.85, 2.38, 0.7, 0.5, 0.3, \"acc\");\n    B(0, 0, 0, 7.2, 4, 1, \"dark\"); FY(4, 0.5, 0.2, 3.4, 0.8, \"rubber\"); B(1.6, 4.0, 0.45, 0.7, 0.08, 0.1, \"steel\");\n    b.enclosure(0, 0, 1, 7.2, 4, 3.3, \"body\", [1.0, 4.7, 1.75, 3.7]); B(0, 0, 4.3, 7.2, 4, 0.28, \"acc\"); b.frame(1.0, 4.7, 1.75, 3.7, 4.0, \"acc\");\n    B(0.15, 1.0, 1.12, 0.85, 2.6, 2.9, \"steel\");\n    const chuck = Grp(1.0, 2.4, 2.65);\n    within(chuck, () => { Cy(\"x\", 0, 0, 0, 0.55, 0.45, \"steel\"); for (let k = 0; k < 3; k++) { const th = k * 2.094; Bc(0.5, 0.32 * Math.cos(th), 0.32 * Math.sin(th), 0.14, 0.2, 0.2, \"dark\"); } });\n    Cy(\"x\", 1.45, 2.4, 2.65, 0.17, 1.7, \"part\"); B(2.6, 1.7, 1.12, 1.1, 1.3, 1.1, \"dark\"); B(2.95, 2.2, 2.22, 0.3, 0.4, 0.24, \"steel\");\n    Tube([[2.0, 2.0, 3.95], [2.3, 2.2, 3.3], [2.55, 2.4, 2.9]], \"hose\", 0.05);\n    B(4.85, 4.0, 2.3, 0.1, 0.14, 0.9, \"dark\");\n    for (let i = 0; i < 5; i++) FX(7.2, 0.5, 1.6 + i * 0.28, 2.2, 1.72 + i * 0.28, \"slot\");\n    FX(7.2, 0.4, 3.4, 1.6, 3.95, \"white\"); FX(7.21, 0.4, 3.4, 1.6, 3.52, \"acc\");\n    B(7.2, 2.8, 1.2, 1.3, 1.0, 2.9, \"body2\"); FY(3.8, 7.35, 2.95, 8.35, 3.9, \"screen\");\n    B(7.4, 3.8, 2.3, 0.25, 0.06, 0.25, \"green\"); B(7.8, 3.8, 2.3, 0.25, 0.06, 0.25, \"acc\"); Cy(\"y\", 8.2, 3.8, 1.9, 0.17, 0.14, \"red\");\n    const lights = b.stack(6.6, 0.5, 4.58);\n    return { lights, update(a) { pusher.position.x = -5.05 + ((Math.sin(a * 0.8) + 1) / 2) * 4.2; chuck.rotation.x = a * 9; } };\n  },\n  drill(b) {\n    const { B, Cy, FY, FX, FZ, Tube, Grp, within } = b;\n    B(0, 0, 0, 4.6, 5.6, 0.8, \"body2\"); FZ(0.8, 0.4, 4.4, 4.2, 5.3, \"slot\");\n    B(0.9, 0.2, 0.8, 1.7, 1.4, 6.0, \"acc\"); FY(1.6, 1.15, 0.8, 1.35, 6.8, \"accD\"); FY(1.6, 2.15, 0.8, 2.35, 6.8, \"accD\");\n    B(2.6, 0.5, 2.4, 0.5, 0.9, 1.3, \"body2\"); FX(3.1, 0.6, 2.9, 1.3, 3.5, \"screen\");\n    B(1.0, 1.6, 0.8, 1.5, 0.9, 1.8, \"dark\"); B(0.4, 1.9, 2.6, 3.6, 3.0, 0.42, \"steel\");\n    for (const x of [1.0, 2.0, 3.0]) B(x - 0.04, 2.0, 3.02, 0.08, 2.8, 0.012, \"slot\");\n    B(1.8, 2.4, 3.02, 0.45, 1.5, 0.55, \"dark\"); B(2.25, 2.55, 3.02, 1.1, 1.0, 0.42, \"part\"); B(3.35, 2.4, 3.02, 0.45, 1.5, 0.55, \"dark\");\n    B(0.6, 1.2, 5.0, 3.4, 2.3, 1.9, \"body\"); FY(3.5, 0.6, 6.6, 4.0, 6.85, \"acc\"); FY(3.5, 0.9, 5.3, 1.9, 5.7, \"white\");\n    Cy(\"z\", 1.7, 2.2, 6.9, 0.62, 1.1, \"dark\");\n    const fan = b.fan(1.7, 2.2, 8.0, 0.55);\n    Cy(\"z\", 2.8, 3.05, 4.4, 0.42, 0.6, \"steel\");\n    const quill = Grp(2.8, 3.05, 4.4);\n    within(quill, () => { Cy(\"z\", 0, 0, -0.8, 0.22, 0.82, \"steel\"); Cy(\"z\", 0, 0, -1.18, 0.27, 0.38, \"dark\"); Cy(\"z\", 0, 0, -1.75, 0.06, 0.57, \"dark\"); });\n    Tube([[1.6, 3.5, 5.1], [1.8, 3.9, 4.5], [2.3, 3.7, 3.9], [2.55, 3.35, 3.6]], \"hose\", 0.06);\n    Cy(\"x\", 4.0, 2.35, 5.8, 0.16, 0.35, \"steel\");\n    const wheel = Grp(4.3, 2.35, 5.8);\n    within(wheel, () => {\n      const rim = new THREE.Mesh(new THREE.TorusGeometry(0.75, 0.05, 8, 40), b.material(\"dark\")); rim.rotation.y = Math.PI / 2; b.add(rim);\n      for (let k = 0; k < 3; k++) { const pivot = new THREE.Group(); pivot.rotation.x = k * 2.094; const spoke = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.06, 0.75), b.material(\"dark\")); spoke.position.z = 0.375; pivot.add(spoke); b.add(pivot); }\n    });\n    const lights = b.stack(3.6, 1.5, 6.9);\n    return { lights, update(a) { quill.position.y = 5.2 - ((Math.sin(a * 2) + 1) / 2) * 0.8; fan.rotation.y = a * 12; wheel.rotation.x = a * 1.5; } };\n  },\n  deburr(b) {\n    const { B, Bc, Cy, FY, FX, FZ, Grp, within } = b;\n    B(0, 0, 0, 6.2, 4, 1.6, \"body2\"); FY(4, 0.3, 0.2, 3.0, 1.4, \"body\"); FY(4, 3.2, 0.2, 5.9, 1.4, \"body\");\n    B(2.7, 4.0, 0.6, 0.08, 0.1, 0.4, \"dark\"); B(3.4, 4.0, 0.6, 0.08, 0.1, 0.4, \"dark\");\n    b.enclosure(0, 0, 1.6, 6.2, 4, 2.4, \"body\", [0.5, 5.7, 1.9, 3.75]); b.frame(0.5, 5.7, 1.9, 3.75, 4.0, \"acc\");\n    B(0.12, 2.0, 1.72, 5.96, 1.2, 0.25, \"belt\");\n    const parts = [0, 1, 2, 3].map(() => B(0, 2.3, 1.97, 0.7, 0.6, 0.3, \"part\"));\n    const brush = Grp(0.4, 2.6, 2.85);\n    within(brush, () => { Cy(\"x\", 0, 0, 0, 0.48, 5.0, \"brush\"); for (let i = 0; i < 6; i++) for (let k = 0; k < 6; k++) { const th = k * 1.047 + i * 0.5; Bc(0.4 + i * 0.85, 0.52 * Math.cos(th), 0.52 * Math.sin(th), 0.3, 0.14, 0.14, \"rubber\"); } });\n    B(0, 0, 4.0, 6.2, 4, 0.35, \"acc\"); for (let i = 0; i < 7; i++) B(1 + i * 0.35, 2.2, 4.35, 0.08, 1.2, 0.025, \"accD\");\n    Cy(\"z\", 4.9, 0.9, 4.35, 0.42, 1.5, \"steel\"); Cy(\"z\", 4.9, 0.9, 5.85, 0.62, 0.16, \"dark\");\n    FX(6.2, 0.4, 2.5, 1.7, 3.6, \"screen\"); B(6.2, 2.1, 3.0, 0.06, 0.3, 0.3, \"green\"); B(6.2, 2.6, 3.0, 0.06, 0.3, 0.3, \"red\");\n    B(8.4, 1.4, 0, 0.3, 0.3, 1.3, \"dark\"); B(8.4, 2.5, 0, 0.3, 0.3, 1.3, \"dark\"); B(6.2, 1.2, 1.3, 2.8, 1.8, 0.3, \"steel\"); FZ(1.6, 6.25, 1.3, 8.95, 2.9, \"belt\");\n    const infeed = [0, 1].map(() => B(0, 1.55, 1.61, 0.55, 1.0, 0.3, \"part\"));\n    const lights = b.stack(5.7, 0.4, 4.35);\n    return {\n      lights,\n      update(a) {\n        parts.forEach((p, k) => { p.position.x = ((a * 0.9 + k * 1.4) % 5.4) + 0.55; });\n        brush.rotation.x = a * 7;\n        infeed.forEach((p, k) => { const x = 8.4 - ((a * 0.8 + k * 1.4) % 2.8); p.position.x = x + 0.27; p.visible = x > 6.2; });\n      },\n    };\n  },\n  grinder(b) {\n    const { B, Bc, Cy, FY, FX, FZ, Tube, Grp, within } = b;\n    B(0, 0, 0, 10, 4.6, 1.6, \"body\"); FY(4.6, 0, 1.05, 10, 1.35, \"acc\"); FZ(1.6, 0.3, 4.05, 9.7, 4.4, \"rubber\");\n    B(0.4, 2.7, 1.6, 9.2, 0.1, 0.05, \"slot\"); B(0.4, 3.8, 1.6, 9.2, 0.1, 0.05, \"slot\");\n    B(3.5, 0.1, 1.6, 3.6, 2.1, 0.5, \"dark\"); B(3.7, 0.1, 2.1, 3.2, 1.8, 2.5, \"acc\"); FX(6.9, 0.3, 3.3, 1.5, 4.2, \"white\");\n    Cy(\"z\", 5.3, 0.9, 4.6, 0.65, 0.8, \"dark\");\n    const fan = b.fan(5.3, 0.9, 5.4, 0.55);\n    Cy(\"y\", 5.3, 1.9, 3.05, 0.25, 0.7, \"steel\");\n    const wheel = Grp(5.3, 2.6, 3.05);\n    within(wheel, () => { Cy(\"y\", 0, 0, 0, 1.0, 0.45, \"wheel\", 48); Cy(\"y\", 0, 0.45, 0, 0.3, 0.1, \"steel\"); for (let k = 0; k < 4; k++) Bc(0.55 * Math.cos(k * 1.57), 0.47, 0.55 * Math.sin(k * 1.57), 0.1, 0.06, 0.1, \"dark\"); });\n    B(4.1, 2.45, 3.3, 2.4, 0.8, 0.95, \"accD\");\n    Tube([[4.5, 2.2, 4.4], [4.8, 2.9, 4.0], [5.1, 3.3, 3.35]], \"hose\", 0.06);\n    const table = Grp(0, 0, 0);\n    within(table, () => {\n      B(0, 2.6, 1.6, 8, 1.4, 0.35, \"steel\"); B(0.15, 2.65, 1.95, 1.3, 1.3, 1.4, \"dark\"); FY(3.95, 0.3, 2.9, 1.3, 3.15, \"acc\");\n      Cy(\"x\", 1.45, 3.3, 2.85, 0.26, 0.22, \"steel\"); Cy(\"x\", 1.67, 3.3, 2.85, 0.2, 4.9, \"part\"); Cy(\"x\", 6.4, 3.3, 2.85, 0.12, 0.2, \"steel\"); B(6.6, 2.75, 1.95, 1.1, 1.1, 1.25, \"dark\");\n    });\n    const sparkMaterial = new THREE.MeshStandardMaterial({ color: 0xffb347, emissive: 0xff8a1e, emissiveIntensity: 1.5 });\n    b.materials.push(sparkMaterial);\n    const sparks = Array.from({ length: 10 }, () => { const s = new THREE.Mesh(new THREE.SphereGeometry(0.04, 6, 6), sparkMaterial); b.root.add(s); return s; });\n    B(10, 0.5, 0, 1.7, 3.3, 4.2, \"body2\"); FY(3.8, 10.2, 2.7, 11.5, 3.8, \"screen\");\n    B(10.25, 3.8, 2.2, 0.25, 0.06, 0.25, \"green\"); B(10.65, 3.8, 2.2, 0.25, 0.06, 0.25, \"acc\"); Cy(\"y\", 11.2, 3.8, 1.8, 0.17, 0.14, \"red\");\n    for (let i = 0; i < 4; i++) FX(11.7, 0.9, 0.6 + i * 0.26, 2.6, 0.72 + i * 0.26, \"slot\");\n    const lights = b.stack(10.5, 0.9, 4.2);\n    return {\n      lights,\n      update(a, t, running) {\n        table.position.x = 0.4 + ((Math.sin(a * 0.9) + 1) / 2) * 1.6;\n        wheel.rotation.z = -a * 10; fan.rotation.y = a * 12;\n        sparks.forEach((s, k) => {\n          s.visible = running;\n          const u = (t * 2.2 + k * 0.1) % 1, th = k * 0.7 + Math.floor(t * 2.2 + k * 0.1) * 1.3;\n          s.position.set(5.3 + Math.cos(th) * u * 1.4, 3.05 - u * u * 1.6 + u * 0.5, 3.15 + u * 1.2 + Math.sin(th) * 0.3);\n        });\n      },\n    };\n  },\n  mill(b) {\n    const { B, Bc, Cy, FY, Grp, within } = b;\n    B(0, 0, 0, 8.2, 6.2, 1.2, \"body\"); FY(6.2, 0.2, 0.15, 8.0, 0.42, \"hazard\");\n    B(1.0, 1.6, 1.2, 6.2, 4.0, 0.3, \"steel\"); for (const y of [1.95, 4.0, 4.8]) B(1.2, y, 1.5, 5.8, 0.08, 0.012, \"slot\");\n    B(1.5, 2.2, 1.5, 5.2, 1.3, 0.4, \"dark\"); for (let k = 0; k < 3; k++) Cy(\"x\", 1.6, 2.45 + k * 0.4, 2.06, 0.16, 5.0, \"part\");\n    const groove = B(1.6, 2.8, 2.19, 1, 0.1, 0.05, \"rubber\");\n    B(0.2, 0.2, 1.2, 1.0, 1.2, 4.6, \"acc\"); B(7.0, 0.2, 1.2, 1.0, 1.2, 4.6, \"acc\"); B(0.2, 0.2, 5.8, 7.8, 1.2, 1.0, \"acc\"); FY(1.4, 0.3, 6.15, 7.9, 6.35, \"steel\");\n    const chain = Array.from({ length: 16 }, (_, i) => B(0.5 + i * 0.42, 0.55, 6.8, 0.34, 0.5, 0.22, \"dark\"));\n    const carriage = Grp(0, 0, 0);\n    let cutter = new THREE.Group();\n    within(carriage, () => {\n      B(0, 1.4, 4.4, 1.5, 1.9, 2.2, \"dark\"); FY(3.3, 0.2, 5.9, 1.3, 6.25, \"acc\");\n      Cy(\"z\", 0.75, 2.35, 6.6, 0.42, 0.8, \"steel\"); Cy(\"z\", 0.75, 2.85, 2.75, 0.22, 1.65, \"steel\");\n      cutter = Grp(0.75, 2.85, 2.22);\n      within(cutter, () => { Cy(\"z\", 0, 0, 0, 0.26, 0.53, \"dark\"); for (let k = 0; k < 4; k++) Bc(0.27 * Math.cos(k * 1.57), 0.27 * Math.sin(k * 1.57), 0.26, 0.09, 0.09, 0.5, \"steel\"); });\n    });\n    const chips = Array.from({ length: 6 }, () => { const c = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.06, 0.06), b.material(\"part\")); b.root.add(c); return c; });\n    B(8.6, 4.6, 0, 0.35, 0.35, 2.6, \"dark\"); B(8.3, 4.3, 2.6, 1.3, 0.7, 1.1, \"body2\"); FY(5.0, 8.42, 2.85, 9.48, 3.55, \"screen\");\n    const lights = b.stack(7.4, 0.5, 6.8);\n    return {\n      lights,\n      update(a, t, running) {\n        const cx = 1.0 + ((Math.sin(a * 0.7) + 1) / 2) * 4.6;\n        carriage.position.x = cx; cutter.rotation.y = a * 20;\n        const length = Math.max(0.01, cx + 0.75 - 1.6); groove.scale.x = length; groove.position.x = 1.6 + length / 2;\n        chain.forEach((c) => { c.visible = c.position.x < cx + 0.4; });\n        chips.forEach((c, k) => {\n          c.visible = running;\n          const th = t * 9 + k * 1.05, u = (t * 1.7 + k / 6) % 1;\n          c.position.set(cx + 0.75 + Math.cos(th) * (0.35 + u * 0.6), 2.3 + u * 0.5 - u * u * 0.6, 2.85 + Math.sin(th) * (0.35 + u * 0.6));\n        });\n      },\n    };\n  },\n  inspection(b) {\n    const { B, Cy, FY, FZ } = b;\n    B(9.0, 0.3, 0, 0.3, 0.3, 3.0, \"dark\"); B(8.3, 0.2, 3.0, 1.8, 0.25, 1.15, \"dark\"); FY(0.45, 8.4, 3.1, 10.0, 4.05, \"screen\");\n    B(4.0, 0.6, 1.4, 2.4, 0.3, 2.0, \"body2\");\n    for (const x of [0.4, 5.0, 10.3]) { B(x, 1.35, 0, 0.3, 0.3, 1.0, \"dark\"); B(x, 2.6, 0, 0.3, 0.3, 1.0, \"dark\"); }\n    B(0, 1.2, 1.0, 11, 1.8, 0.4, \"steel\"); FZ(1.4, 0.1, 1.3, 10.9, 2.9, \"belt\"); Cy(\"y\", 0, 1.2, 1.2, 0.2, 1.8, \"steel\"); Cy(\"y\", 11, 1.2, 1.2, 0.2, 1.8, \"steel\");\n    const parts = [0, 1, 2, 3].map(() => Cy(\"y\", 0, 1.5, 1.62, 0.18, 1.2, \"part\"));\n    Cy(\"z\", 5.2, 2.1, 2.92, 0.3, 0.5, \"dark\"); Cy(\"z\", 5.2, 2.1, 2.8, 0.5, 0.12, \"ring\");\n    const coneMaterial = new THREE.MeshBasicMaterial({ color: 0xbfe6ff, transparent: true, opacity: 0.2, depthWrite: false, side: THREE.DoubleSide });\n    b.materials.push(coneMaterial);\n    const cone = new THREE.Mesh(new THREE.ConeGeometry(0.85, 1.38, 32, 1, true), coneMaterial);\n    cone.position.set(5.2, 2.11, 2.1); b.root.add(cone);\n    B(4.0, 3.0, 1.4, 0.3, 0.4, 2.0, \"acc\"); B(6.1, 3.0, 1.4, 0.3, 0.4, 2.0, \"acc\"); B(4.0, 0.6, 3.4, 2.4, 2.8, 0.45, \"acc\"); FY(3.4, 4.3, 3.5, 6.1, 3.72, \"white\");\n    Cy(\"y\", 8.2, 0.35, 1.7, 0.15, 0.85, \"steel\"); B(7.6, 3.3, 0, 1.5, 1.3, 0.95, \"dark\"); B(7.6, 3.3, 0.95, 1.5, 1.3, 0.1, \"acc\"); Cy(\"y\", 8.0, 3.5, 0.75, 0.14, 0.9, \"part\");\n    const lights = b.stack(6.0, 0.9, 3.85);\n    return {\n      lights,\n      update(a, _t, running) {\n        parts.forEach((p, k) => { const x = ((a * 1.4) + k * 2.75) % 11; p.position.x = x; p.visible = x < 10.7; });\n        cone.visible = running;\n      },\n    };\n  },\n};\n\nfunction build(kind: MachineModelKind): Built {\n  const builder = createBuilder();\n  const { update, lights } = MODELS[kind](builder);\n  update(1.2, 0, false);\n  const box = new THREE.Box3().setFromObject(builder.root);\n  const center = box.getCenter(new THREE.Vector3());\n  builder.root.position.set(-center.x, 0, -center.z);\n  const group = new THREE.Group();\n  group.add(builder.root);\n  return { group, update, lights, materials: builder.materials };\n}\n\nfunction applyState(model: Built, state: MachineDisplayState) {\n  const passive = state === \"passive\";\n  for (const m of model.materials) {\n    if (!(m instanceof THREE.MeshStandardMaterial) || !m.userData.orig) continue;\n    m.color.copy(m.userData.orig as THREE.Color);\n    if (passive) { const l = m.color.r * 0.3 + m.color.g * 0.59 + m.color.b * 0.11; m.color.setRGB(l * 0.95 + 0.03, l * 0.95 + 0.03, l * 0.93 + 0.03); }\n    if (m.userData.ei) m.emissiveIntensity = passive ? 0.08 : (m.userData.ei as number);\n  }\n  const lit = state === \"running\" ? 0 : state === \"idle\" ? 1 : -1;\n  model.lights.forEach((m, i) => { m.emissiveIntensity = i === lit ? 1.6 : 0; m.color.setHex(i === lit ? LIGHT_ON[i] : LIGHT_OFF[i]); });\n}\n\nfunction createStage(renderer: THREE.WebGLRenderer) {\n    renderer.shadowMap.enabled = true;\n  renderer.shadowMap.type = THREE.PCFSoftShadowMap;\n  const scene = new THREE.Scene();\n  scene.add(new THREE.HemisphereLight(0xffffff, 0xcfc8b8, 2.1));\n  scene.add(new THREE.AmbientLight(0xffffff, 0.4));\n  const sun = new THREE.DirectionalLight(0xffffff, 2.3);\n  sun.castShadow = true; sun.shadow.mapSize.set(1024, 1024); sun.shadow.bias = -0.0005;\n  scene.add(sun, sun.target);\n  const ground = new THREE.Mesh(new THREE.PlaneGeometry(200, 200), new THREE.ShadowMaterial({ opacity: 0.16 }));\n  ground.rotation.x = -Math.PI / 2; ground.receiveShadow = true; scene.add(ground);\n  const camera = new THREE.PerspectiveCamera(30, 1, 0.1, 400);\n  const frameModel = (object: THREE.Object3D, tightness: number) => {\n    const sphere = new THREE.Box3().setFromObject(object).getBoundingSphere(new THREE.Sphere());\n    const dir = new THREE.Vector3(1, 0.8, 1.2).normalize();\n    const distance = (sphere.radius / Math.sin(THREE.MathUtils.degToRad(camera.fov / 2))) * tightness;\n    camera.position.copy(sphere.center).addScaledVector(dir, distance);\n    camera.lookAt(sphere.center);\n    sun.position.copy(sphere.center).add(new THREE.Vector3(-0.6, 1.4, 0.9).multiplyScalar(sphere.radius * 1.6));\n    sun.target.position.copy(sphere.center);\n    const sc = sun.shadow.camera, r = sphere.radius * 1.3;\n    sc.left = -r; sc.right = r; sc.top = r; sc.bottom = -r; sc.near = 0.1; sc.far = sphere.radius * 6; sc.updateProjectionMatrix();\n    return { center: sphere.center, distance };\n  };\n  return { scene, camera, frameModel };\n}\n\nfunction disposeObject(object: THREE.Object3D) {\n  object.traverse((o) => { if (o instanceof THREE.Mesh) o.geometry.dispose(); });\n}\n\n// One hidden renderer draws each kind/state once and caches the image, so pages\n// never hold a live WebGL canvas per card.\nlet thumbStage: { renderer: THREE.WebGLRenderer; stage: ReturnType<typeof createStage> } | null = null;\nconst thumbCache = new Map<string, string>();\nexport function renderMachineImage(kind: MachineModelKind, state: MachineDisplayState, width = 112, height = 80): string {\n  const key = `${kind}:${state}:${width}x${height}`;\n  const cached = thumbCache.get(key);\n  if (cached) return cached;\n  if (!thumbStage) { const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true, preserveDrawingBuffer: true }); thumbStage = { renderer, stage: createStage(renderer) }; }\n  const { renderer, stage } = thumbStage;\n  renderer.setSize(width, height, false);\n  stage.camera.aspect = width / height; stage.camera.updateProjectionMatrix();\n  const model = build(kind);\n  applyState(model, state);\n  stage.scene.add(model.group);\n  stage.frameModel(model.group, 0.74);\n  renderer.render(stage.scene, stage.camera);\n  const url = renderer.domElement.toDataURL(\"image/png\");\n  stage.scene.remove(model.group);\n  disposeObject(model.group); model.materials.forEach((m) => m.dispose());\n  thumbCache.set(key, url);\n  return url;\n}\n\nconst reducedMotion = () => window.matchMedia?.(\"(prefers-reduced-motion: reduce)\").matches ?? false;\n\n// Canvases sit absolutely inside their host so a grid/flex host can never grow with them.\nfunction mountRenderer(container: HTMLElement) {\n  const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });\n  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));\n  Object.assign(renderer.domElement.style, { position: \"absolute\", inset: \"0\", display: \"block\" });\n  container.appendChild(renderer.domElement);\n  return renderer;\n}\n\nfunction startLoop(container: HTMLElement, tick: (dt: number, t: number) => void) {\n  let visible = true, frame = 0;\n  const io = new IntersectionObserver(([entry]) => { visible = entry.isIntersecting; });\n  io.observe(container);\n  const clock = new THREE.Clock();\n  const loop = () => { frame = requestAnimationFrame(loop); const dt = Math.min(clock.getDelta(), 0.05); if (visible && !document.hidden) tick(dt, clock.elapsedTime); };\n  loop();\n  return () => { cancelAnimationFrame(frame); io.disconnect(); };\n}\n\nexport type LiveScene = { dispose(): void };\n\nexport function createMachineViewer(container: HTMLElement, kind: MachineModelKind, state: MachineDisplayState): LiveScene {\n  const renderer = mountRenderer(container);\n  const { scene, camera, frameModel } = createStage(renderer);\n  const model = build(kind);\n  applyState(model, state);\n  scene.add(model.group);\n  const controls = new OrbitControls(camera, renderer.domElement);\n  controls.enablePan = false; controls.enableZoom = false; controls.enableDamping = true;\n  controls.minPolarAngle = 0.3; controls.maxPolarAngle = 1.35;\n  const resize = () => {\n    const width = container.clientWidth, height = container.clientHeight;\n    if (!width || !height) return;\n    renderer.setSize(width, height); camera.aspect = width / height; camera.updateProjectionMatrix();\n    controls.target.copy(frameModel(model.group, 0.82).center); controls.update();\n  };\n  const observer = new ResizeObserver(resize); observer.observe(container); resize();\n  let elapsed = 1.2;\n  const stop = startLoop(container, (dt, t) => {\n    const running = state === \"running\" && !reducedMotion();\n    if (running) elapsed += dt;\n    model.update(elapsed, t, running);\n    controls.update(); renderer.render(scene, camera);\n  });\n  return { dispose() { stop(); observer.disconnect(); controls.dispose(); disposeObject(model.group); model.materials.forEach((m) => m.dispose()); renderer.dispose(); renderer.domElement.remove(); } };\n}\n\nexport type WorkshopItem = { id: string; kind: MachineModelKind; state: MachineDisplayState; label: string; detail: string };\n\n// All operations side by side in route order, with clickable labels under each model.\nexport function createWorkshop(container: HTMLElement, items: WorkshopItem[], onPick: (id: string) => void): LiveScene {\n  const renderer = mountRenderer(container);\n  const canvas = renderer.domElement;\n  canvas.style.cursor = \"grab\";\n  const { scene, camera, frameModel } = createStage(renderer);\n  const floor = new THREE.Group(); scene.add(floor);\n  const built = items.map((item) => { const model = build(item.kind); applyState(model, item.state); model.group.userData.pick = item.id; return { item, model }; });\n  let x = 0;\n  for (const { model } of built) { const box = new THREE.Box3().setFromObject(model.group); const width = box.max.x - box.min.x; model.group.position.x = x + width / 2; x += width + 4; floor.add(model.group); }\n  floor.position.x = -(x - 4) / 2;\n  const stripeMaterial = new THREE.MeshBasicMaterial({ color: 0xe8c547 });\n  const stripeGeometry = new THREE.PlaneGeometry(x + 6, 0.18);\n  for (const z of [5.2, -4.6]) { const stripe = new THREE.Mesh(stripeGeometry, stripeMaterial); stripe.rotation.x = -Math.PI / 2; stripe.position.set(0, 0.01, z); scene.add(stripe); }\n  const labels = built.map(({ item }) => {\n    const label = document.createElement(\"button\");\n    label.type = \"button\"; label.className = \"workshop-label\";\n    const name = document.createElement(\"b\"); name.textContent = item.label;\n    const detail = document.createElement(\"span\"); detail.textContent = item.detail;\n    label.append(name, detail); label.onclick = () => onPick(item.id);\n    container.appendChild(label);\n    return label;\n  });\n  const controls = new OrbitControls(camera, canvas);\n  controls.enablePan = false; controls.enableDamping = true; controls.minPolarAngle = 0.25; controls.maxPolarAngle = 1.35;\n  const resize = () => {\n    const width = container.clientWidth, height = container.clientHeight;\n    if (!width || !height) return;\n    renderer.setSize(width, height); camera.aspect = width / height; camera.updateProjectionMatrix();\n    const { center, distance } = frameModel(floor, width < 600 ? 0.95 : 0.6);\n    controls.target.copy(center); controls.minDistance = distance * 0.3; controls.maxDistance = distance * 1.6; controls.update();\n  };\n  const observer = new ResizeObserver(resize); observer.observe(container); resize();\n  const ray = new THREE.Raycaster(), pointer = new THREE.Vector2();\n  let down: [number, number] | null = null;\n  const pickAt = (event: PointerEvent) => {\n    const rect = canvas.getBoundingClientRect();\n    pointer.set(((event.clientX - rect.left) / rect.width) * 2 - 1, -((event.clientY - rect.top) / rect.height) * 2 + 1);\n    ray.setFromCamera(pointer, camera);\n    let object: THREE.Object3D | null = ray.intersectObjects(floor.children, true)[0]?.object ?? null;\n    while (object && !object.userData.pick) object = object.parent;\n    return (object?.userData.pick as string | undefined) ?? null;\n  };\n  const onDown = (event: PointerEvent) => { down = [event.clientX, event.clientY]; };\n  const onMove = (event: PointerEvent) => { const hover = pickAt(event); canvas.style.cursor = hover ? \"pointer\" : \"grab\"; labels.forEach((label, i) => label.classList.toggle(\"hot\", built[i].item.id === hover)); };\n  const onUp = (event: PointerEvent) => { if (down && Math.hypot(event.clientX - down[0], event.clientY - down[1]) < 5) { const id = pickAt(event); if (id) onPick(id); } down = null; };\n  canvas.addEventListener(\"pointerdown\", onDown); canvas.addEventListener(\"pointermove\", onMove); canvas.addEventListener(\"pointerup\", onUp);\n  let elapsed = 1.2;\n  const anchor = new THREE.Vector3(), box = new THREE.Box3();\n  const stop = startLoop(container, (dt, t) => {\n    const motion = !reducedMotion();\n    if (motion) elapsed += dt;\n    built.forEach(({ item, model }) => model.update(item.state === \"running\" ? elapsed : 1.2, t, item.state === \"running\" && motion));\n    controls.update(); renderer.render(scene, camera);\n    const width = canvas.clientWidth, height = canvas.clientHeight;\n    built.forEach(({ model }, i) => {\n      box.setFromObject(model.group); anchor.set((box.min.x + box.max.x) / 2, 0, box.max.z + 0.6).project(camera);\n      labels[i].style.transform = `translate(${((anchor.x + 1) / 2) * width}px, ${((1 - anchor.y) / 2) * height}px) translate(-50%, 0)`;\n    });\n  });\n  return {\n    dispose() {\n      stop(); observer.disconnect(); controls.dispose();\n      canvas.removeEventListener(\"pointerdown\", onDown); canvas.removeEventListener(\"pointermove\", onMove); canvas.removeEventListener(\"pointerup\", onUp);\n      built.forEach(({ model }) => { disposeObject(model.group); model.materials.forEach((m) => m.dispose()); });\n      stripeGeometry.dispose(); stripeMaterial.dispose(); labels.forEach((label) => label.remove()); renderer.dispose(); canvas.remove();\n    },\n  };\n}\n"
+      "source": "// three.js models for the operation cards and the 3D Atölye (Tezgahlar, Parametreler,\n// Tezgah dolulukları). Visual only: it reads a model kind and a display state and never\n// touches planning data. Loaded lazily from ProcessModelImage.tsx / WorkshopDialog.tsx.\nimport * as THREE from \"three\";\nimport { OrbitControls } from \"three/examples/jsm/controls/OrbitControls.js\";\nimport type { MachineDisplayState, MachineModelKind } from \"./machine-model-kind\";\n\ntype Vec3 = [number, number, number];\ntype Update = (a: number, t: number, running: boolean) => void;\ntype Built = { group: THREE.Group; update: Update; lights: THREE.MeshStandardMaterial[]; materials: THREE.Material[] };\n\ntype MaterialDef = { c: number; r?: number; m?: number; glass?: boolean; map?: \"screen\" | \"hazard\"; e?: number; ei?: number };\nconst DEF: Record<string, MaterialDef> = {\n  body: { c: 0xf3f1eb, r: 0.55 }, body2: { c: 0xdedbd2, r: 0.6 }, acc: { c: 0xe2572a, r: 0.42 }, accD: { c: 0xb9461f, r: 0.5 },\n  dark: { c: 0x4c4b46, r: 0.5, m: 0.3 }, steel: { c: 0xc4c8cb, r: 0.28, m: 0.85 }, part: { c: 0xd9ae45, r: 0.3, m: 0.8 },\n  rubber: { c: 0x2c2c2a, r: 0.9 }, belt: { c: 0x262624, r: 0.95 }, brush: { c: 0x7b5c3d, r: 0.95 }, wheel: { c: 0xd6d1c3, r: 0.9 },\n  red: { c: 0xd8433a, r: 0.4 }, green: { c: 0x41a85a, r: 0.4 }, white: { c: 0xffffff, r: 0.5 }, slot: { c: 0x6d7276, r: 0.5, m: 0.5 },\n  hose: { c: 0x3f86b8, r: 0.35 }, glass: { c: 0xcfe5ef, glass: true }, screen: { c: 0xffffff, r: 0.4, map: \"screen\", e: 0xffffff, ei: 0.7 },\n  hazard: { c: 0xffffff, r: 0.6, map: \"hazard\" }, ring: { c: 0xeaf6ff, e: 0xbfe6ff, ei: 1.2 },\n  // Shop-floor palette from the machine photos (Citizen A32, TBT SL200/SL250, Çapak alma stations).\n  cream: { c: 0xe3dfd2, r: 0.62 }, charcoal: { c: 0x4b4d52, r: 0.55, m: 0.2 }, tbt: { c: 0x8c9095, r: 0.5, m: 0.15 },\n  lightbody: { c: 0xdfe1e0, r: 0.5, m: 0.1 }, panel: { c: 0xeceae5, r: 0.5 }, blue: { c: 0x2c5fb4, r: 0.4 },\n  label: { c: 0xf2c21b, r: 0.5 }, window: { c: 0x1b2127, r: 0.15, m: 0.4 }, lamp: { c: 0xf4f8ff, e: 0xdde9ff, ei: 1.1 },\n  sheet: { c: 0xc9ccce, r: 0.45, m: 0.25 },\n  cyanglow: { c: 0x8ff0ff, e: 0x1fd0ff, ei: 1.5 }, greenglow: { c: 0x9bffac, e: 0x2bdc58, ei: 1.3 },\n};\nconst LIGHT_ON = [0x41c062, 0xf4b02a];\nconst LIGHT_OFF = [0x4f6656, 0x6f6248, 0x6e4642];\n\nlet textures: { screen: THREE.Texture; hazard: THREE.Texture } | null = null;\nfunction canvasTexture(w: number, h: number, draw: (g: CanvasRenderingContext2D) => void) {\n  const canvas = document.createElement(\"canvas\");\n  canvas.width = w; canvas.height = h;\n  draw(canvas.getContext(\"2d\")!);\n  const texture = new THREE.CanvasTexture(canvas);\n  texture.colorSpace = THREE.SRGBColorSpace;\n  texture.anisotropy = 4;\n  return texture;\n}\nfunction sharedTextures() {\n  if (textures) return textures;\n  const screen = canvasTexture(256, 160, (g) => {\n    g.fillStyle = \"#1b2f40\"; g.fillRect(0, 0, 256, 160);\n    g.strokeStyle = \"#6fb7e0\"; g.lineWidth = 4; g.beginPath();\n    for (let i = 0; i <= 12; i++) { const x = 16 + i * 18, y = 96 - 30 * Math.abs(Math.sin(i * 1.3)); if (i) g.lineTo(x, y); else g.moveTo(x, y); }\n    g.stroke();\n    g.fillStyle = \"#3e6b8c\"; for (let i = 0; i < 5; i++) g.fillRect(16 + i * 26, 128, 18, 18);\n    g.fillStyle = \"#41c062\"; g.fillRect(190, 16, 50, 26);\n    g.fillStyle = \"#9fd0ee\"; g.fillRect(16, 16, 120, 8); g.fillRect(16, 32, 80, 8);\n  });\n  const hazard = canvasTexture(256, 32, (g) => {\n    g.fillStyle = \"#2e2e2b\"; g.fillRect(0, 0, 256, 32); g.fillStyle = \"#f0b429\";\n    for (let x = -32; x < 288; x += 32) { g.beginPath(); g.moveTo(x, 32); g.lineTo(x + 16, 32); g.lineTo(x + 32, 0); g.lineTo(x + 16, 0); g.fill(); }\n  });\n  hazard.wrapS = THREE.RepeatWrapping; hazard.repeat.set(6, 1);\n  textures = { screen, hazard };\n  return textures;\n}\n\n// Builder context. Coordinates are in \"plan\" space: x along the machine, y toward the\n// viewer, z up. They are converted to three.js space (y up) in one place.\nfunction createBuilder() {\n  const cache: Record<string, THREE.Material> = {};\n  const materials: THREE.Material[] = [];\n  let parent = new THREE.Group();\n  const root = parent;\n  const material = (key: string) => {\n    if (cache[key]) return cache[key];\n    const d = DEF[key];\n    const tex = d.map ? sharedTextures()[d.map] : null;\n    const m = d.glass\n      ? new THREE.MeshPhysicalMaterial({ color: d.c, transparent: true, opacity: 0.22, roughness: 0.05, metalness: 0, depthWrite: false })\n      : new THREE.MeshStandardMaterial({ color: d.c, roughness: d.r ?? 0.6, metalness: d.m ?? 0, map: tex, emissive: d.e ?? 0, emissiveIntensity: d.ei ?? 0, emissiveMap: d.e && tex ? tex : null });\n    m.userData.orig = m.color.clone();\n    m.userData.ei = d.ei ?? 0;\n    cache[key] = m; materials.push(m);\n    return m;\n  };\n  const add = <T extends THREE.Object3D>(o: T) => { o.traverse((c) => { c.castShadow = true; c.receiveShadow = true; }); parent.add(o); return o; };\n  const mesh = (geometry: THREE.BufferGeometry, key: string) => add(new THREE.Mesh(geometry, material(key)));\n  const B = (x: number, y: number, z: number, w: number, d: number, h: number, k: string) => { const m = mesh(new THREE.BoxGeometry(w, h, d), k); m.position.set(x + w / 2, z + h / 2, y + d / 2); return m; };\n  const Bc = (x: number, y: number, z: number, w: number, d: number, h: number, k: string) => B(x - w / 2, y - d / 2, z - h / 2, w, d, h, k);\n  const Cy = (ax: \"x\" | \"y\" | \"z\", x: number, y: number, z: number, r: number, len: number, k: string, seg = 28) => {\n    const m = mesh(new THREE.CylinderGeometry(r, r, len, seg), k);\n    if (ax === \"z\") m.position.set(x, z + len / 2, y);\n    else if (ax === \"x\") { m.rotation.z = Math.PI / 2; m.position.set(x + len / 2, z, y); }\n    else { m.rotation.x = Math.PI / 2; m.position.set(x, z, y + len / 2); }\n    return m;\n  };\n  const FY = (y: number, x1: number, z1: number, x2: number, z2: number, k: string) => { const m = mesh(new THREE.PlaneGeometry(x2 - x1, z2 - z1), k); m.position.set((x1 + x2) / 2, (z1 + z2) / 2, y + 0.012); return m; };\n  const FX = (x: number, y1: number, z1: number, y2: number, z2: number, k: string) => { const m = mesh(new THREE.PlaneGeometry(y2 - y1, z2 - z1), k); m.rotation.y = Math.PI / 2; m.position.set(x + 0.012, (z1 + z2) / 2, (y1 + y2) / 2); return m; };\n  const FZ = (z: number, x1: number, y1: number, x2: number, y2: number, k: string) => { const m = mesh(new THREE.PlaneGeometry(x2 - x1, y2 - y1), k); m.rotation.x = -Math.PI / 2; m.position.set((x1 + x2) / 2, z + 0.012, (y1 + y2) / 2); return m; };\n  const Tube = (pts: Vec3[], k: string, r: number) => mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts.map(([x, y, z]) => new THREE.Vector3(x, z, y))), 24, r, 8, false), k);\n  const Grp = (x: number, y: number, z: number) => { const g = new THREE.Group(); g.position.set(x, z, y); parent.add(g); return g; };\n  const within = (g: THREE.Group, fn: () => void) => { const previous = parent; parent = g; fn(); parent = previous; };\n  const enclosure = (x0: number, y0: number, z0: number, w: number, d: number, h: number, k: string, [x1, x2, z1, z2]: [number, number, number, number]) => {\n    const t = 0.12, yf = y0 + d - t;\n    B(x0, y0, z0, w, t, h, k); B(x0, y0, z0, t, d, h, k); B(x0 + w - t, y0, z0, t, d, h, k); B(x0, y0, z0 + h - t, w, d, t, k);\n    B(x0 + t, y0 + t, z0 + t, w - 2 * t, 0.03, h - 2 * t, \"dark\");\n    B(x0, yf, z0, w, t, z1 - z0, k); B(x0, yf, z2, w, t, z0 + h - z2, k); B(x0, yf, z1, x1 - x0, t, z2 - z1, k); B(x2, yf, z1, x0 + w - x2, t, z2 - z1, k);\n    B(x1, y0 + d - 0.07, z1, x2 - x1, 0.03, z2 - z1, \"glass\");\n  };\n  const frame = (x1: number, x2: number, z1: number, z2: number, y: number, k: string) => {\n    const b = 0.14;\n    B(x1 - b, y, z1 - b, x2 - x1 + 2 * b, 0.07, b, k); B(x1 - b, y, z2, x2 - x1 + 2 * b, 0.07, b, k);\n    B(x1 - b, y, z1, b, 0.07, z2 - z1, k); B(x2, y, z1, b, 0.07, z2 - z1, k);\n  };\n  // Enclosure whose front face has several windows between wz1..wz2 (x ranges), each glazed.\n  const enclosureW = (x0: number, y0: number, z0: number, w: number, d: number, h: number, k: string, wz1: number, wz2: number, windows: [number, number][]) => {\n    const t = 0.12, yf = y0 + d - t;\n    B(x0, y0, z0, w, t, h, k); B(x0, y0, z0, t, d, h, k); B(x0 + w - t, y0, z0, t, d, h, k); B(x0, y0, z0 + h - t, w, d, t, k);\n    B(x0 + t, y0 + t, z0 + t, w - 2 * t, 0.03, h - 2 * t, \"window\");\n    B(x0, yf, z0, w, t, wz1 - z0, k); B(x0, yf, wz2, w, t, z0 + h - wz2, k);\n    let x = x0;\n    for (const [x1, x2] of windows) { if (x1 > x) B(x, yf, wz1, x1 - x, t, wz2 - wz1, k); B(x1, y0 + d - 0.07, wz1, x2 - x1, 0.03, wz2 - wz1, \"glass\"); x = x2; }\n    if (x < x0 + w) B(x, yf, wz1, x0 + w - x, t, wz2 - wz1, k);\n  };\n  // Box centred at (x, y, z) and tilted about the machine's long axis (front panels that slope back).\n  const Btilt = (x: number, y: number, z: number, w: number, d: number, h: number, k: string, tilt: number) => { const m = mesh(new THREE.BoxGeometry(w, h, d), k); m.position.set(x, z, y); m.rotation.x = tilt; return m; };\n  const stack = (x: number, y: number, z: number) => {\n    Cy(\"z\", x, y, z, 0.07, 0.7, \"steel\");\n    const lights = [0, 1, 2].map((i) => {\n      const m = new THREE.MeshStandardMaterial({ color: LIGHT_OFF[i], roughness: 0.3, emissive: LIGHT_ON[i] ?? 0xee4038, emissiveIntensity: 0 });\n      const segment = new THREE.Mesh(new THREE.CylinderGeometry(0.22, 0.22, 0.32, 24), m);\n      segment.position.set(x, z + 0.86 + i * 0.34, y); add(segment); materials.push(m);\n      return m;\n    });\n    Cy(\"z\", x, y, z + 1.72, 0.2, 0.08, \"dark\");\n    return lights;\n  };\n  const fan = (x: number, y: number, z: number, r: number) => { const g = Grp(x, y, z); within(g, () => { Bc(0, 0, 0.03, r * 1.6, 0.12, 0.06, \"steel\"); Bc(0, 0, 0.03, 0.12, r * 1.6, 0.06, \"steel\"); }); return g; };\n  return { root, materials, material, add, B, Bc, Cy, FY, FX, FZ, Tube, Grp, within, enclosure, enclosureW, Btilt, frame, stack, fan };\n}\ntype Builder = ReturnType<typeof createBuilder>;\n\nconst MODELS: Record<MachineModelKind, (b: Builder) => { update: Update; lights: THREE.MeshStandardMaterial[] }> = {\n  // Citizen Cincom A32 sliding-head lathe: cream body on a charcoal base, framed door with a blue\n  // handle, cream control panel on the right, mist collector on top, bar feeder behind on the right.\n  lathe(b) {\n    const { B, Bc, Cy, FY, FX, FZ, Tube, Grp, within } = b;\n    B(7.6, 1.2, 0, 0.3, 0.3, 1.0, \"charcoal\"); B(11.2, 1.2, 0, 0.3, 0.3, 1.0, \"charcoal\");\n    B(7.6, 0.9, 1.0, 4.4, 1.3, 1.1, \"charcoal\"); B(7.6, 0.9, 2.1, 4.4, 1.3, 0.12, \"rubber\");\n    const pusher = B(8.0, 1.2, 2.22, 0.6, 0.6, 0.25, \"acc\");\n    B(0, 0, 0, 2.8, 4.0, 0.3, \"charcoal\"); B(0, 0, 0.3, 2.8, 4.0, 3.9, \"cream\");\n    FY(4.0, 0.15, 0.5, 2.65, 1.5, \"cream\"); FY(4.0, 0.2, 1.7, 2.6, 1.72, \"charcoal\");\n    FY(4.0, 0.5, 3.45, 1.1, 4.0, \"label\"); FY(4.0, 1.2, 3.45, 1.75, 4.0, \"blue\");\n    FY(4.0, 0.5, 3.05, 2.35, 3.32, \"blue\"); FY(4.0, 0.6, 2.2, 1.7, 2.9, \"white\"); FY(4.0, 1.85, 2.4, 2.5, 2.9, \"white\");\n    Cy(\"y\", 0.18, 4.0, 3.6, 0.08, 0.18, \"red\");\n    B(2.8, 0, 0, 2.7, 3.7, 1.6, \"charcoal\"); FY(3.7, 4.2, 0.4, 5.3, 1.2, \"charcoal\");\n    b.enclosure(2.8, 0, 1.6, 2.7, 3.8, 2.6, \"tbt\", [3.15, 5.05, 2.1, 3.95]);\n    B(2.9, 0.4, 1.75, 0.7, 3.0, 2.3, \"steel\");\n    const chuck = Grp(3.6, 2.4, 2.75);\n    within(chuck, () => { Cy(\"x\", 0, 0, 0, 0.5, 0.4, \"steel\"); for (let k = 0; k < 3; k++) { const th = k * 2.094; Bc(0.45, 0.3 * Math.cos(th), 0.3 * Math.sin(th), 0.12, 0.18, 0.18, \"dark\"); } });\n    Cy(\"x\", 4.0, 2.4, 2.75, 0.15, 0.9, \"part\"); B(4.3, 1.6, 1.75, 0.8, 1.2, 0.75, \"dark\");\n    Cy(\"z\", 5.2, 3.95, 2.35, 0.045, 1.3, \"blue\"); B(5.15, 3.8, 2.35, 0.1, 0.18, 0.06, \"steel\"); B(5.15, 3.8, 3.6, 0.1, 0.18, 0.06, \"steel\");\n    B(5.5, 0, 0, 2.1, 3.6, 1.6, \"charcoal\"); B(5.5, 0, 1.6, 2.1, 3.6, 2.6, \"cream\");\n    FY(3.6, 5.6, 2.3, 6.4, 4.0, \"white\"); FY(3.6, 6.5, 1.9, 7.5, 2.55, \"cream\"); B(6.7, 3.6, 2.2, 0.6, 0.05, 0.06, \"dark\");\n    B(5.95, 3.6, 2.7, 1.5, 0.35, 1.45, \"cream\");\n    FY(3.95, 6.05, 3.55, 6.95, 4.05, \"screen\"); FY(3.95, 6.45, 2.9, 7.35, 3.45, \"slot\");\n    Cy(\"y\", 6.25, 3.95, 3.25, 0.12, 0.08, \"label\"); Cy(\"y\", 6.25, 4.03, 3.25, 0.08, 0.08, \"red\");\n    Cy(\"y\", 6.15, 3.95, 2.95, 0.05, 0.06, \"green\"); Cy(\"y\", 6.35, 3.95, 2.95, 0.05, 0.06, \"red\");\n    FX(7.6, 0.3, 1.9, 3.3, 3.9, \"cream\");\n    B(0.25, 0.5, 4.2, 1.9, 1.9, 1.6, \"sheet\"); B(0.55, 0.8, 5.8, 1.3, 1.3, 0.9, \"sheet\"); Cy(\"z\", 1.2, 1.45, 6.7, 0.3, 1.2, \"sheet\");\n    FY(2.4, 0.4, 4.7, 0.75, 5.1, \"label\");\n    Tube([[7.5, 3.4, 1.5], [7.9, 3.7, 1.0], [7.7, 3.9, 0.5], [8.0, 3.7, 0.1]], \"hose\", 0.05);\n    FZ(0.02, 3.0, 3.8, 5.4, 4.5, \"slot\");\n    const lights = b.stack(7.2, 0.4, 4.2);\n    return { lights, update(a) { pusher.position.x = 8.3 + ((Math.sin(a * 0.8) + 1) / 2) * 3.2; chuck.rotation.x = a * 9; } };\n  },\n  // TBT SL200-2 / SL250-4 drilling machine: long gray enclosure with large windows and a blue motor\n  // inside, white touch-panel pedestal on the right, glazed chain conveyor glowing green in front.\n  drill(b) {\n    const { B, Cy, FY, FZ, Grp, within } = b;\n    B(0, 0, 0, 8.2, 3.4, 1.2, \"panel\"); FY(3.4, 0, 0.95, 8.2, 1.2, \"blue\"); B(0, 0, 0, 8.2, 3.3, 0.25, \"charcoal\");\n    b.enclosureW(0, 0, 1.2, 8.2, 3.4, 2.6, \"tbt\", 1.6, 3.4, [[0.4, 3.2], [3.6, 7.0]]);\n    b.Btilt(4.1, 3.1, 3.85, 8.2, 0.9, 0.12, \"tbt\", -0.7);\n    B(0.2, 0.5, 1.35, 7.8, 2.2, 0.15, \"slot\");\n    Cy(\"x\", 0.7, 1.6, 2.35, 0.45, 1.1, \"blue\"); Cy(\"x\", 1.8, 1.6, 2.35, 0.3, 0.3, \"blue\");\n    const spindle = Grp(2.1, 1.6, 2.35);\n    within(spindle, () => { Cy(\"x\", 0, 0, 0, 0.16, 0.9, \"steel\"); Cy(\"x\", 0.9, 0, 0, 0.05, 0.45, \"dark\"); b.Bc(0.45, 0, 0.17, 0.12, 0.05, 0.05, \"dark\"); });\n    B(3.9, 0.9, 1.5, 1.2, 1.6, 1.0, \"steel\"); B(5.4, 0.5, 1.5, 0.9, 0.9, 1.6, \"dark\"); Cy(\"z\", 5.85, 0.95, 3.1, 0.12, 0.5, \"hose\");\n    FY(3.4, 6.0, 3.0, 6.7, 3.35, \"label\"); FY(3.4, 7.3, 2.0, 8.0, 3.1, \"white\");\n    B(8.2, 2.3, 0, 0.3, 0.3, 2.5, \"panel\"); B(7.95, 2.05, 2.5, 1.6, 0.6, 1.8, \"panel\");\n    FY(2.65, 8.1, 3.15, 9.0, 4.1, \"screen\"); Cy(\"y\", 9.25, 2.65, 3.9, 0.14, 0.12, \"label\"); Cy(\"y\", 9.25, 2.7, 3.9, 0.1, 0.1, \"red\");\n    for (const [z, k] of [[3.55, \"green\"], [3.25, \"red\"], [2.95, \"acc\"]] as const) Cy(\"y\", 9.25, 2.65, z, 0.07, 0.08, k);\n    Cy(\"y\", 8.3, 2.65, 2.75, 0.08, 0.1, \"dark\"); Cy(\"z\", 9.6, 2.4, 3.0, 0.04, 0.9, \"steel\");\n    B(1.0, 3.5, 0, 7.0, 1.7, 1.35, \"panel\"); B(1.0, 3.5, 1.35, 7.0, 0.2, 0.25, \"panel\"); B(1.0, 5.0, 1.35, 7.0, 0.2, 0.25, \"panel\");\n    FZ(1.36, 1.1, 3.7, 7.9, 5.0, \"greenglow\");\n    const links = Array.from({ length: 14 }, () => B(0, 3.85, 1.38, 0.32, 0.9, 0.12, \"rubber\"));\n    const parts = Array.from({ length: 7 }, () => Cy(\"y\", 0, 4.0, 1.58, 0.08, 0.6, \"part\"));\n    b.Btilt(4.5, 4.35, 1.75, 7.0, 1.7, 0.03, \"glass\", 0.18);\n    FY(5.2, 1.4, 0.4, 3.4, 1.1, \"window\"); FY(5.2, 5.4, 0.7, 6.8, 1.0, \"blue\");\n    const lights = b.stack(7.6, 0.4, 3.8);\n    return {\n      lights,\n      update(a) {\n        const shift = (a * 0.8) % 0.5;\n        links.forEach((link, i) => { link.position.x = 1.25 + i * 0.5 + shift; });\n        parts.forEach((part, i) => { part.position.x = 1.3 + i * 1.0 + shift; });\n        spindle.rotation.x = a * 14;\n      },\n    };\n  },\n  // Çapak alma station: light gray enclosure with two rounded windows lit from inside, stack light on\n  // top, blue base stripe, white panel tower on the left and a glazed conveyor glowing cyan in front.\n  deburr(b) {\n    const { B, Cy, FY, FZ, Grp, within } = b;\n    B(0, 0, 0, 7.6, 3.4, 1.2, \"tbt\"); FY(3.4, 0, 0.95, 7.6, 1.25, \"blue\"); B(0, 0, 0, 7.6, 3.3, 0.25, \"charcoal\");\n    b.enclosureW(0, 0, 1.25, 7.6, 3.4, 2.65, \"lightbody\", 1.75, 3.45, [[2.3, 4.3], [4.8, 7.1]]);\n    b.Btilt(3.8, 3.15, 3.95, 7.6, 0.8, 0.12, \"lightbody\", -0.6);\n    B(2.4, 0.3, 3.5, 4.6, 0.25, 0.08, \"lamp\");\n    B(2.5, 1.0, 1.4, 1.0, 1.4, 0.9, \"steel\"); B(5.0, 1.0, 1.4, 1.0, 1.4, 0.9, \"steel\");\n    const brush = Grp(3.3, 1.8, 2.5);\n    within(brush, () => { Cy(\"z\", 0, 0, 0, 0.35, 0.3, \"brush\"); for (let k = 0; k < 6; k++) b.Bc(0.33 * Math.cos(k * 1.047), 0.33 * Math.sin(k * 1.047), 0.15, 0.12, 0.12, 0.26, \"rubber\"); });\n    Cy(\"z\", 3.3, 1.8, 2.8, 0.08, 0.6, \"steel\"); Cy(\"z\", 5.8, 1.8, 2.6, 0.18, 0.7, \"steel\");\n    FY(3.4, 6.0, 3.0, 6.9, 3.35, \"label\"); B(1.9, 3.3, 1.5, 0.15, 0.15, 1.8, \"rubber\");\n    B(0.3, 2.6, 1.25, 1.5, 0.9, 2.9, \"panel\");\n    FY(3.5, 0.5, 3.2, 1.6, 3.95, \"screen\");\n    for (const [x, k] of [[0.55, \"green\"], [0.85, \"red\"], [1.15, \"dark\"], [1.45, \"acc\"]] as const) B(x - 0.08, 3.5, 2.8, 0.16, 0.05, 0.2, k);\n    Cy(\"y\", 1.4, 3.5, 2.4, 0.16, 0.1, \"label\"); Cy(\"y\", 1.4, 3.55, 2.4, 0.11, 0.1, \"red\"); Cy(\"y\", 0.6, 3.5, 2.4, 0.08, 0.06, \"white\");\n    B(0, 3.4, 0, 7.6, 1.8, 1.3, \"panel\"); B(0, 3.4, 1.3, 7.6, 0.18, 0.3, \"panel\"); B(0, 5.02, 1.3, 7.6, 0.18, 0.3, \"panel\");\n    FZ(1.31, 0.1, 3.6, 7.5, 5.0, \"cyanglow\");\n    const carriers = Array.from({ length: 12 }, () => B(0, 3.9, 1.33, 0.38, 0.8, 0.14, \"panel\"));\n    const parts = Array.from({ length: 12 }, () => Cy(\"y\", 0, 4.05, 1.55, 0.07, 0.5, \"steel\"));\n    b.Btilt(3.8, 4.3, 1.75, 7.6, 1.8, 0.03, \"glass\", 0.2);\n    const lights = b.stack(3.6, 0.5, 3.9);\n    return {\n      lights,\n      update(a) {\n        const shift = (a * 0.7) % 0.62;\n        carriers.forEach((carrier, i) => { carrier.position.x = 0.3 + i * 0.62 + shift; });\n        parts.forEach((part, i) => { part.position.x = 0.3 + i * 0.62 + shift; });\n        brush.rotation.y = a * 10;\n      },\n    };\n  },\n  grinder(b) {\n    const { B, Bc, Cy, FY, FX, FZ, Tube, Grp, within } = b;\n    B(0, 0, 0, 10, 4.6, 1.6, \"body\"); FY(4.6, 0, 1.05, 10, 1.35, \"acc\"); FZ(1.6, 0.3, 4.05, 9.7, 4.4, \"rubber\");\n    B(0.4, 2.7, 1.6, 9.2, 0.1, 0.05, \"slot\"); B(0.4, 3.8, 1.6, 9.2, 0.1, 0.05, \"slot\");\n    B(3.5, 0.1, 1.6, 3.6, 2.1, 0.5, \"dark\"); B(3.7, 0.1, 2.1, 3.2, 1.8, 2.5, \"acc\"); FX(6.9, 0.3, 3.3, 1.5, 4.2, \"white\");\n    Cy(\"z\", 5.3, 0.9, 4.6, 0.65, 0.8, \"dark\");\n    const fan = b.fan(5.3, 0.9, 5.4, 0.55);\n    Cy(\"y\", 5.3, 1.9, 3.05, 0.25, 0.7, \"steel\");\n    const wheel = Grp(5.3, 2.6, 3.05);\n    within(wheel, () => { Cy(\"y\", 0, 0, 0, 1.0, 0.45, \"wheel\", 48); Cy(\"y\", 0, 0.45, 0, 0.3, 0.1, \"steel\"); for (let k = 0; k < 4; k++) Bc(0.55 * Math.cos(k * 1.57), 0.47, 0.55 * Math.sin(k * 1.57), 0.1, 0.06, 0.1, \"dark\"); });\n    B(4.1, 2.45, 3.3, 2.4, 0.8, 0.95, \"accD\");\n    Tube([[4.5, 2.2, 4.4], [4.8, 2.9, 4.0], [5.1, 3.3, 3.35]], \"hose\", 0.06);\n    const table = Grp(0, 0, 0);\n    within(table, () => {\n      B(0, 2.6, 1.6, 8, 1.4, 0.35, \"steel\"); B(0.15, 2.65, 1.95, 1.3, 1.3, 1.4, \"dark\"); FY(3.95, 0.3, 2.9, 1.3, 3.15, \"acc\");\n      Cy(\"x\", 1.45, 3.3, 2.85, 0.26, 0.22, \"steel\"); Cy(\"x\", 1.67, 3.3, 2.85, 0.2, 4.9, \"part\"); Cy(\"x\", 6.4, 3.3, 2.85, 0.12, 0.2, \"steel\"); B(6.6, 2.75, 1.95, 1.1, 1.1, 1.25, \"dark\");\n    });\n    const sparkMaterial = new THREE.MeshStandardMaterial({ color: 0xffb347, emissive: 0xff8a1e, emissiveIntensity: 1.5 });\n    b.materials.push(sparkMaterial);\n    const sparks = Array.from({ length: 10 }, () => { const s = new THREE.Mesh(new THREE.SphereGeometry(0.04, 6, 6), sparkMaterial); b.root.add(s); return s; });\n    B(10, 0.5, 0, 1.7, 3.3, 4.2, \"body2\"); FY(3.8, 10.2, 2.7, 11.5, 3.8, \"screen\");\n    B(10.25, 3.8, 2.2, 0.25, 0.06, 0.25, \"green\"); B(10.65, 3.8, 2.2, 0.25, 0.06, 0.25, \"acc\"); Cy(\"y\", 11.2, 3.8, 1.8, 0.17, 0.14, \"red\");\n    for (let i = 0; i < 4; i++) FX(11.7, 0.9, 0.6 + i * 0.26, 2.6, 0.72 + i * 0.26, \"slot\");\n    const lights = b.stack(10.5, 0.9, 4.2);\n    return {\n      lights,\n      update(a, t, running) {\n        table.position.x = 0.4 + ((Math.sin(a * 0.9) + 1) / 2) * 1.6;\n        wheel.rotation.z = -a * 10; fan.rotation.y = a * 12;\n        sparks.forEach((s, k) => {\n          s.visible = running;\n          const u = (t * 2.2 + k * 0.1) % 1, th = k * 0.7 + Math.floor(t * 2.2 + k * 0.1) * 1.3;\n          s.position.set(5.3 + Math.cos(th) * u * 1.4, 3.05 - u * u * 1.6 + u * 0.5, 3.15 + u * 1.2 + Math.sin(th) * 0.3);\n        });\n      },\n    };\n  },\n  mill(b) {\n    const { B, Bc, Cy, FY, Grp, within } = b;\n    B(0, 0, 0, 8.2, 6.2, 1.2, \"body\"); FY(6.2, 0.2, 0.15, 8.0, 0.42, \"hazard\");\n    B(1.0, 1.6, 1.2, 6.2, 4.0, 0.3, \"steel\"); for (const y of [1.95, 4.0, 4.8]) B(1.2, y, 1.5, 5.8, 0.08, 0.012, \"slot\");\n    B(1.5, 2.2, 1.5, 5.2, 1.3, 0.4, \"dark\"); for (let k = 0; k < 3; k++) Cy(\"x\", 1.6, 2.45 + k * 0.4, 2.06, 0.16, 5.0, \"part\");\n    const groove = B(1.6, 2.8, 2.19, 1, 0.1, 0.05, \"rubber\");\n    B(0.2, 0.2, 1.2, 1.0, 1.2, 4.6, \"acc\"); B(7.0, 0.2, 1.2, 1.0, 1.2, 4.6, \"acc\"); B(0.2, 0.2, 5.8, 7.8, 1.2, 1.0, \"acc\"); FY(1.4, 0.3, 6.15, 7.9, 6.35, \"steel\");\n    const chain = Array.from({ length: 16 }, (_, i) => B(0.5 + i * 0.42, 0.55, 6.8, 0.34, 0.5, 0.22, \"dark\"));\n    const carriage = Grp(0, 0, 0);\n    let cutter = new THREE.Group();\n    within(carriage, () => {\n      B(0, 1.4, 4.4, 1.5, 1.9, 2.2, \"dark\"); FY(3.3, 0.2, 5.9, 1.3, 6.25, \"acc\");\n      Cy(\"z\", 0.75, 2.35, 6.6, 0.42, 0.8, \"steel\"); Cy(\"z\", 0.75, 2.85, 2.75, 0.22, 1.65, \"steel\");\n      cutter = Grp(0.75, 2.85, 2.22);\n      within(cutter, () => { Cy(\"z\", 0, 0, 0, 0.26, 0.53, \"dark\"); for (let k = 0; k < 4; k++) Bc(0.27 * Math.cos(k * 1.57), 0.27 * Math.sin(k * 1.57), 0.26, 0.09, 0.09, 0.5, \"steel\"); });\n    });\n    const chips = Array.from({ length: 6 }, () => { const c = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.06, 0.06), b.material(\"part\")); b.root.add(c); return c; });\n    B(8.6, 4.6, 0, 0.35, 0.35, 2.6, \"dark\"); B(8.3, 4.3, 2.6, 1.3, 0.7, 1.1, \"body2\"); FY(5.0, 8.42, 2.85, 9.48, 3.55, \"screen\");\n    const lights = b.stack(7.4, 0.5, 6.8);\n    return {\n      lights,\n      update(a, t, running) {\n        const cx = 1.0 + ((Math.sin(a * 0.7) + 1) / 2) * 4.6;\n        carriage.position.x = cx; cutter.rotation.y = a * 20;\n        const length = Math.max(0.01, cx + 0.75 - 1.6); groove.scale.x = length; groove.position.x = 1.6 + length / 2;\n        chain.forEach((c) => { c.visible = c.position.x < cx + 0.4; });\n        chips.forEach((c, k) => {\n          c.visible = running;\n          const th = t * 9 + k * 1.05, u = (t * 1.7 + k / 6) % 1;\n          c.position.set(cx + 0.75 + Math.cos(th) * (0.35 + u * 0.6), 2.3 + u * 0.5 - u * u * 0.6, 2.85 + Math.sin(th) * (0.35 + u * 0.6));\n        });\n      },\n    };\n  },\n  inspection(b) {\n    const { B, Cy, FY, FZ } = b;\n    B(9.0, 0.3, 0, 0.3, 0.3, 3.0, \"dark\"); B(8.3, 0.2, 3.0, 1.8, 0.25, 1.15, \"dark\"); FY(0.45, 8.4, 3.1, 10.0, 4.05, \"screen\");\n    B(4.0, 0.6, 1.4, 2.4, 0.3, 2.0, \"body2\");\n    for (const x of [0.4, 5.0, 10.3]) { B(x, 1.35, 0, 0.3, 0.3, 1.0, \"dark\"); B(x, 2.6, 0, 0.3, 0.3, 1.0, \"dark\"); }\n    B(0, 1.2, 1.0, 11, 1.8, 0.4, \"steel\"); FZ(1.4, 0.1, 1.3, 10.9, 2.9, \"belt\"); Cy(\"y\", 0, 1.2, 1.2, 0.2, 1.8, \"steel\"); Cy(\"y\", 11, 1.2, 1.2, 0.2, 1.8, \"steel\");\n    const parts = [0, 1, 2, 3].map(() => Cy(\"y\", 0, 1.5, 1.62, 0.18, 1.2, \"part\"));\n    Cy(\"z\", 5.2, 2.1, 2.92, 0.3, 0.5, \"dark\"); Cy(\"z\", 5.2, 2.1, 2.8, 0.5, 0.12, \"ring\");\n    const coneMaterial = new THREE.MeshBasicMaterial({ color: 0xbfe6ff, transparent: true, opacity: 0.2, depthWrite: false, side: THREE.DoubleSide });\n    b.materials.push(coneMaterial);\n    const cone = new THREE.Mesh(new THREE.ConeGeometry(0.85, 1.38, 32, 1, true), coneMaterial);\n    cone.position.set(5.2, 2.11, 2.1); b.root.add(cone);\n    B(4.0, 3.0, 1.4, 0.3, 0.4, 2.0, \"acc\"); B(6.1, 3.0, 1.4, 0.3, 0.4, 2.0, \"acc\"); B(4.0, 0.6, 3.4, 2.4, 2.8, 0.45, \"acc\"); FY(3.4, 4.3, 3.5, 6.1, 3.72, \"white\");\n    Cy(\"y\", 8.2, 0.35, 1.7, 0.15, 0.85, \"steel\"); B(7.6, 3.3, 0, 1.5, 1.3, 0.95, \"dark\"); B(7.6, 3.3, 0.95, 1.5, 1.3, 0.1, \"acc\"); Cy(\"y\", 8.0, 3.5, 0.75, 0.14, 0.9, \"part\");\n    const lights = b.stack(6.0, 0.9, 3.85);\n    return {\n      lights,\n      update(a, _t, running) {\n        parts.forEach((p, k) => { const x = ((a * 1.4) + k * 2.75) % 11; p.position.x = x; p.visible = x < 10.7; });\n        cone.visible = running;\n      },\n    };\n  },\n};\n\nfunction build(kind: MachineModelKind): Built {\n  const builder = createBuilder();\n  const { update, lights } = MODELS[kind](builder);\n  update(1.2, 0, false);\n  const box = new THREE.Box3().setFromObject(builder.root);\n  const center = box.getCenter(new THREE.Vector3());\n  builder.root.position.set(-center.x, 0, -center.z);\n  const group = new THREE.Group();\n  group.add(builder.root);\n  return { group, update, lights, materials: builder.materials };\n}\n\nfunction applyState(model: Built, state: MachineDisplayState) {\n  const passive = state === \"passive\";\n  for (const m of model.materials) {\n    if (!(m instanceof THREE.MeshStandardMaterial) || !m.userData.orig) continue;\n    m.color.copy(m.userData.orig as THREE.Color);\n    if (passive) { const l = m.color.r * 0.3 + m.color.g * 0.59 + m.color.b * 0.11; m.color.setRGB(l * 0.95 + 0.03, l * 0.95 + 0.03, l * 0.93 + 0.03); }\n    if (m.userData.ei) m.emissiveIntensity = passive ? 0.08 : (m.userData.ei as number);\n  }\n  const lit = state === \"running\" ? 0 : state === \"idle\" ? 1 : -1;\n  model.lights.forEach((m, i) => { m.emissiveIntensity = i === lit ? 1.6 : 0; m.color.setHex(i === lit ? LIGHT_ON[i] : LIGHT_OFF[i]); });\n}\n\nfunction createStage(renderer: THREE.WebGLRenderer) {\n    renderer.shadowMap.enabled = true;\n  renderer.shadowMap.type = THREE.PCFSoftShadowMap;\n  const scene = new THREE.Scene();\n  scene.add(new THREE.HemisphereLight(0xffffff, 0xcfc8b8, 2.1));\n  scene.add(new THREE.AmbientLight(0xffffff, 0.4));\n  const sun = new THREE.DirectionalLight(0xffffff, 2.3);\n  sun.castShadow = true; sun.shadow.mapSize.set(1024, 1024); sun.shadow.bias = -0.0005;\n  scene.add(sun, sun.target);\n  const ground = new THREE.Mesh(new THREE.PlaneGeometry(200, 200), new THREE.ShadowMaterial({ opacity: 0.16 }));\n  ground.rotation.x = -Math.PI / 2; ground.receiveShadow = true; scene.add(ground);\n  const camera = new THREE.PerspectiveCamera(30, 1, 0.1, 400);\n  const frameModel = (object: THREE.Object3D, tightness: number) => {\n    const sphere = new THREE.Box3().setFromObject(object).getBoundingSphere(new THREE.Sphere());\n    const dir = new THREE.Vector3(1, 0.8, 1.2).normalize();\n    const distance = (sphere.radius / Math.sin(THREE.MathUtils.degToRad(camera.fov / 2))) * tightness;\n    camera.position.copy(sphere.center).addScaledVector(dir, distance);\n    camera.lookAt(sphere.center);\n    sun.position.copy(sphere.center).add(new THREE.Vector3(-0.6, 1.4, 0.9).multiplyScalar(sphere.radius * 1.6));\n    sun.target.position.copy(sphere.center);\n    const sc = sun.shadow.camera, r = sphere.radius * 1.3;\n    sc.left = -r; sc.right = r; sc.top = r; sc.bottom = -r; sc.near = 0.1; sc.far = sphere.radius * 6; sc.updateProjectionMatrix();\n    return { center: sphere.center, distance };\n  };\n  return { scene, camera, frameModel };\n}\n\nfunction disposeObject(object: THREE.Object3D) {\n  object.traverse((o) => { if (o instanceof THREE.Mesh) o.geometry.dispose(); });\n}\n\n// One hidden renderer draws each kind/state once and caches the image, so pages\n// never hold a live WebGL canvas per card.\nlet thumbStage: { renderer: THREE.WebGLRenderer; stage: ReturnType<typeof createStage> } | null = null;\nconst thumbCache = new Map<string, string>();\nexport function renderMachineImage(kind: MachineModelKind, state: MachineDisplayState, width = 112, height = 80): string {\n  const key = `${kind}:${state}:${width}x${height}`;\n  const cached = thumbCache.get(key);\n  if (cached) return cached;\n  if (!thumbStage) { const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true, preserveDrawingBuffer: true }); thumbStage = { renderer, stage: createStage(renderer) }; }\n  const { renderer, stage } = thumbStage;\n  renderer.setSize(width, height, false);\n  stage.camera.aspect = width / height; stage.camera.updateProjectionMatrix();\n  const model = build(kind);\n  applyState(model, state);\n  stage.scene.add(model.group);\n  stage.frameModel(model.group, 0.74);\n  renderer.render(stage.scene, stage.camera);\n  const url = renderer.domElement.toDataURL(\"image/png\");\n  stage.scene.remove(model.group);\n  disposeObject(model.group); model.materials.forEach((m) => m.dispose());\n  thumbCache.set(key, url);\n  return url;\n}\n\nconst reducedMotion = () => window.matchMedia?.(\"(prefers-reduced-motion: reduce)\").matches ?? false;\n\n// Canvases sit absolutely inside their host so a grid/flex host can never grow with them.\nfunction mountRenderer(container: HTMLElement) {\n  const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });\n  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));\n  Object.assign(renderer.domElement.style, { position: \"absolute\", inset: \"0\", display: \"block\" });\n  container.appendChild(renderer.domElement);\n  return renderer;\n}\n\nfunction startLoop(container: HTMLElement, tick: (dt: number, t: number) => void) {\n  let visible = true, frame = 0;\n  const io = new IntersectionObserver(([entry]) => { visible = entry.isIntersecting; });\n  io.observe(container);\n  const clock = new THREE.Clock();\n  const loop = () => { frame = requestAnimationFrame(loop); const dt = Math.min(clock.getDelta(), 0.05); if (visible && !document.hidden) tick(dt, clock.elapsedTime); };\n  loop();\n  return () => { cancelAnimationFrame(frame); io.disconnect(); };\n}\n\nexport type LiveScene = { dispose(): void };\n\nexport function createMachineViewer(container: HTMLElement, kind: MachineModelKind, state: MachineDisplayState): LiveScene {\n  const renderer = mountRenderer(container);\n  const { scene, camera, frameModel } = createStage(renderer);\n  const model = build(kind);\n  applyState(model, state);\n  scene.add(model.group);\n  const controls = new OrbitControls(camera, renderer.domElement);\n  controls.enablePan = false; controls.enableZoom = false; controls.enableDamping = true;\n  controls.minPolarAngle = 0.3; controls.maxPolarAngle = 1.35;\n  const resize = () => {\n    const width = container.clientWidth, height = container.clientHeight;\n    if (!width || !height) return;\n    renderer.setSize(width, height); camera.aspect = width / height; camera.updateProjectionMatrix();\n    controls.target.copy(frameModel(model.group, 0.82).center); controls.update();\n  };\n  const observer = new ResizeObserver(resize); observer.observe(container); resize();\n  let elapsed = 1.2;\n  const stop = startLoop(container, (dt, t) => {\n    const running = state === \"running\" && !reducedMotion();\n    if (running) elapsed += dt;\n    model.update(elapsed, t, running);\n    controls.update(); renderer.render(scene, camera);\n  });\n  return { dispose() { stop(); observer.disconnect(); controls.dispose(); disposeObject(model.group); model.materials.forEach((m) => m.dispose()); renderer.dispose(); renderer.domElement.remove(); } };\n}\n\nexport type WorkshopItem = { id: string; kind: MachineModelKind; state: MachineDisplayState; label: string; detail: string };\n\n// All operations side by side in route order, with clickable labels under each model.\nexport function createWorkshop(container: HTMLElement, items: WorkshopItem[], onPick: (id: string) => void): LiveScene {\n  const renderer = mountRenderer(container);\n  const canvas = renderer.domElement;\n  canvas.style.cursor = \"grab\";\n  const { scene, camera, frameModel } = createStage(renderer);\n  const floor = new THREE.Group(); scene.add(floor);\n  const built = items.map((item) => { const model = build(item.kind); applyState(model, item.state); model.group.userData.pick = item.id; return { item, model }; });\n  let x = 0;\n  for (const { model } of built) { const box = new THREE.Box3().setFromObject(model.group); const width = box.max.x - box.min.x; model.group.position.x = x + width / 2; x += width + 4; floor.add(model.group); }\n  floor.position.x = -(x - 4) / 2;\n  const stripeMaterial = new THREE.MeshBasicMaterial({ color: 0xe8c547 });\n  const stripeGeometry = new THREE.PlaneGeometry(x + 6, 0.18);\n  for (const z of [5.2, -4.6]) { const stripe = new THREE.Mesh(stripeGeometry, stripeMaterial); stripe.rotation.x = -Math.PI / 2; stripe.position.set(0, 0.01, z); scene.add(stripe); }\n  const labels = built.map(({ item }) => {\n    const label = document.createElement(\"button\");\n    label.type = \"button\"; label.className = \"workshop-label\";\n    const name = document.createElement(\"b\"); name.textContent = item.label;\n    const detail = document.createElement(\"span\"); detail.textContent = item.detail;\n    label.append(name, detail); label.onclick = () => onPick(item.id);\n    container.appendChild(label);\n    return label;\n  });\n  const controls = new OrbitControls(camera, canvas);\n  controls.enablePan = false; controls.enableDamping = true; controls.minPolarAngle = 0.25; controls.maxPolarAngle = 1.35;\n  const resize = () => {\n    const width = container.clientWidth, height = container.clientHeight;\n    if (!width || !height) return;\n    renderer.setSize(width, height); camera.aspect = width / height; camera.updateProjectionMatrix();\n    const { center, distance } = frameModel(floor, width < 600 ? 0.95 : 0.6);\n    controls.target.copy(center); controls.minDistance = distance * 0.3; controls.maxDistance = distance * 1.6; controls.update();\n  };\n  const observer = new ResizeObserver(resize); observer.observe(container); resize();\n  const ray = new THREE.Raycaster(), pointer = new THREE.Vector2();\n  let down: [number, number] | null = null;\n  const pickAt = (event: PointerEvent) => {\n    const rect = canvas.getBoundingClientRect();\n    pointer.set(((event.clientX - rect.left) / rect.width) * 2 - 1, -((event.clientY - rect.top) / rect.height) * 2 + 1);\n    ray.setFromCamera(pointer, camera);\n    let object: THREE.Object3D | null = ray.intersectObjects(floor.children, true)[0]?.object ?? null;\n    while (object && !object.userData.pick) object = object.parent;\n    return (object?.userData.pick as string | undefined) ?? null;\n  };\n  const onDown = (event: PointerEvent) => { down = [event.clientX, event.clientY]; };\n  const onMove = (event: PointerEvent) => { const hover = pickAt(event); canvas.style.cursor = hover ? \"pointer\" : \"grab\"; labels.forEach((label, i) => label.classList.toggle(\"hot\", built[i].item.id === hover)); };\n  const onUp = (event: PointerEvent) => { if (down && Math.hypot(event.clientX - down[0], event.clientY - down[1]) < 5) { const id = pickAt(event); if (id) onPick(id); } down = null; };\n  canvas.addEventListener(\"pointerdown\", onDown); canvas.addEventListener(\"pointermove\", onMove); canvas.addEventListener(\"pointerup\", onUp);\n  let elapsed = 1.2;\n  const anchor = new THREE.Vector3(), box = new THREE.Box3();\n  const stop = startLoop(container, (dt, t) => {\n    const motion = !reducedMotion();\n    if (motion) elapsed += dt;\n    built.forEach(({ item, model }) => model.update(item.state === \"running\" ? elapsed : 1.2, t, item.state === \"running\" && motion));\n    controls.update(); renderer.render(scene, camera);\n    const width = canvas.clientWidth, height = canvas.clientHeight;\n    built.forEach(({ model }, i) => {\n      box.setFromObject(model.group); anchor.set((box.min.x + box.max.x) / 2, 0, box.max.z + 0.6).project(camera);\n      labels[i].style.transform = `translate(${((anchor.x + 1) / 2) * width}px, ${((1 - anchor.y) / 2) * height}px) translate(-50%, 0)`;\n    });\n  });\n  return {\n    dispose() {\n      stop(); observer.disconnect(); controls.dispose();\n      canvas.removeEventListener(\"pointerdown\", onDown); canvas.removeEventListener(\"pointermove\", onMove); canvas.removeEventListener(\"pointerup\", onUp);\n      built.forEach(({ model }) => { disposeObject(model.group); model.materials.forEach((m) => m.dispose()); });\n      stripeGeometry.dispose(); stripeMaterial.dispose(); labels.forEach((label) => label.remove()); renderer.dispose(); canvas.remove();\n    },\n  };\n}\n"
     },
     "frontend/components/ui/Menu.tsx": {
       "sha256": "a471ab574aef32d6c6f64b9daba30683d78756214988e0e7d431155f79fbeeca",
@@ -5080,8 +5085,12 @@
           "line": 28
         },
         {
-          "name": "PlanRunDialog",
+          "name": "addDaysToInputDate",
           "line": 30
+        },
+        {
+          "name": "PlanRunDialog",
+          "line": 36
         }
       ],
       "dependencies": [
@@ -5813,31 +5822,31 @@
       "symbols": [
         {
           "name": "Props",
-          "line": 26
-        },
-        {
-          "name": "tabs",
           "line": 27
         },
         {
-          "name": "FilterProductionData",
+          "name": "tabs",
           "line": 28
         },
         {
+          "name": "FilterProductionData",
+          "line": 29
+        },
+        {
           "name": "productFields",
-          "line": 262
+          "line": 360
         },
         {
           "name": "productFieldLabels",
-          "line": 263
+          "line": 361
         },
         {
           "name": "ProductRow",
-          "line": 266
+          "line": 364
         },
         {
           "name": "RateRow",
-          "line": 275
+          "line": 373
         }
       ],
       "dependencies": [
@@ -5861,6 +5870,7 @@
         "@/lib/planning",
         "@/lib/process-master-data",
         "@/lib/product-route",
+        "@/lib/shared-charge",
         "@phosphor-icons/react",
         "react"
       ],
@@ -6538,15 +6548,15 @@
       "symbols": [
         {
           "name": "cloneSeed",
-          "line": 54
+          "line": 55
         },
         {
           "name": "ProductionActionContext",
-          "line": 56
+          "line": 57
         },
         {
           "name": "createProductionActions",
-          "line": 67
+          "line": 68
         }
       ],
       "dependencies": [
@@ -8555,6 +8565,10 @@
         {
           "name": "planNeutralCommands",
           "line": 21
+        },
+        {
+          "name": "actionControlledRecalculationCommands",
+          "line": 29
         }
       ],
       "dependencies": [
@@ -8622,46 +8636,63 @@
       "symbols": [
         {
           "name": "FilterProductDetails",
-          "line": 5
-        },
-        {
-          "name": "applyFilterProductDetails",
           "line": 6
         },
         {
+          "name": "applyFilterProductDetails",
+          "line": 7
+        },
+        {
           "name": "addFilterProduct",
-          "line": 16
+          "line": 17
         },
         {
           "name": "saveFilterResourceRate",
-          "line": 41
+          "line": 42
         },
         {
           "name": "filterResourcePriority",
-          "line": 76
+          "line": 77
         },
         {
           "name": "moveFilterResourcePriority",
-          "line": 83
+          "line": 84
         },
         {
           "name": "validateFilterShipment",
-          "line": 106
+          "line": 107
         },
         {
-          "name": "setFilterResourceActive",
+          "name": "filterAssignedResourceIds",
           "line": 114
         },
         {
+          "name": "filterActiveResourceIds",
+          "line": 121
+        },
+        {
+          "name": "setFilterResourceActive",
+          "line": 131
+        },
+        {
+          "name": "setOnlyFilterResourceActive",
+          "line": 148
+        },
+        {
+          "name": "setAllFilterResourcesActive",
+          "line": 166
+        },
+        {
           "name": "FILTER_FINAL_INSPECTION_ASSIGNMENTS",
-          "line": 126
+          "line": 178
         },
         {
           "name": "applyFilterFinalInspectionAssignments",
-          "line": 129
+          "line": 181
         }
       ],
       "dependencies": [
+        "./parameter-deactivation",
         "./parameters",
         "./planning",
         "./process-master-data"
@@ -8675,19 +8706,19 @@
       "symbols": [
         {
           "name": "CUBUK_FILTRE_SOURCE",
-          "line": 7
-        },
-        {
-          "name": "processIds",
           "line": 8
         },
         {
-          "name": "filterShiftRate",
+          "name": "processIds",
           "line": 9
         },
         {
+          "name": "filterShiftRate",
+          "line": 10
+        },
+        {
           "name": "createCubukFiltreSeed",
-          "line": 13
+          "line": 14
         }
       ],
       "dependencies": [
@@ -8695,7 +8726,8 @@
         "../data/cubuk-filtre.json",
         "./factory-time",
         "./planning",
-        "./process-master-data"
+        "./process-master-data",
+        "./shared-charge"
       ],
       "endpoints": [],
       "source": "import data from \"../data/cubuk-filtre.json\";\nimport legacyData from \"../data/cubuk-filtre-v1.json\";\nimport type { PlanningSeed, Product, Machine } from \"./planning\";\nimport { FILTER_PROCESS_ORDER, type ProcessKind, type ProcessMasterData, type ProductProcessParameter } from \"./process-master-data\";\nimport { factoryDateInput } from \"./factory-time\";\nimport { DEFAULT_FILTER_SINGLE_MACHINE_THRESHOLD } from \"./shared-charge\";\n\nexport const CUBUK_FILTRE_SOURCE = data;\nconst processIds: Record<string, ProcessKind> = { TORNA: \"turning\", GTM: \"gtm\", \"ÇAP TAŞLAMA\": \"diameter-grinding\", \"FORM TAŞLAMA\": \"form-grinding\", \"ÖLÇME\": \"measuring\", FREZE: \"milling\", \"FİNAL KONTROL\": \"final-inspection\", \"GÖZ KONTROL\": \"filter-visual\" };\nexport function filterShiftRate(cycleSeconds: number, shiftHours: number, breakMinutes: number, oee: number): number {\n  if (!(cycleSeconds > 0 && shiftHours > 0 && breakMinutes >= 0 && breakMinutes < shiftHours * 60 && oee > 0 && oee <= 1)) throw new Error(\"Çevrim, vardiya, duruş veya verimlilik geçersiz.\");\n  return Math.floor((shiftHours * 60 - breakMinutes) * 60 * oee / cycleSeconds);\n}\nexport function createCubukFiltreSeed(day = factoryDateInput(), version: 1 | 2 | 3 = 3): PlanningSeed {\n  const source = version === 1 ? legacyData : data;\n  const operations = source.operations as Array<{ product: string; process: string; sequence: number; resourceId: string | null; cycleSeconds: number | null; setupMinutes: number | null; handlingMinutes: number; completionMinutes?: number; frequencyMinutes?: number; flowType?: string }>;\n  const start = (Date.parse(`${day}T00:00:00Z`) - Date.UTC(1899, 11, 30)) / 86400000;\n  const resources = data.resources.map(r => ({ id: r.id, sourceProgramId: r.id, erpWorkCenterCode: r.workCenterCode, name: r.name.trim(), operationCode: r.id.split(\"-\")[0], operationName: r.process, process: processIds[r.process], active: true, defaultShifts: 1 as const, eligibleProductGroups: [\"cubuk-filtre\"] }));\n  const rates = (product: string, resourceId: string) => {\n    const op = operations.find(o => o.product === product && o.resourceId === resourceId);\n    const r = data.resources.find(r => r.id === resourceId)!;\n    return op?.cycleSeconds ? filterShiftRate(op.cycleSeconds, r.shiftHours, r.breakMinutes, r.oee) : 0;\n  };\n  const products: Product[] = data.products.map(p => {\n    const turning = operations.filter(o => o.product === p.product && o.process === \"TORNA\");\n    const ids = turning.map(o => o.resourceId!).filter(Boolean);\n    const rate = ids.length ? rates(p.product, ids[0]) : 0;\n    return { product: p.product, setupFamily: \"cubuk-filtre\", customer: p.customer, targetWarehouse: p.warehouse, shipmentMultiple: p.shipmentMultiple,\n      setupScrapPercent: Number((p.setupScrap * 100).toFixed(6)), productionScrapPercent: Number((p.productionScrap * 100).toFixed(6)),\n      turningSetupMinutes: Object.fromEntries(turning.filter(o => o.setupMinutes !== null).map(o => [o.resourceId!, o.setupMinutes!])), handlingMinutes: turning[0]?.handlingMinutes ?? 30,\n      generalMachine: ids[0] ?? \"\", eligibleMachines: ids, alternativeMachines: ids, batchSize: p.batchSize,\n      moq: p.minimumShipment, diameter: p.diameter, shiftRate: rate, dailyRate: rate * 3, parameterDailyRate: rate * 3,\n      source: \"01_URUNLER / 04_OPERASYON ROTASI\" };\n  });\n  const master: ProcessMasterData = { version: 1, source: { kind: \"one-time-foundation\", files: [source.sourceFile], calculatedOnce: version === 1 ? \"2026-09-22\" : \"2026-09-30\" }, machineCodeStandard: [], resources,\n    processMaxBatchSizes: {},\n    products: data.products.map(p => {\n      const productOperations = operations.filter(o => o.product === p.product);\n      const route = FILTER_PROCESS_ORDER.filter(process => productOperations.some(o => processIds[o.process] === process));\n      const processes: ProductProcessParameter[] = route.filter(p => p !== \"turning\").map(process => {\n        const rows = productOperations.filter(o => processIds[o.process] === process);\n        const ids = [...new Set(rows.map(o => o.resourceId!).filter(Boolean))];\n        const previousSequence = Math.max(0, ...productOperations.filter(o => processIds[o.process] && o.sequence < rows[0].sequence).map(o => o.sequence));\n        const leadStages = productOperations.filter(o => !processIds[o.process] && o.sequence > previousSequence && o.sequence < rows[0].sequence && (o.completionMinutes ?? 0) > 0)\n          .map(o => ({ label: o.process === \"ISIL İŞLEM\" ? \"Isıl İşlem\" : \"Fosfat Kaplama / ortak Yıkama hattı\", days: version === 3 && o.process === \"ISIL İŞLEM\" ? 3 : o.completionMinutes! / 1440, ...(version === 3 ? { calendarMode: o.process === \"ISIL İŞLEM\" ? \"workdays\" as const : \"workhours\" as const } : {}) }));\n        return { process, sequence: rows[0].sequence, waitWorkdaysBefore: 0, setupKey: p.product, resourcePriority: ids,\n          unitsPerShift: Object.fromEntries(ids.map(id => [id, rates(p.product, id)])),\n          setupMinutesByResource: Object.fromEntries(rows.filter(o => o.setupMinutes !== null).map(o => [o.resourceId!, o.setupMinutes!])), handlingMinutes: rows[0].handlingMinutes,\n          ...(version === 1 ? process === \"final-inspection\" ? { leadStages: [{ label: \"Isıl İşlem\", days: 2 }, { label: \"Fosfat Kaplama / ortak Yıkama hattı\", days: 0.5 }] } : {} : {\n            ...(leadStages.length ? { leadStages } : {}),\n            ...(rows[0].flowType?.startsWith(\"Dinamik\") ? { finishGapMinutes: rows[0].frequencyMinutes } : {}),\n          }) };\n      });\n      return { product: p.product, family: \"cubuk-filtre\", productGroup: \"cubuk-filtre\", route: version === 1 ? [...FILTER_PROCESS_ORDER] : route, processes };\n    }) };\n  const machines: Machine[] = resources.filter(r => r.process === \"turning\").map(r => ({ id: r.id, name: r.name, active: true, availableStart: start, operationalAvailableStart: start, planEnd: start + 90, note: \"\", shiftFactor: 1, capacityFactor: 1, finishOffset: 0,\n    rates: Object.fromEntries(products.map(p => [p.product, rates(p.product, r.id)])), currentJob: { workOrder: \"\", product: \"\", quantity: 0, remainingQuantity: 0, originalQuantity: 0, start: 0, end: 0, dailyRate: 0, diameter: \"\" } }));\n  return { productionArea: \"cubuk-filtre\", filterSingleMachineThreshold: DEFAULT_FILTER_SINGLE_MACHINE_THRESHOLD, ...(version >= 2 ? { filterCatalogVersion: version } : {}), source: source.sourceFile, schemaVersion: 20, machineCatalogVersion: 1, products, machines, processMasterData: master,\n    orders: [], orderCatalog: products.map(p => p.product), orderCatalogName: \"230-Çubuk Filtre\", preferences: products.map(p => ({ key: p.product, machines: p.eligibleMachines, ruleType: \"Öncelik\", description: \"Operasyon rotası kaynak sırası\", source: \"04_OPERASYON ROTASI\" })),\n    restrictions: [], holidays: [], calendarEvents: [], savedBatches: [], manualBatches: [], productionHistory: [], wipLots: [], wipMovements: [], processCurrentJobs: [], processOperationOverrides: [], productionInterruptions: [],\n    setupSettings: { model: \"product-family\", shiftHours: 8, sameDiameterHours: 1, differentDiameterHours: 3, sameFamilyDifferentDiameterHours: 2, crossFamilyHours: 5 },\n    openingStock: {}, rawMaterialSettings: { scrapPercent: 2.4, stockDate: \"\", stocks: [] },\n    productWeights: data.products.map(p => ({ product: p.product, productName: p.name, materialCode: p.materialCode, materialName: p.materialName, grams: p.grams, sourceRow: p.sourceRow })),\n    activePlanningScope: { startPeriod: day.slice(0, 7), endPeriod: day.slice(0, 7) }, planNeedsRecalculation: false };\n}\n"
@@ -8854,63 +8886,63 @@
         },
         {
           "name": "copy",
-          "line": 44
+          "line": 45
         },
         {
           "name": "objectValue",
-          "line": 48
+          "line": 49
         },
         {
           "name": "arrayValue",
-          "line": 53
+          "line": 54
         },
         {
           "name": "parameterPackage",
-          "line": 58
+          "line": 59
         },
         {
           "name": "settingsPackage",
-          "line": 70
+          "line": 71
         },
         {
           "name": "applyParameterPackage",
-          "line": 88
+          "line": 90
         },
         {
           "name": "applyParameterPackageUnchecked",
-          "line": 97
+          "line": 99
         },
         {
           "name": "applySettingsPackage",
-          "line": 122
+          "line": 124
         },
         {
           "name": "assertRecordedWorkSurvives",
-          "line": 168
+          "line": 172
         },
         {
           "name": "completePackage",
-          "line": 180
+          "line": 184
         },
         {
           "name": "applyCompletePackage",
-          "line": 188
+          "line": 192
         },
         {
           "name": "scenarioPackage",
-          "line": 202
-        },
-        {
-          "name": "importedScenarios",
           "line": 206
         },
         {
+          "name": "importedScenarios",
+          "line": 210
+        },
+        {
           "name": "dataPackageSummary",
-          "line": 214
+          "line": 218
         },
         {
           "name": "assertParameterSheetBasis",
-          "line": 232
+          "line": 236
         }
       ],
       "dependencies": [
@@ -10228,48 +10260,64 @@
           "line": 50
         },
         {
-          "name": "setAssignmentPasif",
+          "name": "setAssignmentActive",
           "line": 55
         },
         {
+          "name": "setAssignmentPasif",
+          "line": 69
+        },
+        {
           "name": "turningMoveTargets",
-          "line": 67
+          "line": 81
         },
         {
           "name": "downstreamMoveTargets",
-          "line": 73
+          "line": 87
         },
         {
           "name": "referencedByLaterWork",
-          "line": 84
+          "line": 98
         },
         {
           "name": "signatureOf",
-          "line": 91
+          "line": 105
         },
         {
           "name": "parameterDeactivationImpact",
-          "line": 96
+          "line": 110
+        },
+        {
+          "name": "parameterDeactivationImpacts",
+          "line": 175
+        },
+        {
+          "name": "activatedTargets",
+          "line": 193
+        },
+        {
+          "name": "applyParameterDeactivations",
+          "line": 199
         },
         {
           "name": "applyParameterDeactivation",
-          "line": 152
+          "line": 462
         },
         {
           "name": "pasifTargets",
-          "line": 252
+          "line": 472
         },
         {
           "name": "targetKey",
-          "line": 261
+          "line": 481
         },
         {
           "name": "assertParameterTransitionDecided",
-          "line": 270
+          "line": 490
         },
         {
           "name": "inactiveAssignmentConflicts",
-          "line": 299
+          "line": 520
         }
       ],
       "dependencies": [
@@ -10514,11 +10562,11 @@
         },
         {
           "name": "validDate",
-          "line": 47
+          "line": 48
         },
         {
           "name": "assertPlanResult",
-          "line": 53
+          "line": 54
         }
       ],
       "dependencies": [
@@ -10610,72 +10658,76 @@
           "line": 136
         },
         {
+          "name": "planRunStartFloor",
+          "line": 144
+        },
+        {
           "name": "formatDate",
-          "line": 143
+          "line": 148
         },
         {
           "name": "optimizationGoalLabel",
-          "line": 149
+          "line": 154
         },
         {
           "name": "metadataForCompletedRanges",
-          "line": 163
+          "line": 168
         },
         {
           "name": "customerStageSeed",
-          "line": 197
+          "line": 202
         },
         {
           "name": "defaultPlanRunShortagePolicy",
-          "line": 283
+          "line": 295
         },
         {
           "name": "planRunDeliveryHistory",
-          "line": 290
+          "line": 302
         },
         {
           "name": "preparePlanRun",
-          "line": 298
+          "line": 310
         },
         {
           "name": "completedCustomerPlanRanges",
-          "line": 426
+          "line": 444
         },
         {
           "name": "executePlanRun",
-          "line": 447
+          "line": 465
         },
         {
           "name": "executeNextPlanStage",
-          "line": 473
+          "line": 491
         },
         {
           "name": "comparisonRank",
-          "line": 515
+          "line": 533
         },
         {
           "name": "planLoadSpread",
-          "line": 527
+          "line": 545
         },
         {
           "name": "compareRank",
-          "line": 544
+          "line": 562
         },
         {
           "name": "comparePlanRuns",
-          "line": 553
+          "line": 571
         },
         {
           "name": "planRunMetadataLabel",
-          "line": 573
+          "line": 602
         },
         {
           "name": "planRunDateRange",
-          "line": 578
+          "line": 607
         },
         {
           "name": "planRunCompletionDate",
-          "line": 583
+          "line": 612
         }
       ],
       "dependencies": [
@@ -10789,15 +10841,15 @@
         },
         {
           "name": "applyPullForwardAdvice",
-          "line": 573
+          "line": 576
         },
         {
           "name": "weekLabel",
-          "line": 642
+          "line": 650
         },
         {
           "name": "formatHours",
-          "line": 646
+          "line": 654
         }
       ],
       "dependencies": [
@@ -11408,499 +11460,503 @@
         },
         {
           "name": "ProductionProcess",
-          "line": 489
-        },
-        {
-          "name": "ProductionInventoryStatus",
           "line": 490
         },
         {
+          "name": "ProductionInventoryStatus",
+          "line": 491
+        },
+        {
           "name": "WipStage",
-          "line": 492
+          "line": 493
         },
         {
           "name": "WipCompletedStep",
-          "line": 507
+          "line": 508
         },
         {
           "name": "ChargeJourneyNote",
-          "line": 521
+          "line": 522
         },
         {
           "name": "ChargeJourneyReason",
-          "line": 536
+          "line": 537
         },
         {
           "name": "WipLot",
-          "line": 540
+          "line": 541
         },
         {
           "name": "WipMovementKind",
-          "line": 570
+          "line": 571
         },
         {
           "name": "WipMovement",
-          "line": 584
+          "line": 585
         },
         {
           "name": "ProductionHistoryEntry",
-          "line": 602
+          "line": 603
         },
         {
           "name": "ProductionHistoryAllocationInput",
-          "line": 635
+          "line": 636
         },
         {
           "name": "PlanningEvent",
-          "line": 644
+          "line": 645
         },
         {
           "name": "CurrentJobInput",
-          "line": 653
+          "line": 654
         },
         {
           "name": "ScenarioAccess",
-          "line": 662
+          "line": 663
         },
         {
           "name": "StoredScenario",
-          "line": 664
+          "line": 665
         },
         {
           "name": "OrderRevisionRequest",
-          "line": 673
+          "line": 674
         },
         {
           "name": "DeliveryCheck",
-          "line": 685
+          "line": 686
         },
         {
           "name": "RevisionImpact",
-          "line": 693
+          "line": 694
         },
         {
           "name": "OrderRevision",
-          "line": 708
+          "line": 709
         },
         {
           "name": "RevisionPreview",
-          "line": 722
+          "line": 723
         },
         {
           "name": "OrderResult",
-          "line": 728
+          "line": 729
         },
         {
           "name": "ScenarioResult",
-          "line": 738
+          "line": 739
         },
         {
           "name": "AutomaticPlanSnapshot",
-          "line": 757
+          "line": 758
         },
         {
           "name": "MachineState",
-          "line": 762
-        },
-        {
-          "name": "PlanningLot",
           "line": 763
         },
         {
+          "name": "PlanningLot",
+          "line": 764
+        },
+        {
           "name": "roundToBatchByFraction",
-          "line": 773
+          "line": 774
         },
         {
           "name": "shortageExtraChargePolicyForSeed",
-          "line": 782
+          "line": 783
         },
         {
           "name": "normalizeShortageExtraChargePolicy",
-          "line": 786
+          "line": 787
         },
         {
           "name": "productionTargetForShortage",
-          "line": 794
+          "line": 795
         },
         {
           "name": "diameterNumeric",
-          "line": 804
+          "line": 805
         },
         {
           "name": "excelSerialToDate",
-          "line": 809
+          "line": 810
         },
         {
           "name": "excelDateFormatters",
-          "line": 814
-        },
-        {
-          "name": "MAX_EXCEL_DATE_FORMATTERS",
           "line": 815
         },
         {
+          "name": "MAX_EXCEL_DATE_FORMATTERS",
+          "line": 816
+        },
+        {
           "name": "formatExcelDate",
-          "line": 817
+          "line": 818
         },
         {
           "name": "addWorkdays",
-          "line": 829
+          "line": 830
         },
         {
           "name": "shiftCount",
-          "line": 840
+          "line": 841
         },
         {
           "name": "machineDayCapacity",
-          "line": 845
+          "line": 846
         },
         {
           "name": "removeMachineShiftOverrides",
-          "line": 861
+          "line": 862
         },
         {
           "name": "replaceMachineShiftOverrides",
-          "line": 878
+          "line": 879
         },
         {
           "name": "addMachineWorkdays",
-          "line": 887
+          "line": 888
         },
         {
           "name": "normalizedDiameter",
-          "line": 902
+          "line": 903
         },
         {
           "name": "isProductCode",
-          "line": 906
+          "line": 907
         },
         {
           "name": "unique",
-          "line": 910
+          "line": 911
         },
         {
           "name": "machineCapacityFactor",
-          "line": 914
+          "line": 915
         },
         {
           "name": "DEFAULT_SETUP_SETTINGS",
-          "line": 918
+          "line": 919
         },
         {
           "name": "getSetupSettings",
-          "line": 927
+          "line": 928
         },
         {
           "name": "productSetupFamily",
-          "line": 941
+          "line": 942
         },
         {
           "name": "setupTypeRank",
-          "line": 947
+          "line": 948
         },
         {
           "name": "calculateSetup",
-          "line": 956
+          "line": 957
         },
         {
           "name": "machineRunHours",
-          "line": 985
+          "line": 993
         },
         {
           "name": "addMachineCapacityHours",
-          "line": 991
+          "line": 999
         },
         {
           "name": "machineCapacityHoursBetween",
-          "line": 1022
+          "line": 1030
         },
         {
           "name": "BALANCED_UTILIZATION_TOLERANCE",
-          "line": 1042
+          "line": 1050
         },
         {
           "name": "RESTRICTED_MACHINE_IDS",
-          "line": 1044
+          "line": 1052
         },
         {
           "name": "LARGE_DIAMETER_BLOCKED",
-          "line": 1045
+          "line": 1053
         },
         {
           "name": "isMachineEligibleForProduct",
-          "line": 1047
+          "line": 1055
         },
         {
           "name": "ScenarioStrategy",
-          "line": 1063
+          "line": 1071
         },
         {
           "name": "runV51Scenario",
-          "line": 1065
-        },
-        {
-          "name": "semiFinishedProduction",
-          "line": 1069
-        },
-        {
-          "name": "committedProductionQuantities",
           "line": 1073
         },
         {
+          "name": "semiFinishedProduction",
+          "line": 1077
+        },
+        {
+          "name": "committedProductionQuantities",
+          "line": 1081
+        },
+        {
           "name": "withheldReplacementQuantities",
-          "line": 1096
+          "line": 1104
         },
         {
           "name": "FlowEdge",
-          "line": 1117
+          "line": 1125
         },
         {
           "name": "maxFlow",
-          "line": 1119
+          "line": 1127
         },
         {
           "name": "newProductionBudgetCommitments",
-          "line": 1178
+          "line": 1186
         },
         {
           "name": "deliveryPerformanceDoesNotWorsen",
-          "line": 1184
-        },
-        {
-          "name": "recalculateCampaignQueue",
           "line": 1192
         },
         {
+          "name": "recalculateCampaignQueue",
+          "line": 1200
+        },
+        {
           "name": "preservesPreviouslyOnTimeBatches",
-          "line": 1222
+          "line": 1230
         },
         {
           "name": "consolidateMinimumSetupCampaigns",
-          "line": 1233
+          "line": 1241
         },
         {
           "name": "currentJobRouteIdentity",
-          "line": 1301
+          "line": 1309
         },
         {
           "name": "retainRouteCommitments",
-          "line": 1306
+          "line": 1314
         },
         {
           "name": "runOptimizedScenario",
-          "line": 1313
+          "line": 1321
         },
         {
           "name": "runScenario",
-          "line": 1323
+          "line": 1331
         },
         {
           "name": "inputDateSerial",
-          "line": 2011
+          "line": 2087
         },
         {
           "name": "orderDeliveryMilestones",
-          "line": 2015
+          "line": 2091
         },
         {
           "name": "validateDeliveryMilestones",
-          "line": 2029
+          "line": 2105
         },
         {
           "name": "productionQuantityByDate",
-          "line": 2042
+          "line": 2118
         },
         {
           "name": "productionQuantityByTurningDate",
-          "line": 2061
+          "line": 2137
         },
         {
           "name": "orderProductionBreakdown",
-          "line": 2077
+          "line": 2153
         },
         {
           "name": "batchSignature",
-          "line": 2116
+          "line": 2192
         },
         {
           "name": "multisetDelta",
-          "line": 2120
+          "line": 2196
         },
         {
           "name": "previewOrderRevision",
-          "line": 2133
+          "line": 2209
         },
         {
           "name": "manualMachineAllowed",
-          "line": 2195
+          "line": 2271
         },
         {
           "name": "scenarioResultFromBatches",
-          "line": 2201
+          "line": 2277
         },
         {
           "name": "withoutObsoletePlanRollForward",
-          "line": 2240
+          "line": 2316
         },
         {
           "name": "restoreScenarioFromBatches",
-          "line": 2245
+          "line": 2321
         },
         {
           "name": "clearPlanKeepingLocks",
-          "line": 2258
+          "line": 2334
         },
         {
           "name": "recalculateOperationalScenario",
-          "line": 2281
+          "line": 2357
+        },
+        {
+          "name": "recalculateOperationalMachineScenario",
+          "line": 2362
         },
         {
           "name": "recalculateOperationalProjection",
-          "line": 2286
+          "line": 2400
         },
         {
           "name": "assertOperationalMachineIdentity",
-          "line": 2300
+          "line": 2414
         },
         {
           "name": "recalculateManualScenario",
-          "line": 2306
+          "line": 2420
         },
         {
           "name": "recalculateManualBatches",
-          "line": 2310
+          "line": 2424
         },
         {
           "name": "moveBatchManually",
-          "line": 2391
+          "line": 2505
         },
         {
           "name": "moveBatchesManually",
-          "line": 2398
+          "line": 2512
         },
         {
           "name": "previewTurningBatchMove",
-          "line": 2473
+          "line": 2587
         },
         {
           "name": "moveBatchProjection",
-          "line": 2477
+          "line": 2591
         },
         {
           "name": "moveSingleBatchProjection",
-          "line": 2732
+          "line": 2847
         },
         {
           "name": "removeBatchManually",
-          "line": 2797
+          "line": 2912
         },
         {
           "name": "splitQuantityIntoParts",
-          "line": 2805
-        },
-        {
-          "name": "splitBatchManually",
-          "line": 2814
-        },
-        {
-          "name": "updateBatchQuantityManually",
-          "line": 2858
-        },
-        {
-          "name": "manualBatchMachineChoices",
-          "line": 2880
-        },
-        {
-          "name": "manualBatchProductError",
-          "line": 2901
-        },
-        {
-          "name": "manualBatchPlanSignature",
-          "line": 2910
-        },
-        {
-          "name": "manualBatchProtectedCount",
-          "line": 2915
-        },
-        {
-          "name": "addBatchManually",
           "line": 2920
         },
         {
-          "name": "formatQuantity",
-          "line": 2994
+          "name": "splitBatchManually",
+          "line": 2929
         },
         {
-          "name": "plannedQueuesByMachine",
-          "line": 2998
+          "name": "updateBatchQuantityManually",
+          "line": 2973
         },
         {
-          "name": "propagateQueueUnlock",
-          "line": 3008
+          "name": "manualBatchMachineChoices",
+          "line": 2995
         },
         {
-          "name": "lockQueueThrough",
+          "name": "manualBatchProductError",
+          "line": 3016
+        },
+        {
+          "name": "manualBatchPlanSignature",
+          "line": 3025
+        },
+        {
+          "name": "manualBatchProtectedCount",
           "line": 3030
         },
         {
-          "name": "unlockMachineQueue",
-          "line": 3080
+          "name": "addBatchManually",
+          "line": 3035
         },
         {
-          "name": "setAllMachineQueueLocks",
-          "line": 3110
+          "name": "formatQuantity",
+          "line": 3109
         },
         {
-          "name": "updateBatchWorkOrder",
-          "line": 3116
+          "name": "plannedQueuesByMachine",
+          "line": 3113
         },
         {
-          "name": "updateMachineCurrentJob",
+          "name": "propagateQueueUnlock",
           "line": 3123
         },
         {
+          "name": "lockQueueThrough",
+          "line": 3145
+        },
+        {
+          "name": "unlockMachineQueue",
+          "line": 3195
+        },
+        {
+          "name": "setAllMachineQueueLocks",
+          "line": 3225
+        },
+        {
+          "name": "updateBatchWorkOrder",
+          "line": 3231
+        },
+        {
+          "name": "updateMachineCurrentJob",
+          "line": 3238
+        },
+        {
           "name": "RollForwardUnfinishedProductionOptions",
-          "line": 3168
+          "line": 3285
         },
         {
           "name": "rollForwardUnfinishedProduction",
-          "line": 3173
+          "line": 3290
         },
         {
           "name": "TurningRemainderAction",
-          "line": 3239
+          "line": 3356
         },
         {
           "name": "requireTurningRemainderAction",
-          "line": 3242
-        },
-        {
-          "name": "completeMachineCurrentJob",
-          "line": 3252
-        },
-        {
-          "name": "updateProductionHistoryStatus",
           "line": 3359
         },
         {
+          "name": "completeMachineCurrentJob",
+          "line": 3369
+        },
+        {
+          "name": "updateProductionHistoryStatus",
+          "line": 3476
+        },
+        {
           "name": "validateProductionActuals",
-          "line": 3424
+          "line": 3541
         },
         {
           "name": "updateProductionHistoryEntry",
-          "line": 3436
+          "line": 3553
         },
         {
           "name": "allocateProductionHistoryEntry",
-          "line": 3456
+          "line": 3573
         },
         {
           "name": "appendPlanningEvent",
-          "line": 3534
+          "line": 3651
         },
         {
           "name": "OrderRevisionSummary",
-          "line": 3538
+          "line": 3655
         }
       ],
       "dependencies": [
@@ -12186,351 +12242,363 @@
       "symbols": [
         {
           "name": "ProcessPlanWarning",
-          "line": 51
+          "line": 52
         },
         {
           "name": "ProcessGapDiagnostic",
-          "line": 58
+          "line": 59
         },
         {
           "name": "ProcessOperation",
-          "line": 68
+          "line": 69
         },
         {
           "name": "RoutedProcessJob",
-          "line": 119
+          "line": 120
         },
         {
           "name": "DownstreamProcessPlan",
-          "line": 144
+          "line": 145
         },
         {
           "name": "QueueState",
-          "line": 155
+          "line": 156
         },
         {
           "name": "JobSource",
-          "line": 162
+          "line": 163
         },
         {
           "name": "TOP_DEMAND_WIP_PRODUCT_LIMIT",
-          "line": 179
+          "line": 180
         },
         {
           "name": "rankedDemandProductMap",
-          "line": 181
+          "line": 182
         },
         {
           "name": "topDemandProductMap",
-          "line": 201
+          "line": 202
         },
         {
           "name": "openingStockEntryProcess",
-          "line": 208
+          "line": 209
         },
         {
           "name": "splitOpeningStockQuantities",
-          "line": 227
+          "line": 228
         },
         {
           "name": "SetupSource",
-          "line": 240
+          "line": 241
         },
         {
           "name": "sourceSharedCharge",
-          "line": 242
+          "line": 243
         },
         {
           "name": "sourceChargeKey",
-          "line": 246
+          "line": 247
         },
         {
           "name": "calculateDownstreamSetup",
-          "line": 252
+          "line": 253
         },
         {
           "name": "addProcessWaitWorkdays",
-          "line": 274
+          "line": 275
         },
         {
           "name": "validateProcessMasterData",
-          "line": 278
+          "line": 279
         },
         {
           "name": "turningOperation",
-          "line": 311
+          "line": 312
         },
         {
           "name": "actualWipOperations",
-          "line": 346
+          "line": 347
         },
         {
           "name": "processCalendarSeed",
-          "line": 379
+          "line": 380
         },
         {
           "name": "processResource",
-          "line": 392
+          "line": 393
         },
         {
           "name": "setupSourceForOperation",
-          "line": 396
+          "line": 397
         },
         {
           "name": "processPlacementOverride",
-          "line": 405
+          "line": 406
         },
         {
           "name": "inputDateSerial",
-          "line": 411
+          "line": 412
         },
         {
           "name": "wipPlanStartFloor",
-          "line": 418
+          "line": 419
         },
         {
           "name": "assignSourceDueDates",
-          "line": 428
+          "line": 433
         },
         {
           "name": "sourceDueSerial",
-          "line": 512
+          "line": 517
         },
         {
           "name": "EstimatedStage",
-          "line": 521
+          "line": 526
         },
         {
           "name": "estimateDeliveryReadyFromStage",
-          "line": 530
+          "line": 535
         },
         {
           "name": "downstreamSetupRank",
-          "line": 594
+          "line": 599
         },
         {
           "name": "scheduleStage",
-          "line": 613
+          "line": 618
         },
         {
           "name": "ProcessOperationReschedulePreview",
-          "line": 1246
+          "line": 1353
         },
         {
           "name": "assertProcessPlacementResource",
-          "line": 1252
+          "line": 1359
         },
         {
           "name": "ProcessGanttPlacementPreview",
-          "line": 1265
+          "line": 1372
         },
         {
           "name": "processPlacementSignature",
-          "line": 1274
+          "line": 1381
         },
         {
           "name": "cloneSeedOverrides",
-          "line": 1279
+          "line": 1386
         },
         {
           "name": "FILTER_PARALLEL_PROCESSES",
-          "line": 1289
+          "line": 1396
         },
         {
           "name": "isFilterParallelProcess",
-          "line": 1291
+          "line": 1398
         },
         {
           "name": "preserveParallelAllocations",
-          "line": 1296
+          "line": 1403
         },
         {
           "name": "previewParallelMillingPlacement",
-          "line": 1313
+          "line": 1420
         },
         {
           "name": "processPlacementBaseline",
-          "line": 1352
+          "line": 1459
         },
         {
           "name": "placementBaselineWithCandidate",
-          "line": 1356
+          "line": 1463
         },
         {
           "name": "previewProcessOperationReschedule",
-          "line": 1365
+          "line": 1472
         },
         {
           "name": "createProcessPlacementPreviewer",
-          "line": 1380
+          "line": 1487
         },
         {
           "name": "previewProcessOperationRescheduleWithBaseline",
-          "line": 1389
+          "line": 1496
         },
         {
           "name": "previewQueuedProcessPlacement",
-          "line": 1417
+          "line": 1524
         },
         {
           "name": "previewLinkedProcessPlacement",
-          "line": 1539
+          "line": 1665
         },
         {
           "name": "PlacementDeliveryWarning",
-          "line": 1642
+          "line": 1768
         },
         {
           "name": "placementDeliveryWarnings",
-          "line": 1650
+          "line": 1776
         },
         {
           "name": "filterPlacementDeliveryWarnings",
-          "line": 1664
+          "line": 1790
         },
         {
           "name": "ProcessQueuePlacementRequest",
-          "line": 1690
+          "line": 1816
         },
         {
           "name": "previewProcessQueuePlacement",
-          "line": 1698
+          "line": 1824
         },
         {
           "name": "previewProcessOperationQueueTransfer",
-          "line": 1717
+          "line": 1843
         },
         {
           "name": "previewProcessResourceQueueReorder",
-          "line": 1721
+          "line": 1847
         },
         {
           "name": "ProcessCurrentJobInput",
-          "line": 1727
+          "line": 1853
         },
         {
           "name": "processJobStartAvailability",
-          "line": 1734
+          "line": 1860
         },
         {
           "name": "processStartDate",
-          "line": 1765
+          "line": 1891
         },
         {
           "name": "initialProcessEditSeed",
-          "line": 1770
+          "line": 1896
         },
         {
           "name": "previewProcessOperationsReschedule",
-          "line": 1791
+          "line": 1917
         },
         {
           "name": "stripOrphanRouteCommitments",
-          "line": 1830
-        },
-        {
-          "name": "resetDownstreamProcessPlan",
-          "line": 1850
-        },
-        {
-          "name": "hasResettableDownstreamOverrides",
-          "line": 1862
-        },
-        {
-          "name": "turningPlanChangedFromWorld",
-          "line": 1870
-        },
-        {
-          "name": "shouldPromptDownstreamResetBeforePublish",
-          "line": 1880
-        },
-        {
-          "name": "resetAllDownstreamProcessPlans",
-          "line": 1884
-        },
-        {
-          "name": "startProcessCurrentJob",
-          "line": 1895
-        },
-        {
-          "name": "updateProcessCurrentJob",
           "line": 1956
         },
         {
+          "name": "resetDownstreamProcessPlan",
+          "line": 1976
+        },
+        {
+          "name": "hasResettableDownstreamOverrides",
+          "line": 1988
+        },
+        {
+          "name": "turningPlanChangedFromWorld",
+          "line": 1996
+        },
+        {
+          "name": "shouldPromptDownstreamResetBeforePublish",
+          "line": 2006
+        },
+        {
+          "name": "resetAllDownstreamProcessPlans",
+          "line": 2010
+        },
+        {
+          "name": "startProcessCurrentJob",
+          "line": 2021
+        },
+        {
+          "name": "updateProcessCurrentJob",
+          "line": 2082
+        },
+        {
           "name": "replaceProcessCurrentJob",
-          "line": 2001
+          "line": 2127
         },
         {
           "name": "replaceProcessCurrentJobInPlace",
-          "line": 2009
+          "line": 2135
         },
         {
           "name": "completeProcessCurrentJob",
-          "line": 2083
+          "line": 2209
         },
         {
           "name": "completeProcessCurrentJobInPlace",
-          "line": 2090
+          "line": 2216
         },
         {
           "name": "clearProcessOperationReschedule",
-          "line": 2165
+          "line": 2301
+        },
+        {
+          "name": "CompactDownstreamOverridesOptions",
+          "line": 2305
+        },
+        {
+          "name": "lotStillNeedsProcess",
+          "line": 2314
+        },
+        {
+          "name": "compactDownstreamOverridesAfterOperationalChange",
+          "line": 2342
         },
         {
           "name": "processLabelForError",
-          "line": 2169
+          "line": 2540
         },
         {
           "name": "processGapDiagnostics",
-          "line": 2173
+          "line": 2544
         },
         {
           "name": "StageScheduleSnapshot",
-          "line": 2226
+          "line": 2597
         },
         {
           "name": "StagePlanContext",
-          "line": 2232
+          "line": 2603
         },
         {
           "name": "stagePlanContexts",
-          "line": 2244
+          "line": 2615
         },
         {
           "name": "finalizeDownstreamProcessPlan",
-          "line": 2246
+          "line": 2617
         },
         {
           "name": "CachedDownstreamExecution",
-          "line": 2315
+          "line": 2686
         },
         {
           "name": "downstreamBaseInputKey",
-          "line": 2326
+          "line": 2697
         },
         {
           "name": "downstreamStageInputKey",
-          "line": 2353
+          "line": 2725
         },
         {
           "name": "buildDownstreamBaseContext",
-          "line": 2360
+          "line": 2732
         },
         {
           "name": "buildSingleStagePlanFromBaseline",
-          "line": 2487
+          "line": 2859
         },
         {
           "name": "buildDownstreamProcessPlanFromStage",
-          "line": 2532
+          "line": 2904
         },
         {
           "name": "buildDownstreamProcessPlan",
-          "line": 2593
+          "line": 2965
         },
         {
           "name": "parameterForProcess",
-          "line": 2647
+          "line": 3019
         }
       ],
       "dependencies": [
@@ -13392,59 +13460,59 @@
       "symbols": [
         {
           "name": "officialInputFields",
-          "line": 12
+          "line": 13
         },
         {
           "name": "personalProposalFields",
-          "line": 15
+          "line": 16
         },
         {
           "name": "officialInputValue",
-          "line": 18
+          "line": 19
         },
         {
           "name": "changesOfficialInputs",
-          "line": 23
+          "line": 25
         },
         {
           "name": "ScenarioPlanOverflow",
-          "line": 31
+          "line": 33
         },
         {
           "name": "copy",
-          "line": 44
+          "line": 46
         },
         {
           "name": "emptyCurrentJob",
-          "line": 48
+          "line": 50
         },
         {
           "name": "scenarioPlanningSeed",
-          "line": 68
+          "line": 70
         },
         {
           "name": "mergeRemainderLocks",
-          "line": 92
+          "line": 94
         },
         {
           "name": "mergeScenarioWithLiveOperations",
-          "line": 113
+          "line": 115
         },
         {
           "name": "mergePublishedOverrides",
-          "line": 191
+          "line": 195
         },
         {
           "name": "projectPlanningRunInputs",
-          "line": 200
+          "line": 204
         },
         {
           "name": "mergePersonalDraftWithWorld",
-          "line": 228
+          "line": 232
         },
         {
           "name": "rebaseScenarioPlan",
-          "line": 258
+          "line": 262
         }
       ],
       "dependencies": [
@@ -13456,6 +13524,7 @@
         "./process-master-data",
         "./production-area",
         "./production-interruptions",
+        "./shared-charge",
         "./turning-queue-identity"
       ],
       "endpoints": [],
@@ -13610,28 +13679,56 @@
           "line": 12
         },
         {
-          "name": "assignedPortionQuantity",
+          "name": "SharedAllocationOptions",
           "line": 21
         },
         {
+          "name": "assignedPortionQuantity",
+          "line": 30
+        },
+        {
           "name": "splitByMaxBatchSize",
-          "line": 27
+          "line": 36
         },
         {
           "name": "formatDiameterLabel",
-          "line": 41
+          "line": 50
         },
         {
           "name": "equalSplitQuantities",
-          "line": 53
+          "line": 62
         },
         {
           "name": "allocateSharedQuantity",
-          "line": 71
+          "line": 81
         },
         {
           "name": "filterTurningGroup",
-          "line": 159
+          "line": 518
+        },
+        {
+          "name": "DEFAULT_FILTER_SINGLE_MACHINE_THRESHOLD",
+          "line": 522
+        },
+        {
+          "name": "FILTER_SINGLE_MACHINE_PROCESSES",
+          "line": 524
+        },
+        {
+          "name": "normalizeFilterSingleMachineThreshold",
+          "line": 534
+        },
+        {
+          "name": "filterSingleMachineThreshold",
+          "line": 542
+        },
+        {
+          "name": "filterProductOrderQuantity",
+          "line": 550
+        },
+        {
+          "name": "requiresFilterSingleMachine",
+          "line": 563
         }
       ],
       "dependencies": [
@@ -14141,31 +14238,31 @@
       "symbols": [
         {
           "name": "WipManualActionInput",
-          "line": 8
-        },
-        {
-          "name": "WipDeliveryActionInput",
           "line": 9
         },
         {
-          "name": "wipActionSignature",
+          "name": "WipDeliveryActionInput",
           "line": 10
         },
         {
+          "name": "wipActionSignature",
+          "line": 11
+        },
+        {
           "name": "wipBufferQuestion",
-          "line": 13
+          "line": 14
         },
         {
           "name": "assertWipActionSnapshot",
-          "line": 19
+          "line": 20
         },
         {
           "name": "completeWipDelivery",
-          "line": 25
+          "line": 26
         },
         {
           "name": "allocateJourneyDelivery",
-          "line": 60
+          "line": 62
         }
       ],
       "dependencies": [
@@ -14173,6 +14270,7 @@
         "./factory-time",
         "./planning",
         "./process-completion-time",
+        "./process-planning",
         "./production-date-correction",
         "./wip-ledger"
       ],
