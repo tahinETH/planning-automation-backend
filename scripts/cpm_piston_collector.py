@@ -10,7 +10,7 @@ from __future__ import annotations
 
 import argparse
 from collections import defaultdict
-from datetime import datetime, timedelta
+from datetime import date, datetime, timedelta
 import gzip
 import hashlib
 import json
@@ -35,10 +35,17 @@ DEFAULT_INTERVAL_SECONDS = 900  # 15 minutes
 DEFAULT_HEARTBEAT_SECONDS = 15
 DEFAULT_COLLECTOR_ID = "mac-vpn-collector"
 WORK_ORDER_LOOKBACK_DAYS = 45
+STOPPAGE_LOOKBACK_DAYS = 7
+CALLOFF_LOOKBACK_DAYS = 14
 MAX_WORK_ORDERS = 1200
+MAX_ROUTE_STEPS = 4000
+MAX_MACHINE_STOPPAGES = 500
+MAX_SHIFT_ROSTER = 500
+MAX_CALLOFF_RELEASES = 1000
 
 VALID_AREAS = ("torna", "cubuk-filtre")
 EXCLUDED_SCRAP_DEPOTS = frozenset({"ISK", "149"})
+PISTON_ROUTE_WORK_CENTERS = ("010", "040", "060", "160", "290")
 STAGE_ORDER = {"010": 1, "040": 2, "060": 3, "160": 4, "290": 5}
 FILTER_STAGE_ORDER = {
     "011": 1,
@@ -554,6 +561,345 @@ def _query_urtrko_turning_machine_outputs(
     return outputs_by_wo
 
 
+def _normalize_iso_timestamp(date_val: Any, time_val: Any = None) -> str | None:
+    if date_val is None and time_val is not None:
+        return _normalize_iso_timestamp(time_val, None)
+    if date_val is None:
+        return None
+    if isinstance(date_val, datetime):
+        if date_val.year < 2000:
+            return None
+        dt = date_val
+        if isinstance(time_val, datetime):
+            dt = dt.replace(hour=time_val.hour, minute=time_val.minute, second=time_val.second)
+        if dt.tzinfo is None:
+            dt = dt.replace(tzinfo=ISTANBUL)
+        return dt.isoformat()
+    if isinstance(date_val, date):
+        if date_val.year < 2000:
+            return None
+        hour = time_val.hour if isinstance(time_val, datetime) else 0
+        minute = time_val.minute if isinstance(time_val, datetime) else 0
+        second = time_val.second if isinstance(time_val, datetime) else 0
+        return datetime(
+            date_val.year,
+            date_val.month,
+            date_val.day,
+            hour,
+            minute,
+            second,
+            tzinfo=ISTANBUL,
+        ).isoformat()
+    text = str(date_val).strip()
+    if not text:
+        return None
+    try:
+        parsed = datetime.fromisoformat(text.replace("Z", "+00:00"))
+    except ValueError:
+        return None
+    if parsed.year < 2000:
+        return None
+    if parsed.tzinfo is None:
+        parsed = parsed.replace(tzinfo=ISTANBUL)
+    return parsed.isoformat()
+
+
+def _normalize_iso_date(val: Any) -> str | None:
+    if val is None:
+        return None
+    if isinstance(val, datetime):
+        return val.date().isoformat() if val.year >= 2000 else None
+    if isinstance(val, date):
+        return val.isoformat() if val.year >= 2000 else None
+    text = str(val).strip()
+    if len(text) < 10:
+        return None
+    try:
+        parsed = date.fromisoformat(text[:10])
+    except ValueError:
+        return None
+    return parsed.isoformat() if parsed.year >= 2000 else None
+
+
+def _parse_active_flag(raw: Any) -> bool:
+    if raw is None:
+        return True
+    if isinstance(raw, bool):
+        return raw
+    if isinstance(raw, (int, float)):
+        return int(raw) != 0
+    text = str(raw).strip().lower()
+    if text in {"0", "false", "no", "n", "pasif"}:
+        return False
+    return True
+
+
+def _query_piston_route_steps(conn, products: list[str]) -> list[dict[str, Any]]:
+    """Query dbo.MAMROT route steps for Piston operations (010, 040, 060, 160, 290)."""
+    if not products:
+        return []
+    allowed_wcs = set(PISTON_ROUTE_WORK_CENTERS)
+    wc_ph = ",".join(["%s"] * len(PISTON_ROUTE_WORK_CENTERS))
+    seen: set[tuple[str, str, int, str]] = set()
+    steps: list[dict[str, Any]] = []
+    try:
+        for start in range(0, len(products), 250):
+            chunk = products[start : start + 250]
+            prod_ph = ",".join(["%s"] * len(chunk))
+            rows = _query(
+                conn,
+                f"""
+                SELECT LTRIM(RTRIM(ISNULL(r.MAMULKOD, ''))),
+                       LTRIM(RTRIM(ISNULL(r.VERSIYONNO, ''))),
+                       ISNULL(r.OPERASYONNO, 10),
+                       LTRIM(RTRIM(ISNULL(r.ISMERKEZKOD, ''))),
+                       ISNULL(r.ACIKLAMA, ''),
+                       ISNULL(r.KAYITDURUM, 1)
+                FROM dbo.MAMROT r WITH (NOLOCK)
+                WHERE r.SIRKETNO='17'
+                      AND r.MAMULKOD IN ({prod_ph})
+                      AND LTRIM(RTRIM(ISNULL(r.ISMERKEZKOD, ''))) IN ({wc_ph})
+                ORDER BY r.MAMULKOD, r.VERSIYONNO, r.OPERASYONNO, r.ISMERKEZKOD
+                """,
+                tuple(chunk) + PISTON_ROUTE_WORK_CENTERS,
+            )
+            for row in rows:
+                if len(row) < 5:
+                    continue
+                product = str(row[0] or "").strip()[:40]
+                version = str(row[1] or "").strip()[:32]
+                wc_code = str(row[3] or "").strip()[:24]
+                if not product or wc_code not in allowed_wcs:
+                    continue
+                try:
+                    op_no = max(0, min(9999, int(row[2] if row[2] is not None else 10)))
+                except (TypeError, ValueError):
+                    op_no = 10
+                dedupe_key = (product, version, op_no, wc_code)
+                if dedupe_key in seen:
+                    continue
+                seen.add(dedupe_key)
+                steps.append(
+                    {
+                        "product": product,
+                        "version": version,
+                        "opNo": op_no,
+                        "workCenterCode": wc_code,
+                        "workCenterName": str(row[4] or "").strip()[:120],
+                        "active": _parse_active_flag(row[5] if len(row) > 5 else 1),
+                    }
+                )
+                if len(steps) >= MAX_ROUTE_STEPS:
+                    return steps
+    except Exception as exc:
+        logger.debug("MAMROT route steps query skipped: %s", exc)
+        return []
+    return steps
+
+
+def _query_piston_machine_stoppages(conn, started_at: datetime) -> list[dict[str, Any]]:
+    """Query recent dbo.URTRKD machine stoppages (last 7 days, bounded to 500)."""
+    cutoff = (started_at - timedelta(days=STOPPAGE_LOOKBACK_DAYS)).strftime("%Y-%m-%d")
+    by_id: dict[str, dict[str, Any]] = {}
+    try:
+        rows = _query(
+            conn,
+            f"""
+            SELECT TOP {MAX_MACHINE_STOPPAGES}
+                   d.ID,
+                   LTRIM(RTRIM(ISNULL(d.KAYNAKKOD, ''))) AS KAYNAKKOD,
+                   ISNULL(u.KAYNAKAD, '') AS KAYNAKAD,
+                   ISNULL(u.LKOD1, '') AS LKOD1,
+                   LTRIM(RTRIM(ISNULL(d.DURUSKOD, ''))) AS DURUSKOD,
+                   ISNULL(d.ACIKLAMA, '') AS ACIKLAMA,
+                   d.BASTARIH,
+                   d.BASTARIHSAAT,
+                   d.BITTARIH,
+                   d.BITTARIHSAAT,
+                   ISNULL(d.SURE, 0) AS SURE,
+                   d.VARDIYAKOD,
+                   d.URETIMNO
+            FROM dbo.URTRKD d WITH (NOLOCK)
+            LEFT JOIN dbo.URTKYN u WITH (NOLOCK)
+              ON u.SIRKETNO=d.SIRKETNO AND u.KAYNAKKOD=d.KAYNAKKOD
+            WHERE d.SIRKETNO='17'
+                  AND d.BASTARIH >= %s
+                  AND ISNULL(LTRIM(RTRIM(d.KAYNAKKOD)), '') <> ''
+            ORDER BY d.BASTARIH DESC, d.BASTARIHSAAT DESC, d.ID DESC
+            """,
+            (cutoff,),
+        )
+        for row in rows:
+            if len(row) < 11:
+                continue
+            machine_code = str(row[1] or "").strip()[:32]
+            started_iso = _normalize_iso_timestamp(row[6], row[7])
+            if not machine_code or not started_iso:
+                continue
+            ended_iso = _normalize_iso_timestamp(row[8], row[9])
+            reason_code = str(row[4] or "").strip()[:32]
+            raw_id = str(row[0] or "").strip()
+            stoppage_id = (raw_id or f"urtrkd-{machine_code}-{started_iso}-{reason_code}")[:80]
+            duration_min = max(0.0, round(_f(row[10]), 4))
+            if duration_min <= 0.0 and ended_iso:
+                try:
+                    delta_s = (datetime.fromisoformat(ended_iso) - datetime.fromisoformat(started_iso)).total_seconds()
+                    if delta_s > 0:
+                        duration_min = round(delta_s / 60.0, 4)
+                except ValueError:
+                    pass
+            shift_val = str(row[11]).strip()[:40] if len(row) > 11 and row[11] is not None and str(row[11]).strip() else None
+            uretim_no = str(row[12]).strip()[:40] if len(row) > 12 and row[12] is not None and str(row[12]).strip() else None
+            by_id[stoppage_id] = {
+                "id": stoppage_id,
+                "machineCode": machine_code,
+                "machineName": str(row[2] or "").strip()[:120],
+                "erpWorkCenterCode": str(row[3] or "").strip()[:40],
+                "reasonCode": reason_code,
+                "reasonName": str(row[5] or "").strip()[:160],
+                "startedAt": started_iso,
+                "endedAt": ended_iso,
+                "durationMinutes": duration_min,
+                "shift": shift_val,
+                "uretimNo": uretim_no,
+            }
+    except Exception as exc:
+        logger.debug("URTRKD machine stoppages query skipped: %s", exc)
+        return []
+    ordered = sorted(by_id.values(), key=lambda item: (item["startedAt"], item["id"]), reverse=True)
+    return ordered[:MAX_MACHINE_STOPPAGES]
+
+
+def _query_piston_shift_roster(conn, started_at: datetime) -> list[dict[str, Any]]:
+    """Query dbo.PZTVRL weekly machine shift roster (shiftCount clamped 0..3)."""
+    iso_cal = started_at.isocalendar()
+    iso_year, iso_week = int(iso_cal.year), int(iso_cal.week)
+    by_key: dict[tuple[str, str], dict[str, Any]] = {}
+    try:
+        rows = _query(
+            conn,
+            f"""
+            SELECT TOP {MAX_SHIFT_ROSTER}
+                   LTRIM(RTRIM(CAST(v.KAYNAKID AS NVARCHAR(32)))) AS KAYNAKKOD,
+                   ISNULL(u.KAYNAKAD, '') AS KAYNAKAD,
+                   v.YIL,
+                   v.HAFTA,
+                   COUNT(DISTINCT NULLIF(LTRIM(RTRIM(ISNULL(v.VARDIYAKOD, ''))), '')) AS SHIFT_CNT
+            FROM dbo.PZTVRL v WITH (NOLOCK)
+            LEFT JOIN dbo.URTKYN u WITH (NOLOCK)
+              ON u.SIRKETNO=v.SIRKETNO AND u.KAYNAKKOD=LTRIM(RTRIM(CAST(v.KAYNAKID AS NVARCHAR(32))))
+            WHERE v.SIRKETNO='17'
+                  AND (v.YIL > %s OR (v.YIL = %s AND v.HAFTA >= %s))
+            GROUP BY LTRIM(RTRIM(CAST(v.KAYNAKID AS NVARCHAR(32)))), ISNULL(u.KAYNAKAD, ''), v.YIL, v.HAFTA
+            ORDER BY v.YIL ASC, v.HAFTA ASC, KAYNAKKOD ASC
+            """,
+            (iso_year, iso_year, iso_week),
+        )
+        for row in rows:
+            if len(row) < 5:
+                continue
+            machine_code = str(row[0] or "").strip()[:32]
+            if not machine_code:
+                continue
+            machine_name = str(row[1] or "").strip()[:120]
+            try:
+                year_val = int(row[2])
+                week_val = int(row[3])
+                week_start = date.fromisocalendar(year_val, week_val, 1).isoformat()
+            except (TypeError, ValueError):
+                continue
+            try:
+                raw_shifts = int(round(float(row[4] if row[4] is not None else 0)))
+            except (TypeError, ValueError):
+                raw_shifts = 0
+            shift_count = max(0, min(3, raw_shifts))
+            custom_note = str(row[5] or "").strip()[:200] if len(row) > 5 and row[5] is not None else ""
+            note = custom_note or f"{year_val}-W{week_val:02d}"
+            by_key[(machine_code, week_start)] = {
+                "machineCode": machine_code,
+                "machineName": machine_name,
+                "weekStart": week_start,
+                "shiftCount": shift_count,
+                "note": note,
+            }
+    except Exception as exc:
+        logger.debug("PZTVRL shift roster query skipped: %s", exc)
+        return []
+    ordered = sorted(by_key.values(), key=lambda item: (item["weekStart"], item["machineCode"]))
+    return ordered[:MAX_SHIFT_ROSTER]
+
+
+def _query_piston_call_off_releases(conn, products: list[str], started_at: datetime) -> list[dict[str, Any]]:
+    """Query dbo.PZTSOH customer call-off releases for Piston products."""
+    if not products:
+        return []
+    cutoff = (started_at - timedelta(days=CALLOFF_LOOKBACK_DAYS)).strftime("%Y-%m-%d")
+    by_key: dict[tuple[str, str, str], dict[str, Any]] = {}
+    try:
+        for start in range(0, len(products), 250):
+            chunk = products[start : start + 250]
+            prod_ph = ",".join(["%s"] * len(chunk))
+            rows = _query(
+                conn,
+                f"""
+                SELECT TOP {MAX_CALLOFF_RELEASES}
+                       LTRIM(RTRIM(ISNULL(p.RELEASENUMBER, ''))) AS RELEASENUMBER,
+                       LTRIM(RTRIM(ISNULL(p.SIPARISNO, ''))) AS SIPARISNO,
+                       LTRIM(RTRIM(ISNULL(p.MALKOD, ''))) AS MALKOD,
+                       p.TESLIMTARIH,
+                       SUM(ISNULL(p.MIKTAR, 0)) AS MIKTAR,
+                       MAX(p.TALIMATTARIH) AS TALIMATTARIH
+                FROM dbo.PZTSOH p WITH (NOLOCK)
+                WHERE p.SIRKETNO='17'
+                      AND p.MALKOD IN ({prod_ph})
+                      AND p.TESLIMTARIH >= %s
+                      AND ISNULL(p.MIKTAR, 0) > 0
+                GROUP BY LTRIM(RTRIM(ISNULL(p.RELEASENUMBER, ''))),
+                         LTRIM(RTRIM(ISNULL(p.SIPARISNO, ''))),
+                         LTRIM(RTRIM(ISNULL(p.MALKOD, ''))),
+                         p.TESLIMTARIH
+                ORDER BY p.TESLIMTARIH ASC, MALKOD ASC
+                """,
+                tuple(chunk) + (cutoff,),
+            )
+            for row in rows:
+                if len(row) < 5:
+                    continue
+                release_no = str(row[0] or "").strip()
+                siparis_no = str(row[1] or "").strip()
+                product = str(row[2] or "").strip()[:40]
+                due_date = _normalize_iso_date(row[3])
+                qty = max(0.0, round(_f(row[4]), 4))
+                if not product or not due_date or qty <= 0.0:
+                    continue
+                if siparis_no and release_no and siparis_no != release_no:
+                    doc_no = f"{siparis_no}-{release_no}"[:64]
+                else:
+                    doc_no = (release_no or siparis_no or f"PZTSOH-{product}-{due_date}")[:64]
+                customer_name = str(row[6] or "").strip()[:160] if len(row) > 6 and row[6] is not None else ""
+                status = (str(row[7] or "").strip()[:32] if len(row) > 7 and row[7] is not None else "") or "released"
+                key = (doc_no, product, due_date)
+                existing = by_key.get(key)
+                if existing:
+                    existing["quantity"] = round(existing["quantity"] + qty, 4)
+                    if not existing["customerName"] and customer_name:
+                        existing["customerName"] = customer_name
+                else:
+                    by_key[key] = {
+                        "documentNo": doc_no,
+                        "product": product,
+                        "customerName": customer_name,
+                        "dueDate": due_date,
+                        "quantity": qty,
+                        "status": status,
+                    }
+    except Exception as exc:
+        logger.debug("PZTSOH call-off releases query skipped: %s", exc)
+        return []
+    ordered = sorted(by_key.values(), key=lambda item: (item["dueDate"], item["product"], item["documentNo"]))
+    return ordered[:MAX_CALLOFF_RELEASES]
+
+
 def _collect_area_snapshot(
     conn,
     *,
@@ -935,6 +1281,18 @@ def _collect_area_snapshot(
                 "active": True,
             }
 
+    # 7. Piston shop-floor & parameter extensions (MAMROT, URTRKD, PZTVRL, PZTSOH)
+    if not is_filter:
+        route_steps = _query_piston_route_steps(conn, products)
+        machine_stoppages = _query_piston_machine_stoppages(conn, started_at)
+        shift_roster = _query_piston_shift_roster(conn, started_at)
+        call_off_releases = _query_piston_call_off_releases(conn, products, started_at)
+    else:
+        route_steps = []
+        machine_stoppages = []
+        shift_roster = []
+        call_off_releases = []
+
     finished_at = datetime.now(ISTANBUL)
     return {
         "schemaVersion": 1,
@@ -953,7 +1311,11 @@ def _collect_area_snapshot(
             "bomWeights": bom_weights,
             "cycleTimes": cycle_times,
             "resources": [res_map[k] for k in sorted(res_map)],
+            "routeSteps": route_steps,
         },
+        "machineStoppages": machine_stoppages,
+        "shiftRoster": shift_roster,
+        "callOffReleases": call_off_releases,
     }
 
 
