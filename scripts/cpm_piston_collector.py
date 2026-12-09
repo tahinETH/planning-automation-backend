@@ -17,6 +17,7 @@ import json
 import logging
 import os
 from pathlib import Path
+import re
 import ssl
 import subprocess
 import sys
@@ -697,8 +698,23 @@ def _query_piston_route_steps(conn, products: list[str]) -> list[dict[str, Any]]
     return steps
 
 
+_NON_PISTON_STOPPAGE_MACHINE_RE = re.compile(
+    r"(?:^(?:Ç\.F|C\.F)|KANAL\s*FREZE|TAŞLAMA|TASLAMA|\bGTM\b)",
+    re.IGNORECASE,
+)
+
+
+def _is_non_piston_stoppage(machine_name: str, uretim_no: str | None) -> bool:
+    wo = (uretim_no or "").strip().upper()
+    if wo and not wo.startswith("320-"):
+        return True
+    if _NON_PISTON_STOPPAGE_MACHINE_RE.search(machine_name.strip()):
+        return True
+    return False
+
+
 def _query_piston_machine_stoppages(conn, started_at: datetime) -> list[dict[str, Any]]:
-    """Query recent dbo.URTRKD machine stoppages (last 7 days, bounded to 500)."""
+    """Query recent dbo.URTRKD machine stoppages for Piston (last 7 days, bounded to 500)."""
     cutoff = (started_at - timedelta(days=STOPPAGE_LOOKBACK_DAYS)).strftime("%Y-%m-%d")
     by_id: dict[str, dict[str, Any]] = {}
     try:
@@ -725,6 +741,7 @@ def _query_piston_machine_stoppages(conn, started_at: datetime) -> list[dict[str
             WHERE d.SIRKETNO='17'
                   AND d.BASTARIH >= %s
                   AND ISNULL(LTRIM(RTRIM(d.KAYNAKKOD)), '') <> ''
+                  AND (d.URETIMNO IS NULL OR LTRIM(RTRIM(d.URETIMNO)) = '' OR LTRIM(RTRIM(d.URETIMNO)) LIKE '320-%%')
             ORDER BY d.BASTARIH DESC, d.BASTARIHSAAT DESC, d.ID DESC
             """,
             (cutoff,),
@@ -733,6 +750,7 @@ def _query_piston_machine_stoppages(conn, started_at: datetime) -> list[dict[str
             if len(row) < 11:
                 continue
             machine_code = str(row[1] or "").strip()[:32]
+            machine_name = str(row[2] or "").strip()[:120]
             started_iso = _normalize_iso_timestamp(row[6], row[7])
             if not machine_code or not started_iso:
                 continue
@@ -750,10 +768,12 @@ def _query_piston_machine_stoppages(conn, started_at: datetime) -> list[dict[str
                     pass
             shift_val = str(row[11]).strip()[:40] if len(row) > 11 and row[11] is not None and str(row[11]).strip() else None
             uretim_no = str(row[12]).strip()[:40] if len(row) > 12 and row[12] is not None and str(row[12]).strip() else None
+            if _is_non_piston_stoppage(machine_name, uretim_no):
+                continue
             by_id[stoppage_id] = {
                 "id": stoppage_id,
                 "machineCode": machine_code,
-                "machineName": str(row[2] or "").strip()[:120],
+                "machineName": machine_name,
                 "erpWorkCenterCode": str(row[3] or "").strip()[:40],
                 "reasonCode": reason_code,
                 "reasonName": str(row[5] or "").strip()[:160],

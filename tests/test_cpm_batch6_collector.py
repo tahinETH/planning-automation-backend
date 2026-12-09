@@ -285,3 +285,135 @@ def test_collect_cubuk_filtre_snapshot_skips_piston_only_batch6_tables(monkeypat
     assert parsed.shiftRoster == []
     assert parsed.callOffReleases == []
 
+
+def test_collect_piston_snapshot_excludes_non_piston_stoppages(monkeypatch):
+    seen_stoppage_sql: list[str] = []
+
+    def filtered_query(_conn, sql: str, params=None):
+        if "SELECT DISTINCT MALKOD FROM (" in sql:
+            return [("R902745121",)]
+        if "FROM dbo.URTRKD" in sql:
+            seen_stoppage_sql.append(sql)
+            return [
+                # Valid Piston stoppage with 320- WO
+                (
+                    9101,
+                    "249",
+                    "5-CITIZEN (Cincom)",
+                    "01-16-02-006",
+                    "ARZ01",
+                    "Mekanik Arıza",
+                    datetime(2026, 12, 9),
+                    datetime(1900, 1, 1, 9, 0, 0),
+                    None,
+                    None,
+                    30.0,
+                    "Vardiya1",
+                    "320-2601111",
+                ),
+                # Valid Piston stoppage without WO (setup / planned maintenance)
+                (
+                    9102,
+                    "358",
+                    "TBT SL250-4 SELSA",
+                    "01-16-09-003",
+                    "BKM02",
+                    "Planlı Bakım",
+                    datetime(2026, 12, 9),
+                    datetime(1900, 1, 1, 10, 0, 0),
+                    None,
+                    None,
+                    20.0,
+                    "Vardiya1",
+                    None,
+                ),
+                # Non-Piston 230-* work order must be filtered in Python even if mock returns it
+                (
+                    9103,
+                    "210",
+                    "1-CITIZEN (Cincom)",
+                    "01-16-02-002",
+                    "ARZ02",
+                    "Çubuk Filtre İş Emri",
+                    datetime(2026, 12, 9),
+                    datetime(1900, 1, 1, 11, 0, 0),
+                    None,
+                    None,
+                    15.0,
+                    "Vardiya1",
+                    "230-2600511",
+                ),
+                # Ç.F-1 / Ç.F-2 machines without WO must be excluded
+                (
+                    9104,
+                    "901",
+                    "Ç.F-1",
+                    "01-99-01-001",
+                    "ARZ03",
+                    "Takım Değişimi",
+                    datetime(2026, 12, 9),
+                    datetime(1900, 1, 1, 11, 15, 0),
+                    None,
+                    None,
+                    25.0,
+                    "Vardiya1",
+                    None,
+                ),
+                # KANAL FREZE / TAŞLAMA / GTM must be excluded
+                (
+                    9105,
+                    "902",
+                    "KANAL FREZE-1",
+                    "01-99-02-001",
+                    "ARZ04",
+                    "Arıza",
+                    datetime(2026, 12, 9),
+                    datetime(1900, 1, 1, 11, 30, 0),
+                    None,
+                    None,
+                    40.0,
+                    "Vardiya1",
+                    None,
+                ),
+                (
+                    9106,
+                    "903",
+                    "TAŞLAMA-2",
+                    "01-99-03-001",
+                    "ARZ05",
+                    "Arıza",
+                    datetime(2026, 12, 9),
+                    datetime(1900, 1, 1, 11, 45, 0),
+                    None,
+                    None,
+                    10.0,
+                    "Vardiya1",
+                    None,
+                ),
+                (
+                    9107,
+                    "904",
+                    "GTM-1",
+                    "01-99-04-001",
+                    "ARZ06",
+                    "Arıza",
+                    datetime(2026, 12, 9),
+                    datetime(1900, 1, 1, 12, 0, 0),
+                    None,
+                    None,
+                    12.0,
+                    "Vardiya1",
+                    None,
+                ),
+            ]
+        return []
+
+    monkeypatch.setattr(collector, "_query", filtered_query)
+    snap = collector.collect_piston_snapshot(None, collector_id="filter-test", trigger_kind="manual")
+    parsed = CpmPistonSnapshotPayload.model_validate(snap)
+
+    assert len(seen_stoppage_sql) == 1
+    assert "LIKE '320-%%'" in seen_stoppage_sql[0]
+    assert [s.id for s in parsed.machineStoppages] == ["9102", "9101"]
+    assert all((s.uretimNo or "").startswith("320-") or s.uretimNo is None for s in parsed.machineStoppages)
+

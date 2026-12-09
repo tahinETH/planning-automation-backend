@@ -13426,57 +13426,71 @@ function turningStageList(wo) {
   return (wo.stages ?? []).filter((s) => TURNING_WORK_CENTERS.has(s.workCenterCode));
 }
 function resolveCpmStageBreakdown(stage) {
-  const scrapQty = Math.max(0, stage.scrapQty ?? 0);
+  const baseScrap = Math.max(0, stage.scrapQty ?? 0);
   if (typeof stage.goodQty === "number" && typeof stage.totalProducedQty === "number") {
+    const goodQty2 = Math.max(0, stage.goodQty);
+    const totalProducedQty = Math.max(0, stage.totalProducedQty);
+    const inferredScrap = Math.max(0, totalProducedQty - goodQty2);
+    const scrapQty = Math.max(baseScrap, inferredScrap);
     return {
-      totalProducedQty: Math.max(0, stage.totalProducedQty),
-      goodQty: Math.max(0, stage.goodQty),
+      totalProducedQty: Math.max(totalProducedQty, goodQty2 + scrapQty),
+      goodQty: goodQty2,
       scrapQty
     };
   }
   if (typeof stage.goodQty === "number") {
     const goodQty2 = Math.max(0, stage.goodQty);
-    return { totalProducedQty: goodQty2 + scrapQty, goodQty: goodQty2, scrapQty };
+    return { totalProducedQty: goodQty2 + baseScrap, goodQty: goodQty2, scrapQty: baseScrap };
   }
   if (typeof stage.totalProducedQty === "number") {
     const totalProducedQty = Math.max(0, stage.totalProducedQty);
-    return { totalProducedQty, goodQty: Math.max(0, totalProducedQty - scrapQty), scrapQty };
+    return { totalProducedQty, goodQty: Math.max(0, totalProducedQty - baseScrap), scrapQty: baseScrap };
   }
   const goodQty = Math.max(0, stage.producedQty ?? 0);
   return {
-    totalProducedQty: goodQty + scrapQty,
+    totalProducedQty: goodQty + baseScrap,
     goodQty,
-    scrapQty
+    scrapQty: baseScrap
   };
 }
 function resolveCpmTurningBreakdown(wo) {
   if (!wo) return { totalProducedQty: 0, goodQty: 0, scrapQty: 0 };
   const stages = turningStageList(wo);
-  const stageScrap = stages.reduce((sum, s) => sum + Math.max(0, s.scrapQty ?? 0), 0);
-  const scrapQty = typeof wo.turningScrapQty === "number" ? Math.max(0, wo.turningScrapQty) : stageScrap;
+  const stageScrap = stages.reduce((sum, s) => sum + resolveCpmStageBreakdown(s).scrapQty, 0);
+  const machineOutScrap = (wo.turningMachineOutputs ?? []).reduce(
+    (sum, o) => sum + resolveCpmStageBreakdown(o).scrapQty,
+    0
+  );
+  const rawScrap = Math.max(0, wo.turningScrapQty ?? 0, stageScrap, machineOutScrap);
   if (typeof wo.turningGoodQty === "number" && typeof wo.turningTotalProducedQty === "number") {
+    const goodQty2 = Math.max(0, wo.turningGoodQty);
+    const baseTotal = Math.max(0, wo.turningTotalProducedQty);
+    const scrapQty = Math.max(rawScrap, Math.max(0, baseTotal - goodQty2));
     return {
-      totalProducedQty: Math.max(0, wo.turningTotalProducedQty),
-      goodQty: Math.max(0, wo.turningGoodQty),
+      totalProducedQty: Math.max(baseTotal, goodQty2 + scrapQty),
+      goodQty: goodQty2,
       scrapQty
     };
   }
   if (stages.length > 0 && stages.some((s) => typeof s.goodQty === "number" || typeof s.totalProducedQty === "number")) {
+    const stageTotal = stages.reduce((sum, s) => sum + resolveCpmStageBreakdown(s).totalProducedQty, 0);
+    const goodQty2 = stages.reduce((sum, s) => sum + resolveCpmStageBreakdown(s).goodQty, 0);
+    const scrapQty = Math.max(rawScrap, Math.max(0, stageTotal - goodQty2));
     return {
-      totalProducedQty: stages.reduce((sum, s) => sum + resolveCpmStageBreakdown(s).totalProducedQty, 0),
-      goodQty: stages.reduce((sum, s) => sum + resolveCpmStageBreakdown(s).goodQty, 0),
+      totalProducedQty: Math.max(stageTotal, goodQty2 + scrapQty),
+      goodQty: goodQty2,
       scrapQty
     };
   }
   const stageGoodSum = stages.reduce((sum, s) => sum + resolveCpmStageBreakdown(s).goodQty, 0);
   const goodQty = Math.max(
     0,
-    typeof wo.turningProducedQty === "number" ? wo.turningProducedQty : stageGoodSum
+    typeof wo.turningGoodQty === "number" ? wo.turningGoodQty : typeof wo.turningProducedQty === "number" ? wo.turningProducedQty : stageGoodSum
   );
   return {
-    totalProducedQty: goodQty + scrapQty,
+    totalProducedQty: goodQty + rawScrap,
     goodQty,
-    scrapQty
+    scrapQty: rawScrap
   };
 }
 
