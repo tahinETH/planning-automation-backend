@@ -13590,6 +13590,56 @@ function resolveCompletedAtSerial(cpmLastRunAt, minStart, nowSerial) {
     Math.min(nowSerial, Number.isFinite(rawSerial) ? rawSerial : nowSerial)
   );
 }
+function withRecordedMachineQueueEligibility(seed, result, machineIds, fn) {
+  const originalPreferences = seed.preferences;
+  const originalRestrictions = seed.restrictions;
+  const targetMachineSet = new Set(machineIds);
+  const machineById = new Map(seed.machines.map((m) => [m.id, m]));
+  const extraMachinesByProduct = /* @__PURE__ */ new Map();
+  for (const batch of result.batches) {
+    if (batch.status !== "planned" || batch.quantity <= 0 || !targetMachineSet.has(batch.machineId)) continue;
+    const machine = machineById.get(batch.machineId);
+    const code3 = batch.product.trim().toUpperCase();
+    if (!machine || (machine.rates[code3] ?? 0) <= 0) continue;
+    const set = extraMachinesByProduct.get(code3) ?? /* @__PURE__ */ new Set();
+    set.add(machine.id);
+    extraMachinesByProduct.set(code3, set);
+  }
+  if (extraMachinesByProduct.size > 0) {
+    seed.preferences = (seed.preferences ?? []).map((pref) => {
+      const key = pref.key.trim().toUpperCase();
+      const needed = extraMachinesByProduct.get(key);
+      if (!needed) return pref;
+      const missing = [...needed].filter((mid) => !pref.machines.includes(mid));
+      if (missing.length === 0) return pref;
+      return { ...pref, machines: [...pref.machines, ...missing] };
+    });
+    const existingRestrictions = new Set(
+      (seed.restrictions ?? []).map((r) => `${r.machineId}::${r.product.trim().toUpperCase()}`)
+    );
+    const addedRestrictions = [];
+    for (const [code3, mids] of extraMachinesByProduct.entries()) {
+      for (const mid of mids) {
+        if (!existingRestrictions.has(`${mid}::${code3}`)) {
+          addedRestrictions.push({ machineId: mid, product: code3 });
+        }
+      }
+    }
+    if (addedRestrictions.length > 0) {
+      seed.restrictions = [...seed.restrictions ?? [], ...addedRestrictions];
+    }
+  }
+  let outcome;
+  try {
+    outcome = fn();
+  } finally {
+    seed.preferences = originalPreferences;
+    seed.restrictions = originalRestrictions;
+  }
+  outcome.seed.preferences = structuredClone(originalPreferences);
+  outcome.seed.restrictions = structuredClone(originalRestrictions);
+  return outcome;
+}
 function applyCpmTurningProgressSync(seed, result, updates, nowSerial = factoryNowSerial(), options) {
   if (!Array.isArray(updates) || updates.length === 0) {
     throw new Error("E\u015Fitlenecek CPM torna ilerleme kayd\u0131 bulunamad\u0131.");
@@ -13684,18 +13734,23 @@ function applyCpmTurningProgressSync(seed, result, updates, nowSerial = factoryN
       machine.currentJob.start,
       Math.min(nowSerial, factoryNowSerial(update.cpmCapturedAt))
     );
-    const updated = updateMachineCurrentJob(
+    const updated = withRecordedMachineQueueEligibility(
       nextSeed,
       nextResult,
-      machine.id,
-      {
-        workOrder: machine.currentJob.workOrder,
-        product: machine.currentJob.product,
-        originalQuantity: assignedQty,
-        remainingQuantity: update.nextRemaining,
-        start: machine.currentJob.start
-      },
-      obsSerial
+      [machine.id],
+      () => updateMachineCurrentJob(
+        nextSeed,
+        nextResult,
+        machine.id,
+        {
+          workOrder: machine.currentJob.workOrder,
+          product: machine.currentJob.product,
+          originalQuantity: assignedQty,
+          remainingQuantity: update.nextRemaining,
+          start: machine.currentJob.start
+        },
+        obsSerial
+      )
     );
     nextSeed = updated.seed;
     nextResult = updated.result;
@@ -13757,17 +13812,22 @@ function applyCpmSharedChargeCompletions(seed, result, completions, nowSerial = 
     const completedAt = Math.min(nowSerial, Math.max(...openMachines.map((m) => m.currentJob.start), item.completedAtSerial));
     const maxPlannedEnd = Math.max(...openMachines.map((m) => m.currentJob.end));
     const archivedAt = (/* @__PURE__ */ new Date()).toISOString();
-    const completed = completeSharedChargeTurningFromCpm(nextSeed, nextResult, {
-      sharedChargeId: item.sharedChargeId,
-      workOrder: item.workOrder,
-      product: item.product,
-      machineIds: item.machineIds,
-      plannedTotalQty: item.plannedTotalQty,
-      cpmActualTotalQty: item.cpmActualTotalQty,
-      cpmScrapQty: item.cpmScrapQty,
-      completedAt,
-      archivedAt
-    });
+    const completed = withRecordedMachineQueueEligibility(
+      nextSeed,
+      nextResult,
+      item.machineIds,
+      () => completeSharedChargeTurningFromCpm(nextSeed, nextResult, {
+        sharedChargeId: item.sharedChargeId,
+        workOrder: item.workOrder,
+        product: item.product,
+        machineIds: item.machineIds,
+        plannedTotalQty: item.plannedTotalQty,
+        cpmActualTotalQty: item.cpmActualTotalQty,
+        cpmScrapQty: item.cpmScrapQty,
+        completedAt,
+        archivedAt
+      })
+    );
     nextSeed = completed.seed;
     nextResult = completed.result;
     if (completed.consolidatedHistoryId && completed.addedActualQty > 0) {
@@ -13923,43 +13983,19 @@ function applyCpmTurningAutoCompletions(seed, result, completions, nowSerial = f
     const appProducedBefore = Math.max(0, assignedQty - appRemainingBefore);
     const completedAt = Math.min(nowSerial, Math.max(plannedStart, item.completedAtSerial));
     const remainderAction = actualGoodQty < assignedQty ? "scrap" : "keep";
-    const originalPreferences = nextSeed.preferences;
-    const originalRestrictions = nextSeed.restrictions;
-    const queuedProductsWithRate = new Set(
-      nextResult.batches.filter((b) => b.status === "planned" && b.machineId === machine.id && b.quantity > 0).map((b) => b.product.trim().toUpperCase()).filter((code3) => (machine.rates[code3] ?? 0) > 0)
-    );
-    if (queuedProductsWithRate.size > 0) {
-      nextSeed.preferences = (nextSeed.preferences ?? []).map((pref) => {
-        const key = pref.key.trim().toUpperCase();
-        if (queuedProductsWithRate.has(key) && !pref.machines.includes(machine.id)) {
-          return { ...pref, machines: [...pref.machines, machine.id] };
-        }
-        return pref;
-      });
-      const existingRestrictions = new Set(
-        (nextSeed.restrictions ?? []).filter((r) => r.machineId === machine.id).map((r) => r.product.trim().toUpperCase())
-      );
-      const addedRestrictions = [...queuedProductsWithRate].filter((code3) => !existingRestrictions.has(code3)).map((code3) => ({ machineId: machine.id, product: code3 }));
-      if (addedRestrictions.length > 0) {
-        nextSeed.restrictions = [...nextSeed.restrictions ?? [], ...addedRestrictions];
-      }
-    }
-    let completed;
-    try {
-      completed = completeMachineCurrentJob(
+    const completed = withRecordedMachineQueueEligibility(
+      nextSeed,
+      nextResult,
+      [machine.id],
+      () => completeMachineCurrentJob(
         nextSeed,
         nextResult,
         machine.id,
         completedAt,
         actualGoodQty,
         remainderAction
-      );
-    } finally {
-      nextSeed.preferences = originalPreferences;
-      nextSeed.restrictions = originalRestrictions;
-    }
-    completed.seed.preferences = structuredClone(originalPreferences);
-    completed.seed.restrictions = structuredClone(originalRestrictions);
+      )
+    );
     const lot = registerTurningCompletion(completed.seed, completed.archived);
     if (!lot) {
       throw new Error(`${item.workOrder} i\xE7in yar\u0131 mam\xFCl kayd\u0131 olu\u015Fturulamad\u0131; \xFCr\xFCn rotas\u0131n\u0131 kontrol edin.`);
