@@ -5747,8 +5747,8 @@
       "source": "import type { PlanningSeed } from \"@/lib/planning\";\nimport type { ProcessKind } from \"@/lib/process-master-data\";\n\nexport type MachineModelKind = \"lathe\" | \"drill\" | \"deburr\" | \"grinder\" | \"mill\" | \"inspection\";\n// Visual state only; planned maintenance has no state of its own yet (rule still open).\nexport type MachineDisplayState = \"running\" | \"idle\" | \"passive\";\n\nconst KIND_BY_PROCESS: Record<ProcessKind, MachineModelKind> = {\n  turning: \"lathe\",\n  drilling: \"drill\",\n  deburring: \"deburr\",\n  \"diameter-grinding\": \"grinder\",\n  \"form-grinding\": \"grinder\",\n  milling: \"mill\",\n  gtm: \"mill\",\n  gkm: \"inspection\",\n  measuring: \"inspection\",\n  \"final-inspection\": \"inspection\",\n  \"filter-visual\": \"inspection\",\n};\n\nexport function machineModelKind(process: ProcessKind): MachineModelKind {\n  return KIND_BY_PROCESS[process] ?? \"lathe\";\n}\n\n// One model per operation (process card). It runs when any of its machines has a\n// current job, idles when at least one is active, and is gray when none are active.\nexport function operationDisplayState(machines: { active: boolean; hasCurrentJob: boolean }[]): MachineDisplayState {\n  if (machines.some((machine) => machine.active && machine.hasCurrentJob)) return \"running\";\n  return machines.some((machine) => machine.active) ? \"idle\" : \"passive\";\n}\n\nexport const MACHINE_DISPLAY_STATE_LABEL: Record<MachineDisplayState, string> = {\n  running: \"En az bir tezgahta mevcut üretim var\",\n  idle: \"Aktif tezgahlarda mevcut üretim yok\",\n  passive: \"Aktif tezgah yok\",\n};\n\nexport type ProcessMachineCounts = { running: number; idle: number; passive: number; total: number };\n\nfunction processMachines(seed: PlanningSeed, process: ProcessKind) {\n  if (process === \"turning\") return seed.machines.map((machine) => ({ active: machine.active, hasCurrentJob: Boolean(machine.currentJob?.product) }));\n  const currentJobs = seed.processCurrentJobs ?? [];\n  return (seed.processMasterData?.resources ?? []).filter((resource) => resource.process === process).map((resource) => ({\n    active: resource.active && resource.defaultShifts > 0,\n    hasCurrentJob: currentJobs.some((job) => job.process === process && job.resourceId === resource.id),\n  }));\n}\n\nexport function processDisplayState(seed: PlanningSeed, process: ProcessKind): MachineDisplayState {\n  return operationDisplayState(processMachines(seed, process));\n}\n\n// Counts behind the 3D Atölye labels: \"üretimde\" = active with Mevcut üretim, \"boşta\" = active\n// without one, \"pasif\" = Planlamada aktif off (or 0 shifts outside Torna).\nexport function processMachineCounts(seed: PlanningSeed, process: ProcessKind): ProcessMachineCounts {\n  const machines = processMachines(seed, process);\n  const running = machines.filter((machine) => machine.active && machine.hasCurrentJob).length;\n  const idle = machines.filter((machine) => machine.active && !machine.hasCurrentJob).length;\n  return { running, idle, passive: machines.length - running - idle, total: machines.length };\n}\n"
     },
     "frontend/components/machine-model/machine-scene.ts": {
-      "sha256": "9b80ac6792b421384b3321b630b66ad4169f4b161599f5cf321aed60d3da430d",
-      "lines": 481,
+      "sha256": "5c03ce81081d27f803a224da132433f1847ec1ce0c2aad2cd8327973e3f8e099",
+      "lines": 531,
       "symbols": [
         {
           "name": "Vec3",
@@ -5772,595 +5772,615 @@
         },
         {
           "name": "LIGHT_ON",
-          "line": 21
+          "line": 27
         },
         {
           "name": "LIGHT_OFF",
-          "line": 22
+          "line": 28
         },
         {
           "name": "textures",
-          "line": 24
+          "line": 30
         },
         {
           "name": "canvasTexture",
-          "line": 25
+          "line": 31
         },
         {
           "name": "canvas",
-          "line": 26
+          "line": 32
         },
         {
           "name": "texture",
-          "line": 29
+          "line": 35
         },
         {
           "name": "sharedTextures",
-          "line": 34
+          "line": 40
         },
         {
           "name": "screen",
-          "line": 36
+          "line": 42
         },
         {
           "name": "hazard",
-          "line": 45
+          "line": 51
         },
         {
           "name": "createBuilder",
-          "line": 56
+          "line": 62
         },
         {
           "name": "cache",
-          "line": 57
-        },
-        {
-          "name": "materials",
-          "line": 58
-        },
-        {
-          "name": "parent",
-          "line": 59
-        },
-        {
-          "name": "root",
-          "line": 60
-        },
-        {
-          "name": "material",
-          "line": 61
-        },
-        {
-          "name": "d",
           "line": 63
         },
         {
-          "name": "tex",
+          "name": "materials",
           "line": 64
         },
         {
-          "name": "m",
+          "name": "parent",
           "line": 65
         },
         {
+          "name": "root",
+          "line": 66
+        },
+        {
+          "name": "material",
+          "line": 67
+        },
+        {
+          "name": "d",
+          "line": 69
+        },
+        {
+          "name": "tex",
+          "line": 70
+        },
+        {
+          "name": "m",
+          "line": 71
+        },
+        {
           "name": "add",
-          "line": 73
+          "line": 79
         },
         {
           "name": "mesh",
-          "line": 74
+          "line": 80
         },
         {
           "name": "B",
-          "line": 75
+          "line": 81
         },
         {
           "name": "Bc",
-          "line": 76
+          "line": 82
         },
         {
           "name": "Cy",
-          "line": 77
+          "line": 83
         },
         {
           "name": "m",
-          "line": 78
-        },
-        {
-          "name": "FY",
           "line": 84
         },
         {
-          "name": "FX",
-          "line": 85
-        },
-        {
-          "name": "FZ",
-          "line": 86
-        },
-        {
-          "name": "Tube",
-          "line": 87
-        },
-        {
-          "name": "Grp",
-          "line": 88
-        },
-        {
-          "name": "within",
-          "line": 89
-        },
-        {
-          "name": "enclosure",
+          "name": "FY",
           "line": 90
         },
         {
-          "name": "t",
+          "name": "FX",
           "line": 91
         },
         {
-          "name": "frame",
+          "name": "FZ",
+          "line": 92
+        },
+        {
+          "name": "Tube",
+          "line": 93
+        },
+        {
+          "name": "Grp",
+          "line": 94
+        },
+        {
+          "name": "within",
+          "line": 95
+        },
+        {
+          "name": "enclosure",
+          "line": 96
+        },
+        {
+          "name": "t",
           "line": 97
         },
         {
+          "name": "frame",
+          "line": 103
+        },
+        {
           "name": "b",
-          "line": 98
-        },
-        {
-          "name": "stack",
-          "line": 102
-        },
-        {
-          "name": "lights",
           "line": 104
         },
         {
-          "name": "m",
-          "line": 105
+          "name": "enclosureW",
+          "line": 109
         },
         {
-          "name": "segment",
-          "line": 106
-        },
-        {
-          "name": "fan",
-          "line": 113
-        },
-        {
-          "name": "Builder",
-          "line": 116
-        },
-        {
-          "name": "MODELS",
-          "line": 118
-        },
-        {
-          "name": "pusher",
-          "line": 123
-        },
-        {
-          "name": "chuck",
-          "line": 127
-        },
-        {
-          "name": "lights",
-          "line": 136
-        },
-        {
-          "name": "fan",
-          "line": 149
-        },
-        {
-          "name": "quill",
-          "line": 151
-        },
-        {
-          "name": "wheel",
-          "line": 155
-        },
-        {
-          "name": "rim",
-          "line": 157
-        },
-        {
-          "name": "lights",
-          "line": 160
-        },
-        {
-          "name": "parts",
-          "line": 169
-        },
-        {
-          "name": "brush",
-          "line": 170
-        },
-        {
-          "name": "infeed",
-          "line": 176
-        },
-        {
-          "name": "lights",
-          "line": 177
-        },
-        {
-          "name": "fan",
-          "line": 193
-        },
-        {
-          "name": "wheel",
-          "line": 195
-        },
-        {
-          "name": "table",
-          "line": 199
-        },
-        {
-          "name": "sparkMaterial",
-          "line": 204
-        },
-        {
-          "name": "sparks",
-          "line": 206
-        },
-        {
-          "name": "lights",
-          "line": 210
-        },
-        {
-          "name": "u",
-          "line": 218
-        },
-        {
-          "name": "groove",
-          "line": 229
-        },
-        {
-          "name": "chain",
-          "line": 231
-        },
-        {
-          "name": "carriage",
-          "line": 232
-        },
-        {
-          "name": "cutter",
-          "line": 233
-        },
-        {
-          "name": "chips",
-          "line": 240
-        },
-        {
-          "name": "lights",
-          "line": 242
-        },
-        {
-          "name": "cx",
-          "line": 246
-        },
-        {
-          "name": "length",
-          "line": 248
-        },
-        {
-          "name": "th",
-          "line": 252
-        },
-        {
-          "name": "parts",
-          "line": 264
-        },
-        {
-          "name": "coneMaterial",
-          "line": 266
-        },
-        {
-          "name": "cone",
-          "line": 268
-        },
-        {
-          "name": "lights",
-          "line": 272
-        },
-        {
-          "name": "build",
-          "line": 283
-        },
-        {
-          "name": "builder",
-          "line": 284
-        },
-        {
-          "name": "box",
-          "line": 287
-        },
-        {
-          "name": "center",
-          "line": 288
-        },
-        {
-          "name": "group",
-          "line": 290
-        },
-        {
-          "name": "applyState",
-          "line": 295
-        },
-        {
-          "name": "passive",
-          "line": 296
-        },
-        {
-          "name": "lit",
-          "line": 303
-        },
-        {
-          "name": "createStage",
-          "line": 307
-        },
-        {
-          "name": "scene",
-          "line": 310
-        },
-        {
-          "name": "sun",
-          "line": 313
-        },
-        {
-          "name": "ground",
-          "line": 316
-        },
-        {
-          "name": "camera",
-          "line": 318
-        },
-        {
-          "name": "frameModel",
-          "line": 319
-        },
-        {
-          "name": "sphere",
-          "line": 320
-        },
-        {
-          "name": "dir",
-          "line": 321
-        },
-        {
-          "name": "distance",
-          "line": 322
-        },
-        {
-          "name": "sc",
-          "line": 327
-        },
-        {
-          "name": "disposeObject",
-          "line": 334
-        },
-        {
-          "name": "thumbStage",
-          "line": 340
-        },
-        {
-          "name": "thumbCache",
-          "line": 341
-        },
-        {
-          "name": "renderMachineImage",
-          "line": 342
-        },
-        {
-          "name": "key",
-          "line": 343
-        },
-        {
-          "name": "cached",
-          "line": 344
-        },
-        {
-          "name": "model",
-          "line": 350
-        },
-        {
-          "name": "url",
-          "line": 355
-        },
-        {
-          "name": "reducedMotion",
-          "line": 362
-        },
-        {
-          "name": "mountRenderer",
-          "line": 365
-        },
-        {
-          "name": "renderer",
-          "line": 366
-        },
-        {
-          "name": "startLoop",
-          "line": 373
-        },
-        {
-          "name": "visible",
-          "line": 374
-        },
-        {
-          "name": "io",
-          "line": 375
-        },
-        {
-          "name": "clock",
-          "line": 377
-        },
-        {
-          "name": "loop",
-          "line": 378
-        },
-        {
-          "name": "LiveScene",
-          "line": 383
-        },
-        {
-          "name": "createMachineViewer",
-          "line": 385
-        },
-        {
-          "name": "renderer",
-          "line": 386
-        },
-        {
-          "name": "model",
-          "line": 388
-        },
-        {
-          "name": "controls",
-          "line": 391
-        },
-        {
-          "name": "resize",
-          "line": 394
-        },
-        {
-          "name": "width",
-          "line": 395
-        },
-        {
-          "name": "observer",
-          "line": 400
-        },
-        {
-          "name": "elapsed",
-          "line": 401
-        },
-        {
-          "name": "stop",
-          "line": 402
-        },
-        {
-          "name": "running",
-          "line": 403
-        },
-        {
-          "name": "WorkshopItem",
-          "line": 411
-        },
-        {
-          "name": "createWorkshop",
-          "line": 414
-        },
-        {
-          "name": "renderer",
-          "line": 415
-        },
-        {
-          "name": "canvas",
-          "line": 416
-        },
-        {
-          "name": "floor",
-          "line": 419
-        },
-        {
-          "name": "built",
-          "line": 420
+          "name": "t",
+          "line": 110
         },
         {
           "name": "x",
-          "line": 421
+          "line": 114
         },
         {
-          "name": "stripeMaterial",
+          "name": "Btilt",
+          "line": 119
+        },
+        {
+          "name": "stack",
+          "line": 120
+        },
+        {
+          "name": "lights",
+          "line": 122
+        },
+        {
+          "name": "m",
+          "line": 123
+        },
+        {
+          "name": "segment",
+          "line": 124
+        },
+        {
+          "name": "fan",
+          "line": 131
+        },
+        {
+          "name": "Builder",
+          "line": 134
+        },
+        {
+          "name": "MODELS",
+          "line": 136
+        },
+        {
+          "name": "pusher",
+          "line": 143
+        },
+        {
+          "name": "chuck",
+          "line": 152
+        },
+        {
+          "name": "lights",
+          "line": 167
+        },
+        {
+          "name": "spindle",
+          "line": 179
+        },
+        {
+          "name": "links",
+          "line": 189
+        },
+        {
+          "name": "parts",
+          "line": 190
+        },
+        {
+          "name": "lights",
+          "line": 193
+        },
+        {
+          "name": "shift",
+          "line": 197
+        },
+        {
+          "name": "brush",
+          "line": 213
+        },
+        {
+          "name": "carriers",
+          "line": 223
+        },
+        {
+          "name": "parts",
+          "line": 224
+        },
+        {
+          "name": "lights",
+          "line": 226
+        },
+        {
+          "name": "shift",
+          "line": 230
+        },
+        {
+          "name": "fan",
+          "line": 243
+        },
+        {
+          "name": "wheel",
+          "line": 245
+        },
+        {
+          "name": "table",
+          "line": 249
+        },
+        {
+          "name": "sparkMaterial",
+          "line": 254
+        },
+        {
+          "name": "sparks",
+          "line": 256
+        },
+        {
+          "name": "lights",
+          "line": 260
+        },
+        {
+          "name": "u",
+          "line": 268
+        },
+        {
+          "name": "groove",
+          "line": 279
+        },
+        {
+          "name": "chain",
+          "line": 281
+        },
+        {
+          "name": "carriage",
+          "line": 282
+        },
+        {
+          "name": "cutter",
+          "line": 283
+        },
+        {
+          "name": "chips",
+          "line": 290
+        },
+        {
+          "name": "lights",
+          "line": 292
+        },
+        {
+          "name": "cx",
+          "line": 296
+        },
+        {
+          "name": "length",
+          "line": 298
+        },
+        {
+          "name": "th",
+          "line": 302
+        },
+        {
+          "name": "parts",
+          "line": 314
+        },
+        {
+          "name": "coneMaterial",
+          "line": 316
+        },
+        {
+          "name": "cone",
+          "line": 318
+        },
+        {
+          "name": "lights",
+          "line": 322
+        },
+        {
+          "name": "build",
+          "line": 333
+        },
+        {
+          "name": "builder",
+          "line": 334
+        },
+        {
+          "name": "box",
+          "line": 337
+        },
+        {
+          "name": "center",
+          "line": 338
+        },
+        {
+          "name": "group",
+          "line": 340
+        },
+        {
+          "name": "applyState",
+          "line": 345
+        },
+        {
+          "name": "passive",
+          "line": 346
+        },
+        {
+          "name": "lit",
+          "line": 353
+        },
+        {
+          "name": "createStage",
+          "line": 357
+        },
+        {
+          "name": "scene",
+          "line": 360
+        },
+        {
+          "name": "sun",
+          "line": 363
+        },
+        {
+          "name": "ground",
+          "line": 366
+        },
+        {
+          "name": "camera",
+          "line": 368
+        },
+        {
+          "name": "frameModel",
+          "line": 369
+        },
+        {
+          "name": "sphere",
+          "line": 370
+        },
+        {
+          "name": "dir",
+          "line": 371
+        },
+        {
+          "name": "distance",
+          "line": 372
+        },
+        {
+          "name": "sc",
+          "line": 377
+        },
+        {
+          "name": "disposeObject",
+          "line": 384
+        },
+        {
+          "name": "thumbStage",
+          "line": 390
+        },
+        {
+          "name": "thumbCache",
+          "line": 391
+        },
+        {
+          "name": "renderMachineImage",
+          "line": 392
+        },
+        {
+          "name": "key",
+          "line": 393
+        },
+        {
+          "name": "cached",
+          "line": 394
+        },
+        {
+          "name": "model",
+          "line": 400
+        },
+        {
+          "name": "url",
+          "line": 405
+        },
+        {
+          "name": "reducedMotion",
+          "line": 412
+        },
+        {
+          "name": "mountRenderer",
+          "line": 415
+        },
+        {
+          "name": "renderer",
+          "line": 416
+        },
+        {
+          "name": "startLoop",
+          "line": 423
+        },
+        {
+          "name": "visible",
           "line": 424
         },
         {
-          "name": "stripeGeometry",
+          "name": "io",
           "line": 425
         },
         {
-          "name": "labels",
+          "name": "clock",
           "line": 427
         },
         {
-          "name": "label",
+          "name": "loop",
           "line": 428
         },
         {
-          "name": "name",
-          "line": 430
+          "name": "LiveScene",
+          "line": 433
         },
         {
-          "name": "detail",
-          "line": 431
+          "name": "createMachineViewer",
+          "line": 435
         },
         {
-          "name": "controls",
+          "name": "renderer",
           "line": 436
         },
         {
-          "name": "resize",
+          "name": "model",
           "line": 438
         },
         {
-          "name": "width",
-          "line": 439
+          "name": "controls",
+          "line": 441
         },
         {
-          "name": "observer",
+          "name": "resize",
+          "line": 444
+        },
+        {
+          "name": "width",
           "line": 445
         },
         {
-          "name": "ray",
-          "line": 446
-        },
-        {
-          "name": "down",
-          "line": 447
-        },
-        {
-          "name": "pickAt",
-          "line": 448
-        },
-        {
-          "name": "rect",
-          "line": 449
-        },
-        {
-          "name": "object",
-          "line": 452
-        },
-        {
-          "name": "onDown",
-          "line": 456
-        },
-        {
-          "name": "onMove",
-          "line": 457
-        },
-        {
-          "name": "onUp",
-          "line": 458
+          "name": "observer",
+          "line": 450
         },
         {
           "name": "elapsed",
-          "line": 460
-        },
-        {
-          "name": "anchor",
-          "line": 461
+          "line": 451
         },
         {
           "name": "stop",
-          "line": 462
+          "line": 452
         },
         {
-          "name": "motion",
-          "line": 463
+          "name": "running",
+          "line": 453
+        },
+        {
+          "name": "WorkshopItem",
+          "line": 461
+        },
+        {
+          "name": "createWorkshop",
+          "line": 464
+        },
+        {
+          "name": "renderer",
+          "line": 465
+        },
+        {
+          "name": "canvas",
+          "line": 466
+        },
+        {
+          "name": "floor",
+          "line": 469
+        },
+        {
+          "name": "built",
+          "line": 470
+        },
+        {
+          "name": "x",
+          "line": 471
+        },
+        {
+          "name": "stripeMaterial",
+          "line": 474
+        },
+        {
+          "name": "stripeGeometry",
+          "line": 475
+        },
+        {
+          "name": "labels",
+          "line": 477
+        },
+        {
+          "name": "label",
+          "line": 478
+        },
+        {
+          "name": "name",
+          "line": 480
+        },
+        {
+          "name": "detail",
+          "line": 481
+        },
+        {
+          "name": "controls",
+          "line": 486
+        },
+        {
+          "name": "resize",
+          "line": 488
         },
         {
           "name": "width",
-          "line": 467
+          "line": 489
+        },
+        {
+          "name": "observer",
+          "line": 495
+        },
+        {
+          "name": "ray",
+          "line": 496
+        },
+        {
+          "name": "down",
+          "line": 497
+        },
+        {
+          "name": "pickAt",
+          "line": 498
+        },
+        {
+          "name": "rect",
+          "line": 499
+        },
+        {
+          "name": "object",
+          "line": 502
+        },
+        {
+          "name": "onDown",
+          "line": 506
+        },
+        {
+          "name": "onMove",
+          "line": 507
+        },
+        {
+          "name": "onUp",
+          "line": 508
+        },
+        {
+          "name": "elapsed",
+          "line": 510
+        },
+        {
+          "name": "anchor",
+          "line": 511
+        },
+        {
+          "name": "stop",
+          "line": 512
+        },
+        {
+          "name": "motion",
+          "line": 513
+        },
+        {
+          "name": "width",
+          "line": 517
         }
       ],
       "dependencies": [
@@ -6369,7 +6389,7 @@
         "three/examples/jsm/controls/OrbitControls.js"
       ],
       "endpoints": [],
-      "source": "// three.js models for the operation cards and the 3D Atölye (Tezgahlar, Parametreler,\n// Tezgah dolulukları). Visual only: it reads a model kind and a display state and never\n// touches planning data. Loaded lazily from ProcessModelImage.tsx / WorkshopDialog.tsx.\nimport * as THREE from \"three\";\nimport { OrbitControls } from \"three/examples/jsm/controls/OrbitControls.js\";\nimport type { MachineDisplayState, MachineModelKind } from \"./machine-model-kind\";\n\ntype Vec3 = [number, number, number];\ntype Update = (a: number, t: number, running: boolean) => void;\ntype Built = { group: THREE.Group; update: Update; lights: THREE.MeshStandardMaterial[]; materials: THREE.Material[] };\n\ntype MaterialDef = { c: number; r?: number; m?: number; glass?: boolean; map?: \"screen\" | \"hazard\"; e?: number; ei?: number };\nconst DEF: Record<string, MaterialDef> = {\n  body: { c: 0xf3f1eb, r: 0.55 }, body2: { c: 0xdedbd2, r: 0.6 }, acc: { c: 0xe2572a, r: 0.42 }, accD: { c: 0xb9461f, r: 0.5 },\n  dark: { c: 0x4c4b46, r: 0.5, m: 0.3 }, steel: { c: 0xc4c8cb, r: 0.28, m: 0.85 }, part: { c: 0xd9ae45, r: 0.3, m: 0.8 },\n  rubber: { c: 0x2c2c2a, r: 0.9 }, belt: { c: 0x262624, r: 0.95 }, brush: { c: 0x7b5c3d, r: 0.95 }, wheel: { c: 0xd6d1c3, r: 0.9 },\n  red: { c: 0xd8433a, r: 0.4 }, green: { c: 0x41a85a, r: 0.4 }, white: { c: 0xffffff, r: 0.5 }, slot: { c: 0x6d7276, r: 0.5, m: 0.5 },\n  hose: { c: 0x3f86b8, r: 0.35 }, glass: { c: 0xcfe5ef, glass: true }, screen: { c: 0xffffff, r: 0.4, map: \"screen\", e: 0xffffff, ei: 0.7 },\n  hazard: { c: 0xffffff, r: 0.6, map: \"hazard\" }, ring: { c: 0xeaf6ff, e: 0xbfe6ff, ei: 1.2 },\n};\nconst LIGHT_ON = [0x41c062, 0xf4b02a];\nconst LIGHT_OFF = [0x4f6656, 0x6f6248, 0x6e4642];\n\nlet textures: { screen: THREE.Texture; hazard: THREE.Texture } | null = null;\nfunction canvasTexture(w: number, h: number, draw: (g: CanvasRenderingContext2D) => void) {\n  const canvas = document.createElement(\"canvas\");\n  canvas.width = w; canvas.height = h;\n  draw(canvas.getContext(\"2d\")!);\n  const texture = new THREE.CanvasTexture(canvas);\n  texture.colorSpace = THREE.SRGBColorSpace;\n  texture.anisotropy = 4;\n  return texture;\n}\nfunction sharedTextures() {\n  if (textures) return textures;\n  const screen = canvasTexture(256, 160, (g) => {\n    g.fillStyle = \"#1b2f40\"; g.fillRect(0, 0, 256, 160);\n    g.strokeStyle = \"#6fb7e0\"; g.lineWidth = 4; g.beginPath();\n    for (let i = 0; i <= 12; i++) { const x = 16 + i * 18, y = 96 - 30 * Math.abs(Math.sin(i * 1.3)); if (i) g.lineTo(x, y); else g.moveTo(x, y); }\n    g.stroke();\n    g.fillStyle = \"#3e6b8c\"; for (let i = 0; i < 5; i++) g.fillRect(16 + i * 26, 128, 18, 18);\n    g.fillStyle = \"#41c062\"; g.fillRect(190, 16, 50, 26);\n    g.fillStyle = \"#9fd0ee\"; g.fillRect(16, 16, 120, 8); g.fillRect(16, 32, 80, 8);\n  });\n  const hazard = canvasTexture(256, 32, (g) => {\n    g.fillStyle = \"#2e2e2b\"; g.fillRect(0, 0, 256, 32); g.fillStyle = \"#f0b429\";\n    for (let x = -32; x < 288; x += 32) { g.beginPath(); g.moveTo(x, 32); g.lineTo(x + 16, 32); g.lineTo(x + 32, 0); g.lineTo(x + 16, 0); g.fill(); }\n  });\n  hazard.wrapS = THREE.RepeatWrapping; hazard.repeat.set(6, 1);\n  textures = { screen, hazard };\n  return textures;\n}\n\n// Builder context. Coordinates are in \"plan\" space: x along the machine, y toward the\n// viewer, z up. They are converted to three.js space (y up) in one place.\nfunction createBuilder() {\n  const cache: Record<string, THREE.Material> = {};\n  const materials: THREE.Material[] = [];\n  let parent = new THREE.Group();\n  const root = parent;\n  const material = (key: string) => {\n    if (cache[key]) return cache[key];\n    const d = DEF[key];\n    const tex = d.map ? sharedTextures()[d.map] : null;\n    const m = d.glass\n      ? new THREE.MeshPhysicalMaterial({ color: d.c, transparent: true, opacity: 0.22, roughness: 0.05, metalness: 0, depthWrite: false })\n      : new THREE.MeshStandardMaterial({ color: d.c, roughness: d.r ?? 0.6, metalness: d.m ?? 0, map: tex, emissive: d.e ?? 0, emissiveIntensity: d.ei ?? 0, emissiveMap: d.e && tex ? tex : null });\n    m.userData.orig = m.color.clone();\n    m.userData.ei = d.ei ?? 0;\n    cache[key] = m; materials.push(m);\n    return m;\n  };\n  const add = <T extends THREE.Object3D>(o: T) => { o.traverse((c) => { c.castShadow = true; c.receiveShadow = true; }); parent.add(o); return o; };\n  const mesh = (geometry: THREE.BufferGeometry, key: string) => add(new THREE.Mesh(geometry, material(key)));\n  const B = (x: number, y: number, z: number, w: number, d: number, h: number, k: string) => { const m = mesh(new THREE.BoxGeometry(w, h, d), k); m.position.set(x + w / 2, z + h / 2, y + d / 2); return m; };\n  const Bc = (x: number, y: number, z: number, w: number, d: number, h: number, k: string) => B(x - w / 2, y - d / 2, z - h / 2, w, d, h, k);\n  const Cy = (ax: \"x\" | \"y\" | \"z\", x: number, y: number, z: number, r: number, len: number, k: string, seg = 28) => {\n    const m = mesh(new THREE.CylinderGeometry(r, r, len, seg), k);\n    if (ax === \"z\") m.position.set(x, z + len / 2, y);\n    else if (ax === \"x\") { m.rotation.z = Math.PI / 2; m.position.set(x + len / 2, z, y); }\n    else { m.rotation.x = Math.PI / 2; m.position.set(x, z, y + len / 2); }\n    return m;\n  };\n  const FY = (y: number, x1: number, z1: number, x2: number, z2: number, k: string) => { const m = mesh(new THREE.PlaneGeometry(x2 - x1, z2 - z1), k); m.position.set((x1 + x2) / 2, (z1 + z2) / 2, y + 0.012); return m; };\n  const FX = (x: number, y1: number, z1: number, y2: number, z2: number, k: string) => { const m = mesh(new THREE.PlaneGeometry(y2 - y1, z2 - z1), k); m.rotation.y = Math.PI / 2; m.position.set(x + 0.012, (z1 + z2) / 2, (y1 + y2) / 2); return m; };\n  const FZ = (z: number, x1: number, y1: number, x2: number, y2: number, k: string) => { const m = mesh(new THREE.PlaneGeometry(x2 - x1, y2 - y1), k); m.rotation.x = -Math.PI / 2; m.position.set((x1 + x2) / 2, z + 0.012, (y1 + y2) / 2); return m; };\n  const Tube = (pts: Vec3[], k: string, r: number) => mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts.map(([x, y, z]) => new THREE.Vector3(x, z, y))), 24, r, 8, false), k);\n  const Grp = (x: number, y: number, z: number) => { const g = new THREE.Group(); g.position.set(x, z, y); parent.add(g); return g; };\n  const within = (g: THREE.Group, fn: () => void) => { const previous = parent; parent = g; fn(); parent = previous; };\n  const enclosure = (x0: number, y0: number, z0: number, w: number, d: number, h: number, k: string, [x1, x2, z1, z2]: [number, number, number, number]) => {\n    const t = 0.12, yf = y0 + d - t;\n    B(x0, y0, z0, w, t, h, k); B(x0, y0, z0, t, d, h, k); B(x0 + w - t, y0, z0, t, d, h, k); B(x0, y0, z0 + h - t, w, d, t, k);\n    B(x0 + t, y0 + t, z0 + t, w - 2 * t, 0.03, h - 2 * t, \"dark\");\n    B(x0, yf, z0, w, t, z1 - z0, k); B(x0, yf, z2, w, t, z0 + h - z2, k); B(x0, yf, z1, x1 - x0, t, z2 - z1, k); B(x2, yf, z1, x0 + w - x2, t, z2 - z1, k);\n    B(x1, y0 + d - 0.07, z1, x2 - x1, 0.03, z2 - z1, \"glass\");\n  };\n  const frame = (x1: number, x2: number, z1: number, z2: number, y: number, k: string) => {\n    const b = 0.14;\n    B(x1 - b, y, z1 - b, x2 - x1 + 2 * b, 0.07, b, k); B(x1 - b, y, z2, x2 - x1 + 2 * b, 0.07, b, k);\n    B(x1 - b, y, z1, b, 0.07, z2 - z1, k); B(x2, y, z1, b, 0.07, z2 - z1, k);\n  };\n  const stack = (x: number, y: number, z: number) => {\n    Cy(\"z\", x, y, z, 0.07, 0.7, \"steel\");\n    const lights = [0, 1, 2].map((i) => {\n      const m = new THREE.MeshStandardMaterial({ color: LIGHT_OFF[i], roughness: 0.3, emissive: LIGHT_ON[i] ?? 0xee4038, emissiveIntensity: 0 });\n      const segment = new THREE.Mesh(new THREE.CylinderGeometry(0.22, 0.22, 0.32, 24), m);\n      segment.position.set(x, z + 0.86 + i * 0.34, y); add(segment); materials.push(m);\n      return m;\n    });\n    Cy(\"z\", x, y, z + 1.72, 0.2, 0.08, \"dark\");\n    return lights;\n  };\n  const fan = (x: number, y: number, z: number, r: number) => { const g = Grp(x, y, z); within(g, () => { Bc(0, 0, 0.03, r * 1.6, 0.12, 0.06, \"steel\"); Bc(0, 0, 0.03, 0.12, r * 1.6, 0.06, \"steel\"); }); return g; };\n  return { root, materials, material, add, B, Bc, Cy, FY, FX, FZ, Tube, Grp, within, enclosure, frame, stack, fan };\n}\ntype Builder = ReturnType<typeof createBuilder>;\n\nconst MODELS: Record<MachineModelKind, (b: Builder) => { update: Update; lights: THREE.MeshStandardMaterial[] }> = {\n  lathe(b) {\n    const { B, Bc, Cy, FY, FX, Tube, Grp, within } = b;\n    B(-5.4, 1.75, 0, 0.4, 0.7, 1.3, \"dark\"); B(-2.2, 1.75, 0, 0.4, 0.7, 1.3, \"dark\"); B(-5.8, 1.6, 1.3, 5.8, 1.0, 0.35, \"dark\");\n    Cy(\"x\", -5.8, 2.1, 2.05, 0.38, 5.8, \"body2\");\n    const pusher = B(-5.4, 1.85, 2.38, 0.7, 0.5, 0.3, \"acc\");\n    B(0, 0, 0, 7.2, 4, 1, \"dark\"); FY(4, 0.5, 0.2, 3.4, 0.8, \"rubber\"); B(1.6, 4.0, 0.45, 0.7, 0.08, 0.1, \"steel\");\n    b.enclosure(0, 0, 1, 7.2, 4, 3.3, \"body\", [1.0, 4.7, 1.75, 3.7]); B(0, 0, 4.3, 7.2, 4, 0.28, \"acc\"); b.frame(1.0, 4.7, 1.75, 3.7, 4.0, \"acc\");\n    B(0.15, 1.0, 1.12, 0.85, 2.6, 2.9, \"steel\");\n    const chuck = Grp(1.0, 2.4, 2.65);\n    within(chuck, () => { Cy(\"x\", 0, 0, 0, 0.55, 0.45, \"steel\"); for (let k = 0; k < 3; k++) { const th = k * 2.094; Bc(0.5, 0.32 * Math.cos(th), 0.32 * Math.sin(th), 0.14, 0.2, 0.2, \"dark\"); } });\n    Cy(\"x\", 1.45, 2.4, 2.65, 0.17, 1.7, \"part\"); B(2.6, 1.7, 1.12, 1.1, 1.3, 1.1, \"dark\"); B(2.95, 2.2, 2.22, 0.3, 0.4, 0.24, \"steel\");\n    Tube([[2.0, 2.0, 3.95], [2.3, 2.2, 3.3], [2.55, 2.4, 2.9]], \"hose\", 0.05);\n    B(4.85, 4.0, 2.3, 0.1, 0.14, 0.9, \"dark\");\n    for (let i = 0; i < 5; i++) FX(7.2, 0.5, 1.6 + i * 0.28, 2.2, 1.72 + i * 0.28, \"slot\");\n    FX(7.2, 0.4, 3.4, 1.6, 3.95, \"white\"); FX(7.21, 0.4, 3.4, 1.6, 3.52, \"acc\");\n    B(7.2, 2.8, 1.2, 1.3, 1.0, 2.9, \"body2\"); FY(3.8, 7.35, 2.95, 8.35, 3.9, \"screen\");\n    B(7.4, 3.8, 2.3, 0.25, 0.06, 0.25, \"green\"); B(7.8, 3.8, 2.3, 0.25, 0.06, 0.25, \"acc\"); Cy(\"y\", 8.2, 3.8, 1.9, 0.17, 0.14, \"red\");\n    const lights = b.stack(6.6, 0.5, 4.58);\n    return { lights, update(a) { pusher.position.x = -5.05 + ((Math.sin(a * 0.8) + 1) / 2) * 4.2; chuck.rotation.x = a * 9; } };\n  },\n  drill(b) {\n    const { B, Cy, FY, FX, FZ, Tube, Grp, within } = b;\n    B(0, 0, 0, 4.6, 5.6, 0.8, \"body2\"); FZ(0.8, 0.4, 4.4, 4.2, 5.3, \"slot\");\n    B(0.9, 0.2, 0.8, 1.7, 1.4, 6.0, \"acc\"); FY(1.6, 1.15, 0.8, 1.35, 6.8, \"accD\"); FY(1.6, 2.15, 0.8, 2.35, 6.8, \"accD\");\n    B(2.6, 0.5, 2.4, 0.5, 0.9, 1.3, \"body2\"); FX(3.1, 0.6, 2.9, 1.3, 3.5, \"screen\");\n    B(1.0, 1.6, 0.8, 1.5, 0.9, 1.8, \"dark\"); B(0.4, 1.9, 2.6, 3.6, 3.0, 0.42, \"steel\");\n    for (const x of [1.0, 2.0, 3.0]) B(x - 0.04, 2.0, 3.02, 0.08, 2.8, 0.012, \"slot\");\n    B(1.8, 2.4, 3.02, 0.45, 1.5, 0.55, \"dark\"); B(2.25, 2.55, 3.02, 1.1, 1.0, 0.42, \"part\"); B(3.35, 2.4, 3.02, 0.45, 1.5, 0.55, \"dark\");\n    B(0.6, 1.2, 5.0, 3.4, 2.3, 1.9, \"body\"); FY(3.5, 0.6, 6.6, 4.0, 6.85, \"acc\"); FY(3.5, 0.9, 5.3, 1.9, 5.7, \"white\");\n    Cy(\"z\", 1.7, 2.2, 6.9, 0.62, 1.1, \"dark\");\n    const fan = b.fan(1.7, 2.2, 8.0, 0.55);\n    Cy(\"z\", 2.8, 3.05, 4.4, 0.42, 0.6, \"steel\");\n    const quill = Grp(2.8, 3.05, 4.4);\n    within(quill, () => { Cy(\"z\", 0, 0, -0.8, 0.22, 0.82, \"steel\"); Cy(\"z\", 0, 0, -1.18, 0.27, 0.38, \"dark\"); Cy(\"z\", 0, 0, -1.75, 0.06, 0.57, \"dark\"); });\n    Tube([[1.6, 3.5, 5.1], [1.8, 3.9, 4.5], [2.3, 3.7, 3.9], [2.55, 3.35, 3.6]], \"hose\", 0.06);\n    Cy(\"x\", 4.0, 2.35, 5.8, 0.16, 0.35, \"steel\");\n    const wheel = Grp(4.3, 2.35, 5.8);\n    within(wheel, () => {\n      const rim = new THREE.Mesh(new THREE.TorusGeometry(0.75, 0.05, 8, 40), b.material(\"dark\")); rim.rotation.y = Math.PI / 2; b.add(rim);\n      for (let k = 0; k < 3; k++) { const pivot = new THREE.Group(); pivot.rotation.x = k * 2.094; const spoke = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.06, 0.75), b.material(\"dark\")); spoke.position.z = 0.375; pivot.add(spoke); b.add(pivot); }\n    });\n    const lights = b.stack(3.6, 1.5, 6.9);\n    return { lights, update(a) { quill.position.y = 5.2 - ((Math.sin(a * 2) + 1) / 2) * 0.8; fan.rotation.y = a * 12; wheel.rotation.x = a * 1.5; } };\n  },\n  deburr(b) {\n    const { B, Bc, Cy, FY, FX, FZ, Grp, within } = b;\n    B(0, 0, 0, 6.2, 4, 1.6, \"body2\"); FY(4, 0.3, 0.2, 3.0, 1.4, \"body\"); FY(4, 3.2, 0.2, 5.9, 1.4, \"body\");\n    B(2.7, 4.0, 0.6, 0.08, 0.1, 0.4, \"dark\"); B(3.4, 4.0, 0.6, 0.08, 0.1, 0.4, \"dark\");\n    b.enclosure(0, 0, 1.6, 6.2, 4, 2.4, \"body\", [0.5, 5.7, 1.9, 3.75]); b.frame(0.5, 5.7, 1.9, 3.75, 4.0, \"acc\");\n    B(0.12, 2.0, 1.72, 5.96, 1.2, 0.25, \"belt\");\n    const parts = [0, 1, 2, 3].map(() => B(0, 2.3, 1.97, 0.7, 0.6, 0.3, \"part\"));\n    const brush = Grp(0.4, 2.6, 2.85);\n    within(brush, () => { Cy(\"x\", 0, 0, 0, 0.48, 5.0, \"brush\"); for (let i = 0; i < 6; i++) for (let k = 0; k < 6; k++) { const th = k * 1.047 + i * 0.5; Bc(0.4 + i * 0.85, 0.52 * Math.cos(th), 0.52 * Math.sin(th), 0.3, 0.14, 0.14, \"rubber\"); } });\n    B(0, 0, 4.0, 6.2, 4, 0.35, \"acc\"); for (let i = 0; i < 7; i++) B(1 + i * 0.35, 2.2, 4.35, 0.08, 1.2, 0.025, \"accD\");\n    Cy(\"z\", 4.9, 0.9, 4.35, 0.42, 1.5, \"steel\"); Cy(\"z\", 4.9, 0.9, 5.85, 0.62, 0.16, \"dark\");\n    FX(6.2, 0.4, 2.5, 1.7, 3.6, \"screen\"); B(6.2, 2.1, 3.0, 0.06, 0.3, 0.3, \"green\"); B(6.2, 2.6, 3.0, 0.06, 0.3, 0.3, \"red\");\n    B(8.4, 1.4, 0, 0.3, 0.3, 1.3, \"dark\"); B(8.4, 2.5, 0, 0.3, 0.3, 1.3, \"dark\"); B(6.2, 1.2, 1.3, 2.8, 1.8, 0.3, \"steel\"); FZ(1.6, 6.25, 1.3, 8.95, 2.9, \"belt\");\n    const infeed = [0, 1].map(() => B(0, 1.55, 1.61, 0.55, 1.0, 0.3, \"part\"));\n    const lights = b.stack(5.7, 0.4, 4.35);\n    return {\n      lights,\n      update(a) {\n        parts.forEach((p, k) => { p.position.x = ((a * 0.9 + k * 1.4) % 5.4) + 0.55; });\n        brush.rotation.x = a * 7;\n        infeed.forEach((p, k) => { const x = 8.4 - ((a * 0.8 + k * 1.4) % 2.8); p.position.x = x + 0.27; p.visible = x > 6.2; });\n      },\n    };\n  },\n  grinder(b) {\n    const { B, Bc, Cy, FY, FX, FZ, Tube, Grp, within } = b;\n    B(0, 0, 0, 10, 4.6, 1.6, \"body\"); FY(4.6, 0, 1.05, 10, 1.35, \"acc\"); FZ(1.6, 0.3, 4.05, 9.7, 4.4, \"rubber\");\n    B(0.4, 2.7, 1.6, 9.2, 0.1, 0.05, \"slot\"); B(0.4, 3.8, 1.6, 9.2, 0.1, 0.05, \"slot\");\n    B(3.5, 0.1, 1.6, 3.6, 2.1, 0.5, \"dark\"); B(3.7, 0.1, 2.1, 3.2, 1.8, 2.5, \"acc\"); FX(6.9, 0.3, 3.3, 1.5, 4.2, \"white\");\n    Cy(\"z\", 5.3, 0.9, 4.6, 0.65, 0.8, \"dark\");\n    const fan = b.fan(5.3, 0.9, 5.4, 0.55);\n    Cy(\"y\", 5.3, 1.9, 3.05, 0.25, 0.7, \"steel\");\n    const wheel = Grp(5.3, 2.6, 3.05);\n    within(wheel, () => { Cy(\"y\", 0, 0, 0, 1.0, 0.45, \"wheel\", 48); Cy(\"y\", 0, 0.45, 0, 0.3, 0.1, \"steel\"); for (let k = 0; k < 4; k++) Bc(0.55 * Math.cos(k * 1.57), 0.47, 0.55 * Math.sin(k * 1.57), 0.1, 0.06, 0.1, \"dark\"); });\n    B(4.1, 2.45, 3.3, 2.4, 0.8, 0.95, \"accD\");\n    Tube([[4.5, 2.2, 4.4], [4.8, 2.9, 4.0], [5.1, 3.3, 3.35]], \"hose\", 0.06);\n    const table = Grp(0, 0, 0);\n    within(table, () => {\n      B(0, 2.6, 1.6, 8, 1.4, 0.35, \"steel\"); B(0.15, 2.65, 1.95, 1.3, 1.3, 1.4, \"dark\"); FY(3.95, 0.3, 2.9, 1.3, 3.15, \"acc\");\n      Cy(\"x\", 1.45, 3.3, 2.85, 0.26, 0.22, \"steel\"); Cy(\"x\", 1.67, 3.3, 2.85, 0.2, 4.9, \"part\"); Cy(\"x\", 6.4, 3.3, 2.85, 0.12, 0.2, \"steel\"); B(6.6, 2.75, 1.95, 1.1, 1.1, 1.25, \"dark\");\n    });\n    const sparkMaterial = new THREE.MeshStandardMaterial({ color: 0xffb347, emissive: 0xff8a1e, emissiveIntensity: 1.5 });\n    b.materials.push(sparkMaterial);\n    const sparks = Array.from({ length: 10 }, () => { const s = new THREE.Mesh(new THREE.SphereGeometry(0.04, 6, 6), sparkMaterial); b.root.add(s); return s; });\n    B(10, 0.5, 0, 1.7, 3.3, 4.2, \"body2\"); FY(3.8, 10.2, 2.7, 11.5, 3.8, \"screen\");\n    B(10.25, 3.8, 2.2, 0.25, 0.06, 0.25, \"green\"); B(10.65, 3.8, 2.2, 0.25, 0.06, 0.25, \"acc\"); Cy(\"y\", 11.2, 3.8, 1.8, 0.17, 0.14, \"red\");\n    for (let i = 0; i < 4; i++) FX(11.7, 0.9, 0.6 + i * 0.26, 2.6, 0.72 + i * 0.26, \"slot\");\n    const lights = b.stack(10.5, 0.9, 4.2);\n    return {\n      lights,\n      update(a, t, running) {\n        table.position.x = 0.4 + ((Math.sin(a * 0.9) + 1) / 2) * 1.6;\n        wheel.rotation.z = -a * 10; fan.rotation.y = a * 12;\n        sparks.forEach((s, k) => {\n          s.visible = running;\n          const u = (t * 2.2 + k * 0.1) % 1, th = k * 0.7 + Math.floor(t * 2.2 + k * 0.1) * 1.3;\n          s.position.set(5.3 + Math.cos(th) * u * 1.4, 3.05 - u * u * 1.6 + u * 0.5, 3.15 + u * 1.2 + Math.sin(th) * 0.3);\n        });\n      },\n    };\n  },\n  mill(b) {\n    const { B, Bc, Cy, FY, Grp, within } = b;\n    B(0, 0, 0, 8.2, 6.2, 1.2, \"body\"); FY(6.2, 0.2, 0.15, 8.0, 0.42, \"hazard\");\n    B(1.0, 1.6, 1.2, 6.2, 4.0, 0.3, \"steel\"); for (const y of [1.95, 4.0, 4.8]) B(1.2, y, 1.5, 5.8, 0.08, 0.012, \"slot\");\n    B(1.5, 2.2, 1.5, 5.2, 1.3, 0.4, \"dark\"); for (let k = 0; k < 3; k++) Cy(\"x\", 1.6, 2.45 + k * 0.4, 2.06, 0.16, 5.0, \"part\");\n    const groove = B(1.6, 2.8, 2.19, 1, 0.1, 0.05, \"rubber\");\n    B(0.2, 0.2, 1.2, 1.0, 1.2, 4.6, \"acc\"); B(7.0, 0.2, 1.2, 1.0, 1.2, 4.6, \"acc\"); B(0.2, 0.2, 5.8, 7.8, 1.2, 1.0, \"acc\"); FY(1.4, 0.3, 6.15, 7.9, 6.35, \"steel\");\n    const chain = Array.from({ length: 16 }, (_, i) => B(0.5 + i * 0.42, 0.55, 6.8, 0.34, 0.5, 0.22, \"dark\"));\n    const carriage = Grp(0, 0, 0);\n    let cutter = new THREE.Group();\n    within(carriage, () => {\n      B(0, 1.4, 4.4, 1.5, 1.9, 2.2, \"dark\"); FY(3.3, 0.2, 5.9, 1.3, 6.25, \"acc\");\n      Cy(\"z\", 0.75, 2.35, 6.6, 0.42, 0.8, \"steel\"); Cy(\"z\", 0.75, 2.85, 2.75, 0.22, 1.65, \"steel\");\n      cutter = Grp(0.75, 2.85, 2.22);\n      within(cutter, () => { Cy(\"z\", 0, 0, 0, 0.26, 0.53, \"dark\"); for (let k = 0; k < 4; k++) Bc(0.27 * Math.cos(k * 1.57), 0.27 * Math.sin(k * 1.57), 0.26, 0.09, 0.09, 0.5, \"steel\"); });\n    });\n    const chips = Array.from({ length: 6 }, () => { const c = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.06, 0.06), b.material(\"part\")); b.root.add(c); return c; });\n    B(8.6, 4.6, 0, 0.35, 0.35, 2.6, \"dark\"); B(8.3, 4.3, 2.6, 1.3, 0.7, 1.1, \"body2\"); FY(5.0, 8.42, 2.85, 9.48, 3.55, \"screen\");\n    const lights = b.stack(7.4, 0.5, 6.8);\n    return {\n      lights,\n      update(a, t, running) {\n        const cx = 1.0 + ((Math.sin(a * 0.7) + 1) / 2) * 4.6;\n        carriage.position.x = cx; cutter.rotation.y = a * 20;\n        const length = Math.max(0.01, cx + 0.75 - 1.6); groove.scale.x = length; groove.position.x = 1.6 + length / 2;\n        chain.forEach((c) => { c.visible = c.position.x < cx + 0.4; });\n        chips.forEach((c, k) => {\n          c.visible = running;\n          const th = t * 9 + k * 1.05, u = (t * 1.7 + k / 6) % 1;\n          c.position.set(cx + 0.75 + Math.cos(th) * (0.35 + u * 0.6), 2.3 + u * 0.5 - u * u * 0.6, 2.85 + Math.sin(th) * (0.35 + u * 0.6));\n        });\n      },\n    };\n  },\n  inspection(b) {\n    const { B, Cy, FY, FZ } = b;\n    B(9.0, 0.3, 0, 0.3, 0.3, 3.0, \"dark\"); B(8.3, 0.2, 3.0, 1.8, 0.25, 1.15, \"dark\"); FY(0.45, 8.4, 3.1, 10.0, 4.05, \"screen\");\n    B(4.0, 0.6, 1.4, 2.4, 0.3, 2.0, \"body2\");\n    for (const x of [0.4, 5.0, 10.3]) { B(x, 1.35, 0, 0.3, 0.3, 1.0, \"dark\"); B(x, 2.6, 0, 0.3, 0.3, 1.0, \"dark\"); }\n    B(0, 1.2, 1.0, 11, 1.8, 0.4, \"steel\"); FZ(1.4, 0.1, 1.3, 10.9, 2.9, \"belt\"); Cy(\"y\", 0, 1.2, 1.2, 0.2, 1.8, \"steel\"); Cy(\"y\", 11, 1.2, 1.2, 0.2, 1.8, \"steel\");\n    const parts = [0, 1, 2, 3].map(() => Cy(\"y\", 0, 1.5, 1.62, 0.18, 1.2, \"part\"));\n    Cy(\"z\", 5.2, 2.1, 2.92, 0.3, 0.5, \"dark\"); Cy(\"z\", 5.2, 2.1, 2.8, 0.5, 0.12, \"ring\");\n    const coneMaterial = new THREE.MeshBasicMaterial({ color: 0xbfe6ff, transparent: true, opacity: 0.2, depthWrite: false, side: THREE.DoubleSide });\n    b.materials.push(coneMaterial);\n    const cone = new THREE.Mesh(new THREE.ConeGeometry(0.85, 1.38, 32, 1, true), coneMaterial);\n    cone.position.set(5.2, 2.11, 2.1); b.root.add(cone);\n    B(4.0, 3.0, 1.4, 0.3, 0.4, 2.0, \"acc\"); B(6.1, 3.0, 1.4, 0.3, 0.4, 2.0, \"acc\"); B(4.0, 0.6, 3.4, 2.4, 2.8, 0.45, \"acc\"); FY(3.4, 4.3, 3.5, 6.1, 3.72, \"white\");\n    Cy(\"y\", 8.2, 0.35, 1.7, 0.15, 0.85, \"steel\"); B(7.6, 3.3, 0, 1.5, 1.3, 0.95, \"dark\"); B(7.6, 3.3, 0.95, 1.5, 1.3, 0.1, \"acc\"); Cy(\"y\", 8.0, 3.5, 0.75, 0.14, 0.9, \"part\");\n    const lights = b.stack(6.0, 0.9, 3.85);\n    return {\n      lights,\n      update(a, _t, running) {\n        parts.forEach((p, k) => { const x = ((a * 1.4) + k * 2.75) % 11; p.position.x = x; p.visible = x < 10.7; });\n        cone.visible = running;\n      },\n    };\n  },\n};\n\nfunction build(kind: MachineModelKind): Built {\n  const builder = createBuilder();\n  const { update, lights } = MODELS[kind](builder);\n  update(1.2, 0, false);\n  const box = new THREE.Box3().setFromObject(builder.root);\n  const center = box.getCenter(new THREE.Vector3());\n  builder.root.position.set(-center.x, 0, -center.z);\n  const group = new THREE.Group();\n  group.add(builder.root);\n  return { group, update, lights, materials: builder.materials };\n}\n\nfunction applyState(model: Built, state: MachineDisplayState) {\n  const passive = state === \"passive\";\n  for (const m of model.materials) {\n    if (!(m instanceof THREE.MeshStandardMaterial) || !m.userData.orig) continue;\n    m.color.copy(m.userData.orig as THREE.Color);\n    if (passive) { const l = m.color.r * 0.3 + m.color.g * 0.59 + m.color.b * 0.11; m.color.setRGB(l * 0.95 + 0.03, l * 0.95 + 0.03, l * 0.93 + 0.03); }\n    if (m.userData.ei) m.emissiveIntensity = passive ? 0.08 : (m.userData.ei as number);\n  }\n  const lit = state === \"running\" ? 0 : state === \"idle\" ? 1 : -1;\n  model.lights.forEach((m, i) => { m.emissiveIntensity = i === lit ? 1.6 : 0; m.color.setHex(i === lit ? LIGHT_ON[i] : LIGHT_OFF[i]); });\n}\n\nfunction createStage(renderer: THREE.WebGLRenderer) {\n    renderer.shadowMap.enabled = true;\n  renderer.shadowMap.type = THREE.PCFSoftShadowMap;\n  const scene = new THREE.Scene();\n  scene.add(new THREE.HemisphereLight(0xffffff, 0xcfc8b8, 2.1));\n  scene.add(new THREE.AmbientLight(0xffffff, 0.4));\n  const sun = new THREE.DirectionalLight(0xffffff, 2.3);\n  sun.castShadow = true; sun.shadow.mapSize.set(1024, 1024); sun.shadow.bias = -0.0005;\n  scene.add(sun, sun.target);\n  const ground = new THREE.Mesh(new THREE.PlaneGeometry(200, 200), new THREE.ShadowMaterial({ opacity: 0.16 }));\n  ground.rotation.x = -Math.PI / 2; ground.receiveShadow = true; scene.add(ground);\n  const camera = new THREE.PerspectiveCamera(30, 1, 0.1, 400);\n  const frameModel = (object: THREE.Object3D, tightness: number) => {\n    const sphere = new THREE.Box3().setFromObject(object).getBoundingSphere(new THREE.Sphere());\n    const dir = new THREE.Vector3(1, 0.8, 1.2).normalize();\n    const distance = (sphere.radius / Math.sin(THREE.MathUtils.degToRad(camera.fov / 2))) * tightness;\n    camera.position.copy(sphere.center).addScaledVector(dir, distance);\n    camera.lookAt(sphere.center);\n    sun.position.copy(sphere.center).add(new THREE.Vector3(-0.6, 1.4, 0.9).multiplyScalar(sphere.radius * 1.6));\n    sun.target.position.copy(sphere.center);\n    const sc = sun.shadow.camera, r = sphere.radius * 1.3;\n    sc.left = -r; sc.right = r; sc.top = r; sc.bottom = -r; sc.near = 0.1; sc.far = sphere.radius * 6; sc.updateProjectionMatrix();\n    return { center: sphere.center, distance };\n  };\n  return { scene, camera, frameModel };\n}\n\nfunction disposeObject(object: THREE.Object3D) {\n  object.traverse((o) => { if (o instanceof THREE.Mesh) o.geometry.dispose(); });\n}\n\n// One hidden renderer draws each kind/state once and caches the image, so pages\n// never hold a live WebGL canvas per card.\nlet thumbStage: { renderer: THREE.WebGLRenderer; stage: ReturnType<typeof createStage> } | null = null;\nconst thumbCache = new Map<string, string>();\nexport function renderMachineImage(kind: MachineModelKind, state: MachineDisplayState, width = 112, height = 80): string {\n  const key = `${kind}:${state}:${width}x${height}`;\n  const cached = thumbCache.get(key);\n  if (cached) return cached;\n  if (!thumbStage) { const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true, preserveDrawingBuffer: true }); thumbStage = { renderer, stage: createStage(renderer) }; }\n  const { renderer, stage } = thumbStage;\n  renderer.setSize(width, height, false);\n  stage.camera.aspect = width / height; stage.camera.updateProjectionMatrix();\n  const model = build(kind);\n  applyState(model, state);\n  stage.scene.add(model.group);\n  stage.frameModel(model.group, 0.74);\n  renderer.render(stage.scene, stage.camera);\n  const url = renderer.domElement.toDataURL(\"image/png\");\n  stage.scene.remove(model.group);\n  disposeObject(model.group); model.materials.forEach((m) => m.dispose());\n  thumbCache.set(key, url);\n  return url;\n}\n\nconst reducedMotion = () => window.matchMedia?.(\"(prefers-reduced-motion: reduce)\").matches ?? false;\n\n// Canvases sit absolutely inside their host so a grid/flex host can never grow with them.\nfunction mountRenderer(container: HTMLElement) {\n  const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });\n  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));\n  Object.assign(renderer.domElement.style, { position: \"absolute\", inset: \"0\", display: \"block\" });\n  container.appendChild(renderer.domElement);\n  return renderer;\n}\n\nfunction startLoop(container: HTMLElement, tick: (dt: number, t: number) => void) {\n  let visible = true, frame = 0;\n  const io = new IntersectionObserver(([entry]) => { visible = entry.isIntersecting; });\n  io.observe(container);\n  const clock = new THREE.Clock();\n  const loop = () => { frame = requestAnimationFrame(loop); const dt = Math.min(clock.getDelta(), 0.05); if (visible && !document.hidden) tick(dt, clock.elapsedTime); };\n  loop();\n  return () => { cancelAnimationFrame(frame); io.disconnect(); };\n}\n\nexport type LiveScene = { dispose(): void };\n\nexport function createMachineViewer(container: HTMLElement, kind: MachineModelKind, state: MachineDisplayState): LiveScene {\n  const renderer = mountRenderer(container);\n  const { scene, camera, frameModel } = createStage(renderer);\n  const model = build(kind);\n  applyState(model, state);\n  scene.add(model.group);\n  const controls = new OrbitControls(camera, renderer.domElement);\n  controls.enablePan = false; controls.enableZoom = false; controls.enableDamping = true;\n  controls.minPolarAngle = 0.3; controls.maxPolarAngle = 1.35;\n  const resize = () => {\n    const width = container.clientWidth, height = container.clientHeight;\n    if (!width || !height) return;\n    renderer.setSize(width, height); camera.aspect = width / height; camera.updateProjectionMatrix();\n    controls.target.copy(frameModel(model.group, 0.82).center); controls.update();\n  };\n  const observer = new ResizeObserver(resize); observer.observe(container); resize();\n  let elapsed = 1.2;\n  const stop = startLoop(container, (dt, t) => {\n    const running = state === \"running\" && !reducedMotion();\n    if (running) elapsed += dt;\n    model.update(elapsed, t, running);\n    controls.update(); renderer.render(scene, camera);\n  });\n  return { dispose() { stop(); observer.disconnect(); controls.dispose(); disposeObject(model.group); model.materials.forEach((m) => m.dispose()); renderer.dispose(); renderer.domElement.remove(); } };\n}\n\nexport type WorkshopItem = { id: string; kind: MachineModelKind; state: MachineDisplayState; label: string; detail: string };\n\n// All operations side by side in route order, with clickable labels under each model.\nexport function createWorkshop(container: HTMLElement, items: WorkshopItem[], onPick: (id: string) => void): LiveScene {\n  const renderer = mountRenderer(container);\n  const canvas = renderer.domElement;\n  canvas.style.cursor = \"grab\";\n  const { scene, camera, frameModel } = createStage(renderer);\n  const floor = new THREE.Group(); scene.add(floor);\n  const built = items.map((item) => { const model = build(item.kind); applyState(model, item.state); model.group.userData.pick = item.id; return { item, model }; });\n  let x = 0;\n  for (const { model } of built) { const box = new THREE.Box3().setFromObject(model.group); const width = box.max.x - box.min.x; model.group.position.x = x + width / 2; x += width + 4; floor.add(model.group); }\n  floor.position.x = -(x - 4) / 2;\n  const stripeMaterial = new THREE.MeshBasicMaterial({ color: 0xe8c547 });\n  const stripeGeometry = new THREE.PlaneGeometry(x + 6, 0.18);\n  for (const z of [5.2, -4.6]) { const stripe = new THREE.Mesh(stripeGeometry, stripeMaterial); stripe.rotation.x = -Math.PI / 2; stripe.position.set(0, 0.01, z); scene.add(stripe); }\n  const labels = built.map(({ item }) => {\n    const label = document.createElement(\"button\");\n    label.type = \"button\"; label.className = \"workshop-label\";\n    const name = document.createElement(\"b\"); name.textContent = item.label;\n    const detail = document.createElement(\"span\"); detail.textContent = item.detail;\n    label.append(name, detail); label.onclick = () => onPick(item.id);\n    container.appendChild(label);\n    return label;\n  });\n  const controls = new OrbitControls(camera, canvas);\n  controls.enablePan = false; controls.enableDamping = true; controls.minPolarAngle = 0.25; controls.maxPolarAngle = 1.35;\n  const resize = () => {\n    const width = container.clientWidth, height = container.clientHeight;\n    if (!width || !height) return;\n    renderer.setSize(width, height); camera.aspect = width / height; camera.updateProjectionMatrix();\n    const { center, distance } = frameModel(floor, width < 600 ? 0.95 : 0.6);\n    controls.target.copy(center); controls.minDistance = distance * 0.3; controls.maxDistance = distance * 1.6; controls.update();\n  };\n  const observer = new ResizeObserver(resize); observer.observe(container); resize();\n  const ray = new THREE.Raycaster(), pointer = new THREE.Vector2();\n  let down: [number, number] | null = null;\n  const pickAt = (event: PointerEvent) => {\n    const rect = canvas.getBoundingClientRect();\n    pointer.set(((event.clientX - rect.left) / rect.width) * 2 - 1, -((event.clientY - rect.top) / rect.height) * 2 + 1);\n    ray.setFromCamera(pointer, camera);\n    let object: THREE.Object3D | null = ray.intersectObjects(floor.children, true)[0]?.object ?? null;\n    while (object && !object.userData.pick) object = object.parent;\n    return (object?.userData.pick as string | undefined) ?? null;\n  };\n  const onDown = (event: PointerEvent) => { down = [event.clientX, event.clientY]; };\n  const onMove = (event: PointerEvent) => { const hover = pickAt(event); canvas.style.cursor = hover ? \"pointer\" : \"grab\"; labels.forEach((label, i) => label.classList.toggle(\"hot\", built[i].item.id === hover)); };\n  const onUp = (event: PointerEvent) => { if (down && Math.hypot(event.clientX - down[0], event.clientY - down[1]) < 5) { const id = pickAt(event); if (id) onPick(id); } down = null; };\n  canvas.addEventListener(\"pointerdown\", onDown); canvas.addEventListener(\"pointermove\", onMove); canvas.addEventListener(\"pointerup\", onUp);\n  let elapsed = 1.2;\n  const anchor = new THREE.Vector3(), box = new THREE.Box3();\n  const stop = startLoop(container, (dt, t) => {\n    const motion = !reducedMotion();\n    if (motion) elapsed += dt;\n    built.forEach(({ item, model }) => model.update(item.state === \"running\" ? elapsed : 1.2, t, item.state === \"running\" && motion));\n    controls.update(); renderer.render(scene, camera);\n    const width = canvas.clientWidth, height = canvas.clientHeight;\n    built.forEach(({ model }, i) => {\n      box.setFromObject(model.group); anchor.set((box.min.x + box.max.x) / 2, 0, box.max.z + 0.6).project(camera);\n      labels[i].style.transform = `translate(${((anchor.x + 1) / 2) * width}px, ${((1 - anchor.y) / 2) * height}px) translate(-50%, 0)`;\n    });\n  });\n  return {\n    dispose() {\n      stop(); observer.disconnect(); controls.dispose();\n      canvas.removeEventListener(\"pointerdown\", onDown); canvas.removeEventListener(\"pointermove\", onMove); canvas.removeEventListener(\"pointerup\", onUp);\n      built.forEach(({ model }) => { disposeObject(model.group); model.materials.forEach((m) => m.dispose()); });\n      stripeGeometry.dispose(); stripeMaterial.dispose(); labels.forEach((label) => label.remove()); renderer.dispose(); canvas.remove();\n    },\n  };\n}\n"
+      "source": "// three.js models for the operation cards and the 3D Atölye (Tezgahlar, Parametreler,\n// Tezgah dolulukları). Visual only: it reads a model kind and a display state and never\n// touches planning data. Loaded lazily from ProcessModelImage.tsx / WorkshopDialog.tsx.\nimport * as THREE from \"three\";\nimport { OrbitControls } from \"three/examples/jsm/controls/OrbitControls.js\";\nimport type { MachineDisplayState, MachineModelKind } from \"./machine-model-kind\";\n\ntype Vec3 = [number, number, number];\ntype Update = (a: number, t: number, running: boolean) => void;\ntype Built = { group: THREE.Group; update: Update; lights: THREE.MeshStandardMaterial[]; materials: THREE.Material[] };\n\ntype MaterialDef = { c: number; r?: number; m?: number; glass?: boolean; map?: \"screen\" | \"hazard\"; e?: number; ei?: number };\nconst DEF: Record<string, MaterialDef> = {\n  body: { c: 0xf3f1eb, r: 0.55 }, body2: { c: 0xdedbd2, r: 0.6 }, acc: { c: 0xe2572a, r: 0.42 }, accD: { c: 0xb9461f, r: 0.5 },\n  dark: { c: 0x4c4b46, r: 0.5, m: 0.3 }, steel: { c: 0xc4c8cb, r: 0.28, m: 0.85 }, part: { c: 0xd9ae45, r: 0.3, m: 0.8 },\n  rubber: { c: 0x2c2c2a, r: 0.9 }, belt: { c: 0x262624, r: 0.95 }, brush: { c: 0x7b5c3d, r: 0.95 }, wheel: { c: 0xd6d1c3, r: 0.9 },\n  red: { c: 0xd8433a, r: 0.4 }, green: { c: 0x41a85a, r: 0.4 }, white: { c: 0xffffff, r: 0.5 }, slot: { c: 0x6d7276, r: 0.5, m: 0.5 },\n  hose: { c: 0x3f86b8, r: 0.35 }, glass: { c: 0xcfe5ef, glass: true }, screen: { c: 0xffffff, r: 0.4, map: \"screen\", e: 0xffffff, ei: 0.7 },\n  hazard: { c: 0xffffff, r: 0.6, map: \"hazard\" }, ring: { c: 0xeaf6ff, e: 0xbfe6ff, ei: 1.2 },\n  // Shop-floor palette from the machine photos (Citizen A32, TBT SL200/SL250, Çapak alma stations).\n  cream: { c: 0xe3dfd2, r: 0.62 }, charcoal: { c: 0x4b4d52, r: 0.55, m: 0.2 }, tbt: { c: 0x8c9095, r: 0.5, m: 0.15 },\n  lightbody: { c: 0xdfe1e0, r: 0.5, m: 0.1 }, panel: { c: 0xeceae5, r: 0.5 }, blue: { c: 0x2c5fb4, r: 0.4 },\n  label: { c: 0xf2c21b, r: 0.5 }, window: { c: 0x1b2127, r: 0.15, m: 0.4 }, lamp: { c: 0xf4f8ff, e: 0xdde9ff, ei: 1.1 },\n  sheet: { c: 0xc9ccce, r: 0.45, m: 0.25 },\n  cyanglow: { c: 0x8ff0ff, e: 0x1fd0ff, ei: 1.5 }, greenglow: { c: 0x9bffac, e: 0x2bdc58, ei: 1.3 },\n};\nconst LIGHT_ON = [0x41c062, 0xf4b02a];\nconst LIGHT_OFF = [0x4f6656, 0x6f6248, 0x6e4642];\n\nlet textures: { screen: THREE.Texture; hazard: THREE.Texture } | null = null;\nfunction canvasTexture(w: number, h: number, draw: (g: CanvasRenderingContext2D) => void) {\n  const canvas = document.createElement(\"canvas\");\n  canvas.width = w; canvas.height = h;\n  draw(canvas.getContext(\"2d\")!);\n  const texture = new THREE.CanvasTexture(canvas);\n  texture.colorSpace = THREE.SRGBColorSpace;\n  texture.anisotropy = 4;\n  return texture;\n}\nfunction sharedTextures() {\n  if (textures) return textures;\n  const screen = canvasTexture(256, 160, (g) => {\n    g.fillStyle = \"#1b2f40\"; g.fillRect(0, 0, 256, 160);\n    g.strokeStyle = \"#6fb7e0\"; g.lineWidth = 4; g.beginPath();\n    for (let i = 0; i <= 12; i++) { const x = 16 + i * 18, y = 96 - 30 * Math.abs(Math.sin(i * 1.3)); if (i) g.lineTo(x, y); else g.moveTo(x, y); }\n    g.stroke();\n    g.fillStyle = \"#3e6b8c\"; for (let i = 0; i < 5; i++) g.fillRect(16 + i * 26, 128, 18, 18);\n    g.fillStyle = \"#41c062\"; g.fillRect(190, 16, 50, 26);\n    g.fillStyle = \"#9fd0ee\"; g.fillRect(16, 16, 120, 8); g.fillRect(16, 32, 80, 8);\n  });\n  const hazard = canvasTexture(256, 32, (g) => {\n    g.fillStyle = \"#2e2e2b\"; g.fillRect(0, 0, 256, 32); g.fillStyle = \"#f0b429\";\n    for (let x = -32; x < 288; x += 32) { g.beginPath(); g.moveTo(x, 32); g.lineTo(x + 16, 32); g.lineTo(x + 32, 0); g.lineTo(x + 16, 0); g.fill(); }\n  });\n  hazard.wrapS = THREE.RepeatWrapping; hazard.repeat.set(6, 1);\n  textures = { screen, hazard };\n  return textures;\n}\n\n// Builder context. Coordinates are in \"plan\" space: x along the machine, y toward the\n// viewer, z up. They are converted to three.js space (y up) in one place.\nfunction createBuilder() {\n  const cache: Record<string, THREE.Material> = {};\n  const materials: THREE.Material[] = [];\n  let parent = new THREE.Group();\n  const root = parent;\n  const material = (key: string) => {\n    if (cache[key]) return cache[key];\n    const d = DEF[key];\n    const tex = d.map ? sharedTextures()[d.map] : null;\n    const m = d.glass\n      ? new THREE.MeshPhysicalMaterial({ color: d.c, transparent: true, opacity: 0.22, roughness: 0.05, metalness: 0, depthWrite: false })\n      : new THREE.MeshStandardMaterial({ color: d.c, roughness: d.r ?? 0.6, metalness: d.m ?? 0, map: tex, emissive: d.e ?? 0, emissiveIntensity: d.ei ?? 0, emissiveMap: d.e && tex ? tex : null });\n    m.userData.orig = m.color.clone();\n    m.userData.ei = d.ei ?? 0;\n    cache[key] = m; materials.push(m);\n    return m;\n  };\n  const add = <T extends THREE.Object3D>(o: T) => { o.traverse((c) => { c.castShadow = true; c.receiveShadow = true; }); parent.add(o); return o; };\n  const mesh = (geometry: THREE.BufferGeometry, key: string) => add(new THREE.Mesh(geometry, material(key)));\n  const B = (x: number, y: number, z: number, w: number, d: number, h: number, k: string) => { const m = mesh(new THREE.BoxGeometry(w, h, d), k); m.position.set(x + w / 2, z + h / 2, y + d / 2); return m; };\n  const Bc = (x: number, y: number, z: number, w: number, d: number, h: number, k: string) => B(x - w / 2, y - d / 2, z - h / 2, w, d, h, k);\n  const Cy = (ax: \"x\" | \"y\" | \"z\", x: number, y: number, z: number, r: number, len: number, k: string, seg = 28) => {\n    const m = mesh(new THREE.CylinderGeometry(r, r, len, seg), k);\n    if (ax === \"z\") m.position.set(x, z + len / 2, y);\n    else if (ax === \"x\") { m.rotation.z = Math.PI / 2; m.position.set(x + len / 2, z, y); }\n    else { m.rotation.x = Math.PI / 2; m.position.set(x, z, y + len / 2); }\n    return m;\n  };\n  const FY = (y: number, x1: number, z1: number, x2: number, z2: number, k: string) => { const m = mesh(new THREE.PlaneGeometry(x2 - x1, z2 - z1), k); m.position.set((x1 + x2) / 2, (z1 + z2) / 2, y + 0.012); return m; };\n  const FX = (x: number, y1: number, z1: number, y2: number, z2: number, k: string) => { const m = mesh(new THREE.PlaneGeometry(y2 - y1, z2 - z1), k); m.rotation.y = Math.PI / 2; m.position.set(x + 0.012, (z1 + z2) / 2, (y1 + y2) / 2); return m; };\n  const FZ = (z: number, x1: number, y1: number, x2: number, y2: number, k: string) => { const m = mesh(new THREE.PlaneGeometry(x2 - x1, y2 - y1), k); m.rotation.x = -Math.PI / 2; m.position.set((x1 + x2) / 2, z + 0.012, (y1 + y2) / 2); return m; };\n  const Tube = (pts: Vec3[], k: string, r: number) => mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts.map(([x, y, z]) => new THREE.Vector3(x, z, y))), 24, r, 8, false), k);\n  const Grp = (x: number, y: number, z: number) => { const g = new THREE.Group(); g.position.set(x, z, y); parent.add(g); return g; };\n  const within = (g: THREE.Group, fn: () => void) => { const previous = parent; parent = g; fn(); parent = previous; };\n  const enclosure = (x0: number, y0: number, z0: number, w: number, d: number, h: number, k: string, [x1, x2, z1, z2]: [number, number, number, number]) => {\n    const t = 0.12, yf = y0 + d - t;\n    B(x0, y0, z0, w, t, h, k); B(x0, y0, z0, t, d, h, k); B(x0 + w - t, y0, z0, t, d, h, k); B(x0, y0, z0 + h - t, w, d, t, k);\n    B(x0 + t, y0 + t, z0 + t, w - 2 * t, 0.03, h - 2 * t, \"dark\");\n    B(x0, yf, z0, w, t, z1 - z0, k); B(x0, yf, z2, w, t, z0 + h - z2, k); B(x0, yf, z1, x1 - x0, t, z2 - z1, k); B(x2, yf, z1, x0 + w - x2, t, z2 - z1, k);\n    B(x1, y0 + d - 0.07, z1, x2 - x1, 0.03, z2 - z1, \"glass\");\n  };\n  const frame = (x1: number, x2: number, z1: number, z2: number, y: number, k: string) => {\n    const b = 0.14;\n    B(x1 - b, y, z1 - b, x2 - x1 + 2 * b, 0.07, b, k); B(x1 - b, y, z2, x2 - x1 + 2 * b, 0.07, b, k);\n    B(x1 - b, y, z1, b, 0.07, z2 - z1, k); B(x2, y, z1, b, 0.07, z2 - z1, k);\n  };\n  // Enclosure whose front face has several windows between wz1..wz2 (x ranges), each glazed.\n  const enclosureW = (x0: number, y0: number, z0: number, w: number, d: number, h: number, k: string, wz1: number, wz2: number, windows: [number, number][]) => {\n    const t = 0.12, yf = y0 + d - t;\n    B(x0, y0, z0, w, t, h, k); B(x0, y0, z0, t, d, h, k); B(x0 + w - t, y0, z0, t, d, h, k); B(x0, y0, z0 + h - t, w, d, t, k);\n    B(x0 + t, y0 + t, z0 + t, w - 2 * t, 0.03, h - 2 * t, \"window\");\n    B(x0, yf, z0, w, t, wz1 - z0, k); B(x0, yf, wz2, w, t, z0 + h - wz2, k);\n    let x = x0;\n    for (const [x1, x2] of windows) { if (x1 > x) B(x, yf, wz1, x1 - x, t, wz2 - wz1, k); B(x1, y0 + d - 0.07, wz1, x2 - x1, 0.03, wz2 - wz1, \"glass\"); x = x2; }\n    if (x < x0 + w) B(x, yf, wz1, x0 + w - x, t, wz2 - wz1, k);\n  };\n  // Box centred at (x, y, z) and tilted about the machine's long axis (front panels that slope back).\n  const Btilt = (x: number, y: number, z: number, w: number, d: number, h: number, k: string, tilt: number) => { const m = mesh(new THREE.BoxGeometry(w, h, d), k); m.position.set(x, z, y); m.rotation.x = tilt; return m; };\n  const stack = (x: number, y: number, z: number) => {\n    Cy(\"z\", x, y, z, 0.07, 0.7, \"steel\");\n    const lights = [0, 1, 2].map((i) => {\n      const m = new THREE.MeshStandardMaterial({ color: LIGHT_OFF[i], roughness: 0.3, emissive: LIGHT_ON[i] ?? 0xee4038, emissiveIntensity: 0 });\n      const segment = new THREE.Mesh(new THREE.CylinderGeometry(0.22, 0.22, 0.32, 24), m);\n      segment.position.set(x, z + 0.86 + i * 0.34, y); add(segment); materials.push(m);\n      return m;\n    });\n    Cy(\"z\", x, y, z + 1.72, 0.2, 0.08, \"dark\");\n    return lights;\n  };\n  const fan = (x: number, y: number, z: number, r: number) => { const g = Grp(x, y, z); within(g, () => { Bc(0, 0, 0.03, r * 1.6, 0.12, 0.06, \"steel\"); Bc(0, 0, 0.03, 0.12, r * 1.6, 0.06, \"steel\"); }); return g; };\n  return { root, materials, material, add, B, Bc, Cy, FY, FX, FZ, Tube, Grp, within, enclosure, enclosureW, Btilt, frame, stack, fan };\n}\ntype Builder = ReturnType<typeof createBuilder>;\n\nconst MODELS: Record<MachineModelKind, (b: Builder) => { update: Update; lights: THREE.MeshStandardMaterial[] }> = {\n  // Citizen Cincom A32 sliding-head lathe: cream body on a charcoal base, framed door with a blue\n  // handle, cream control panel on the right, mist collector on top, bar feeder behind on the right.\n  lathe(b) {\n    const { B, Bc, Cy, FY, FX, FZ, Tube, Grp, within } = b;\n    B(7.6, 1.2, 0, 0.3, 0.3, 1.0, \"charcoal\"); B(11.2, 1.2, 0, 0.3, 0.3, 1.0, \"charcoal\");\n    B(7.6, 0.9, 1.0, 4.4, 1.3, 1.1, \"charcoal\"); B(7.6, 0.9, 2.1, 4.4, 1.3, 0.12, \"rubber\");\n    const pusher = B(8.0, 1.2, 2.22, 0.6, 0.6, 0.25, \"acc\");\n    B(0, 0, 0, 2.8, 4.0, 0.3, \"charcoal\"); B(0, 0, 0.3, 2.8, 4.0, 3.9, \"cream\");\n    FY(4.0, 0.15, 0.5, 2.65, 1.5, \"cream\"); FY(4.0, 0.2, 1.7, 2.6, 1.72, \"charcoal\");\n    FY(4.0, 0.5, 3.45, 1.1, 4.0, \"label\"); FY(4.0, 1.2, 3.45, 1.75, 4.0, \"blue\");\n    FY(4.0, 0.5, 3.05, 2.35, 3.32, \"blue\"); FY(4.0, 0.6, 2.2, 1.7, 2.9, \"white\"); FY(4.0, 1.85, 2.4, 2.5, 2.9, \"white\");\n    Cy(\"y\", 0.18, 4.0, 3.6, 0.08, 0.18, \"red\");\n    B(2.8, 0, 0, 2.7, 3.7, 1.6, \"charcoal\"); FY(3.7, 4.2, 0.4, 5.3, 1.2, \"charcoal\");\n    b.enclosure(2.8, 0, 1.6, 2.7, 3.8, 2.6, \"tbt\", [3.15, 5.05, 2.1, 3.95]);\n    B(2.9, 0.4, 1.75, 0.7, 3.0, 2.3, \"steel\");\n    const chuck = Grp(3.6, 2.4, 2.75);\n    within(chuck, () => { Cy(\"x\", 0, 0, 0, 0.5, 0.4, \"steel\"); for (let k = 0; k < 3; k++) { const th = k * 2.094; Bc(0.45, 0.3 * Math.cos(th), 0.3 * Math.sin(th), 0.12, 0.18, 0.18, \"dark\"); } });\n    Cy(\"x\", 4.0, 2.4, 2.75, 0.15, 0.9, \"part\"); B(4.3, 1.6, 1.75, 0.8, 1.2, 0.75, \"dark\");\n    Cy(\"z\", 5.2, 3.95, 2.35, 0.045, 1.3, \"blue\"); B(5.15, 3.8, 2.35, 0.1, 0.18, 0.06, \"steel\"); B(5.15, 3.8, 3.6, 0.1, 0.18, 0.06, \"steel\");\n    B(5.5, 0, 0, 2.1, 3.6, 1.6, \"charcoal\"); B(5.5, 0, 1.6, 2.1, 3.6, 2.6, \"cream\");\n    FY(3.6, 5.6, 2.3, 6.4, 4.0, \"white\"); FY(3.6, 6.5, 1.9, 7.5, 2.55, \"cream\"); B(6.7, 3.6, 2.2, 0.6, 0.05, 0.06, \"dark\");\n    B(5.95, 3.6, 2.7, 1.5, 0.35, 1.45, \"cream\");\n    FY(3.95, 6.05, 3.55, 6.95, 4.05, \"screen\"); FY(3.95, 6.45, 2.9, 7.35, 3.45, \"slot\");\n    Cy(\"y\", 6.25, 3.95, 3.25, 0.12, 0.08, \"label\"); Cy(\"y\", 6.25, 4.03, 3.25, 0.08, 0.08, \"red\");\n    Cy(\"y\", 6.15, 3.95, 2.95, 0.05, 0.06, \"green\"); Cy(\"y\", 6.35, 3.95, 2.95, 0.05, 0.06, \"red\");\n    FX(7.6, 0.3, 1.9, 3.3, 3.9, \"cream\");\n    B(0.25, 0.5, 4.2, 1.9, 1.9, 1.6, \"sheet\"); B(0.55, 0.8, 5.8, 1.3, 1.3, 0.9, \"sheet\"); Cy(\"z\", 1.2, 1.45, 6.7, 0.3, 1.2, \"sheet\");\n    FY(2.4, 0.4, 4.7, 0.75, 5.1, \"label\");\n    Tube([[7.5, 3.4, 1.5], [7.9, 3.7, 1.0], [7.7, 3.9, 0.5], [8.0, 3.7, 0.1]], \"hose\", 0.05);\n    FZ(0.02, 3.0, 3.8, 5.4, 4.5, \"slot\");\n    const lights = b.stack(7.2, 0.4, 4.2);\n    return { lights, update(a) { pusher.position.x = 8.3 + ((Math.sin(a * 0.8) + 1) / 2) * 3.2; chuck.rotation.x = a * 9; } };\n  },\n  // TBT SL200-2 / SL250-4 drilling machine: long gray enclosure with large windows and a blue motor\n  // inside, white touch-panel pedestal on the right, glazed chain conveyor glowing green in front.\n  drill(b) {\n    const { B, Cy, FY, FZ, Grp, within } = b;\n    B(0, 0, 0, 8.2, 3.4, 1.2, \"panel\"); FY(3.4, 0, 0.95, 8.2, 1.2, \"blue\"); B(0, 0, 0, 8.2, 3.3, 0.25, \"charcoal\");\n    b.enclosureW(0, 0, 1.2, 8.2, 3.4, 2.6, \"tbt\", 1.6, 3.4, [[0.4, 3.2], [3.6, 7.0]]);\n    b.Btilt(4.1, 3.1, 3.85, 8.2, 0.9, 0.12, \"tbt\", -0.7);\n    B(0.2, 0.5, 1.35, 7.8, 2.2, 0.15, \"slot\");\n    Cy(\"x\", 0.7, 1.6, 2.35, 0.45, 1.1, \"blue\"); Cy(\"x\", 1.8, 1.6, 2.35, 0.3, 0.3, \"blue\");\n    const spindle = Grp(2.1, 1.6, 2.35);\n    within(spindle, () => { Cy(\"x\", 0, 0, 0, 0.16, 0.9, \"steel\"); Cy(\"x\", 0.9, 0, 0, 0.05, 0.45, \"dark\"); b.Bc(0.45, 0, 0.17, 0.12, 0.05, 0.05, \"dark\"); });\n    B(3.9, 0.9, 1.5, 1.2, 1.6, 1.0, \"steel\"); B(5.4, 0.5, 1.5, 0.9, 0.9, 1.6, \"dark\"); Cy(\"z\", 5.85, 0.95, 3.1, 0.12, 0.5, \"hose\");\n    FY(3.4, 6.0, 3.0, 6.7, 3.35, \"label\"); FY(3.4, 7.3, 2.0, 8.0, 3.1, \"white\");\n    B(8.2, 2.3, 0, 0.3, 0.3, 2.5, \"panel\"); B(7.95, 2.05, 2.5, 1.6, 0.6, 1.8, \"panel\");\n    FY(2.65, 8.1, 3.15, 9.0, 4.1, \"screen\"); Cy(\"y\", 9.25, 2.65, 3.9, 0.14, 0.12, \"label\"); Cy(\"y\", 9.25, 2.7, 3.9, 0.1, 0.1, \"red\");\n    for (const [z, k] of [[3.55, \"green\"], [3.25, \"red\"], [2.95, \"acc\"]] as const) Cy(\"y\", 9.25, 2.65, z, 0.07, 0.08, k);\n    Cy(\"y\", 8.3, 2.65, 2.75, 0.08, 0.1, \"dark\"); Cy(\"z\", 9.6, 2.4, 3.0, 0.04, 0.9, \"steel\");\n    B(1.0, 3.5, 0, 7.0, 1.7, 1.35, \"panel\"); B(1.0, 3.5, 1.35, 7.0, 0.2, 0.25, \"panel\"); B(1.0, 5.0, 1.35, 7.0, 0.2, 0.25, \"panel\");\n    FZ(1.36, 1.1, 3.7, 7.9, 5.0, \"greenglow\");\n    const links = Array.from({ length: 14 }, () => B(0, 3.85, 1.38, 0.32, 0.9, 0.12, \"rubber\"));\n    const parts = Array.from({ length: 7 }, () => Cy(\"y\", 0, 4.0, 1.58, 0.08, 0.6, \"part\"));\n    b.Btilt(4.5, 4.35, 1.75, 7.0, 1.7, 0.03, \"glass\", 0.18);\n    FY(5.2, 1.4, 0.4, 3.4, 1.1, \"window\"); FY(5.2, 5.4, 0.7, 6.8, 1.0, \"blue\");\n    const lights = b.stack(7.6, 0.4, 3.8);\n    return {\n      lights,\n      update(a) {\n        const shift = (a * 0.8) % 0.5;\n        links.forEach((link, i) => { link.position.x = 1.25 + i * 0.5 + shift; });\n        parts.forEach((part, i) => { part.position.x = 1.3 + i * 1.0 + shift; });\n        spindle.rotation.x = a * 14;\n      },\n    };\n  },\n  // Çapak alma station: light gray enclosure with two rounded windows lit from inside, stack light on\n  // top, blue base stripe, white panel tower on the left and a glazed conveyor glowing cyan in front.\n  deburr(b) {\n    const { B, Cy, FY, FZ, Grp, within } = b;\n    B(0, 0, 0, 7.6, 3.4, 1.2, \"tbt\"); FY(3.4, 0, 0.95, 7.6, 1.25, \"blue\"); B(0, 0, 0, 7.6, 3.3, 0.25, \"charcoal\");\n    b.enclosureW(0, 0, 1.25, 7.6, 3.4, 2.65, \"lightbody\", 1.75, 3.45, [[2.3, 4.3], [4.8, 7.1]]);\n    b.Btilt(3.8, 3.15, 3.95, 7.6, 0.8, 0.12, \"lightbody\", -0.6);\n    B(2.4, 0.3, 3.5, 4.6, 0.25, 0.08, \"lamp\");\n    B(2.5, 1.0, 1.4, 1.0, 1.4, 0.9, \"steel\"); B(5.0, 1.0, 1.4, 1.0, 1.4, 0.9, \"steel\");\n    const brush = Grp(3.3, 1.8, 2.5);\n    within(brush, () => { Cy(\"z\", 0, 0, 0, 0.35, 0.3, \"brush\"); for (let k = 0; k < 6; k++) b.Bc(0.33 * Math.cos(k * 1.047), 0.33 * Math.sin(k * 1.047), 0.15, 0.12, 0.12, 0.26, \"rubber\"); });\n    Cy(\"z\", 3.3, 1.8, 2.8, 0.08, 0.6, \"steel\"); Cy(\"z\", 5.8, 1.8, 2.6, 0.18, 0.7, \"steel\");\n    FY(3.4, 6.0, 3.0, 6.9, 3.35, \"label\"); B(1.9, 3.3, 1.5, 0.15, 0.15, 1.8, \"rubber\");\n    B(0.3, 2.6, 1.25, 1.5, 0.9, 2.9, \"panel\");\n    FY(3.5, 0.5, 3.2, 1.6, 3.95, \"screen\");\n    for (const [x, k] of [[0.55, \"green\"], [0.85, \"red\"], [1.15, \"dark\"], [1.45, \"acc\"]] as const) B(x - 0.08, 3.5, 2.8, 0.16, 0.05, 0.2, k);\n    Cy(\"y\", 1.4, 3.5, 2.4, 0.16, 0.1, \"label\"); Cy(\"y\", 1.4, 3.55, 2.4, 0.11, 0.1, \"red\"); Cy(\"y\", 0.6, 3.5, 2.4, 0.08, 0.06, \"white\");\n    B(0, 3.4, 0, 7.6, 1.8, 1.3, \"panel\"); B(0, 3.4, 1.3, 7.6, 0.18, 0.3, \"panel\"); B(0, 5.02, 1.3, 7.6, 0.18, 0.3, \"panel\");\n    FZ(1.31, 0.1, 3.6, 7.5, 5.0, \"cyanglow\");\n    const carriers = Array.from({ length: 12 }, () => B(0, 3.9, 1.33, 0.38, 0.8, 0.14, \"panel\"));\n    const parts = Array.from({ length: 12 }, () => Cy(\"y\", 0, 4.05, 1.55, 0.07, 0.5, \"steel\"));\n    b.Btilt(3.8, 4.3, 1.75, 7.6, 1.8, 0.03, \"glass\", 0.2);\n    const lights = b.stack(3.6, 0.5, 3.9);\n    return {\n      lights,\n      update(a) {\n        const shift = (a * 0.7) % 0.62;\n        carriers.forEach((carrier, i) => { carrier.position.x = 0.3 + i * 0.62 + shift; });\n        parts.forEach((part, i) => { part.position.x = 0.3 + i * 0.62 + shift; });\n        brush.rotation.y = a * 10;\n      },\n    };\n  },\n  grinder(b) {\n    const { B, Bc, Cy, FY, FX, FZ, Tube, Grp, within } = b;\n    B(0, 0, 0, 10, 4.6, 1.6, \"body\"); FY(4.6, 0, 1.05, 10, 1.35, \"acc\"); FZ(1.6, 0.3, 4.05, 9.7, 4.4, \"rubber\");\n    B(0.4, 2.7, 1.6, 9.2, 0.1, 0.05, \"slot\"); B(0.4, 3.8, 1.6, 9.2, 0.1, 0.05, \"slot\");\n    B(3.5, 0.1, 1.6, 3.6, 2.1, 0.5, \"dark\"); B(3.7, 0.1, 2.1, 3.2, 1.8, 2.5, \"acc\"); FX(6.9, 0.3, 3.3, 1.5, 4.2, \"white\");\n    Cy(\"z\", 5.3, 0.9, 4.6, 0.65, 0.8, \"dark\");\n    const fan = b.fan(5.3, 0.9, 5.4, 0.55);\n    Cy(\"y\", 5.3, 1.9, 3.05, 0.25, 0.7, \"steel\");\n    const wheel = Grp(5.3, 2.6, 3.05);\n    within(wheel, () => { Cy(\"y\", 0, 0, 0, 1.0, 0.45, \"wheel\", 48); Cy(\"y\", 0, 0.45, 0, 0.3, 0.1, \"steel\"); for (let k = 0; k < 4; k++) Bc(0.55 * Math.cos(k * 1.57), 0.47, 0.55 * Math.sin(k * 1.57), 0.1, 0.06, 0.1, \"dark\"); });\n    B(4.1, 2.45, 3.3, 2.4, 0.8, 0.95, \"accD\");\n    Tube([[4.5, 2.2, 4.4], [4.8, 2.9, 4.0], [5.1, 3.3, 3.35]], \"hose\", 0.06);\n    const table = Grp(0, 0, 0);\n    within(table, () => {\n      B(0, 2.6, 1.6, 8, 1.4, 0.35, \"steel\"); B(0.15, 2.65, 1.95, 1.3, 1.3, 1.4, \"dark\"); FY(3.95, 0.3, 2.9, 1.3, 3.15, \"acc\");\n      Cy(\"x\", 1.45, 3.3, 2.85, 0.26, 0.22, \"steel\"); Cy(\"x\", 1.67, 3.3, 2.85, 0.2, 4.9, \"part\"); Cy(\"x\", 6.4, 3.3, 2.85, 0.12, 0.2, \"steel\"); B(6.6, 2.75, 1.95, 1.1, 1.1, 1.25, \"dark\");\n    });\n    const sparkMaterial = new THREE.MeshStandardMaterial({ color: 0xffb347, emissive: 0xff8a1e, emissiveIntensity: 1.5 });\n    b.materials.push(sparkMaterial);\n    const sparks = Array.from({ length: 10 }, () => { const s = new THREE.Mesh(new THREE.SphereGeometry(0.04, 6, 6), sparkMaterial); b.root.add(s); return s; });\n    B(10, 0.5, 0, 1.7, 3.3, 4.2, \"body2\"); FY(3.8, 10.2, 2.7, 11.5, 3.8, \"screen\");\n    B(10.25, 3.8, 2.2, 0.25, 0.06, 0.25, \"green\"); B(10.65, 3.8, 2.2, 0.25, 0.06, 0.25, \"acc\"); Cy(\"y\", 11.2, 3.8, 1.8, 0.17, 0.14, \"red\");\n    for (let i = 0; i < 4; i++) FX(11.7, 0.9, 0.6 + i * 0.26, 2.6, 0.72 + i * 0.26, \"slot\");\n    const lights = b.stack(10.5, 0.9, 4.2);\n    return {\n      lights,\n      update(a, t, running) {\n        table.position.x = 0.4 + ((Math.sin(a * 0.9) + 1) / 2) * 1.6;\n        wheel.rotation.z = -a * 10; fan.rotation.y = a * 12;\n        sparks.forEach((s, k) => {\n          s.visible = running;\n          const u = (t * 2.2 + k * 0.1) % 1, th = k * 0.7 + Math.floor(t * 2.2 + k * 0.1) * 1.3;\n          s.position.set(5.3 + Math.cos(th) * u * 1.4, 3.05 - u * u * 1.6 + u * 0.5, 3.15 + u * 1.2 + Math.sin(th) * 0.3);\n        });\n      },\n    };\n  },\n  mill(b) {\n    const { B, Bc, Cy, FY, Grp, within } = b;\n    B(0, 0, 0, 8.2, 6.2, 1.2, \"body\"); FY(6.2, 0.2, 0.15, 8.0, 0.42, \"hazard\");\n    B(1.0, 1.6, 1.2, 6.2, 4.0, 0.3, \"steel\"); for (const y of [1.95, 4.0, 4.8]) B(1.2, y, 1.5, 5.8, 0.08, 0.012, \"slot\");\n    B(1.5, 2.2, 1.5, 5.2, 1.3, 0.4, \"dark\"); for (let k = 0; k < 3; k++) Cy(\"x\", 1.6, 2.45 + k * 0.4, 2.06, 0.16, 5.0, \"part\");\n    const groove = B(1.6, 2.8, 2.19, 1, 0.1, 0.05, \"rubber\");\n    B(0.2, 0.2, 1.2, 1.0, 1.2, 4.6, \"acc\"); B(7.0, 0.2, 1.2, 1.0, 1.2, 4.6, \"acc\"); B(0.2, 0.2, 5.8, 7.8, 1.2, 1.0, \"acc\"); FY(1.4, 0.3, 6.15, 7.9, 6.35, \"steel\");\n    const chain = Array.from({ length: 16 }, (_, i) => B(0.5 + i * 0.42, 0.55, 6.8, 0.34, 0.5, 0.22, \"dark\"));\n    const carriage = Grp(0, 0, 0);\n    let cutter = new THREE.Group();\n    within(carriage, () => {\n      B(0, 1.4, 4.4, 1.5, 1.9, 2.2, \"dark\"); FY(3.3, 0.2, 5.9, 1.3, 6.25, \"acc\");\n      Cy(\"z\", 0.75, 2.35, 6.6, 0.42, 0.8, \"steel\"); Cy(\"z\", 0.75, 2.85, 2.75, 0.22, 1.65, \"steel\");\n      cutter = Grp(0.75, 2.85, 2.22);\n      within(cutter, () => { Cy(\"z\", 0, 0, 0, 0.26, 0.53, \"dark\"); for (let k = 0; k < 4; k++) Bc(0.27 * Math.cos(k * 1.57), 0.27 * Math.sin(k * 1.57), 0.26, 0.09, 0.09, 0.5, \"steel\"); });\n    });\n    const chips = Array.from({ length: 6 }, () => { const c = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.06, 0.06), b.material(\"part\")); b.root.add(c); return c; });\n    B(8.6, 4.6, 0, 0.35, 0.35, 2.6, \"dark\"); B(8.3, 4.3, 2.6, 1.3, 0.7, 1.1, \"body2\"); FY(5.0, 8.42, 2.85, 9.48, 3.55, \"screen\");\n    const lights = b.stack(7.4, 0.5, 6.8);\n    return {\n      lights,\n      update(a, t, running) {\n        const cx = 1.0 + ((Math.sin(a * 0.7) + 1) / 2) * 4.6;\n        carriage.position.x = cx; cutter.rotation.y = a * 20;\n        const length = Math.max(0.01, cx + 0.75 - 1.6); groove.scale.x = length; groove.position.x = 1.6 + length / 2;\n        chain.forEach((c) => { c.visible = c.position.x < cx + 0.4; });\n        chips.forEach((c, k) => {\n          c.visible = running;\n          const th = t * 9 + k * 1.05, u = (t * 1.7 + k / 6) % 1;\n          c.position.set(cx + 0.75 + Math.cos(th) * (0.35 + u * 0.6), 2.3 + u * 0.5 - u * u * 0.6, 2.85 + Math.sin(th) * (0.35 + u * 0.6));\n        });\n      },\n    };\n  },\n  inspection(b) {\n    const { B, Cy, FY, FZ } = b;\n    B(9.0, 0.3, 0, 0.3, 0.3, 3.0, \"dark\"); B(8.3, 0.2, 3.0, 1.8, 0.25, 1.15, \"dark\"); FY(0.45, 8.4, 3.1, 10.0, 4.05, \"screen\");\n    B(4.0, 0.6, 1.4, 2.4, 0.3, 2.0, \"body2\");\n    for (const x of [0.4, 5.0, 10.3]) { B(x, 1.35, 0, 0.3, 0.3, 1.0, \"dark\"); B(x, 2.6, 0, 0.3, 0.3, 1.0, \"dark\"); }\n    B(0, 1.2, 1.0, 11, 1.8, 0.4, \"steel\"); FZ(1.4, 0.1, 1.3, 10.9, 2.9, \"belt\"); Cy(\"y\", 0, 1.2, 1.2, 0.2, 1.8, \"steel\"); Cy(\"y\", 11, 1.2, 1.2, 0.2, 1.8, \"steel\");\n    const parts = [0, 1, 2, 3].map(() => Cy(\"y\", 0, 1.5, 1.62, 0.18, 1.2, \"part\"));\n    Cy(\"z\", 5.2, 2.1, 2.92, 0.3, 0.5, \"dark\"); Cy(\"z\", 5.2, 2.1, 2.8, 0.5, 0.12, \"ring\");\n    const coneMaterial = new THREE.MeshBasicMaterial({ color: 0xbfe6ff, transparent: true, opacity: 0.2, depthWrite: false, side: THREE.DoubleSide });\n    b.materials.push(coneMaterial);\n    const cone = new THREE.Mesh(new THREE.ConeGeometry(0.85, 1.38, 32, 1, true), coneMaterial);\n    cone.position.set(5.2, 2.11, 2.1); b.root.add(cone);\n    B(4.0, 3.0, 1.4, 0.3, 0.4, 2.0, \"acc\"); B(6.1, 3.0, 1.4, 0.3, 0.4, 2.0, \"acc\"); B(4.0, 0.6, 3.4, 2.4, 2.8, 0.45, \"acc\"); FY(3.4, 4.3, 3.5, 6.1, 3.72, \"white\");\n    Cy(\"y\", 8.2, 0.35, 1.7, 0.15, 0.85, \"steel\"); B(7.6, 3.3, 0, 1.5, 1.3, 0.95, \"dark\"); B(7.6, 3.3, 0.95, 1.5, 1.3, 0.1, \"acc\"); Cy(\"y\", 8.0, 3.5, 0.75, 0.14, 0.9, \"part\");\n    const lights = b.stack(6.0, 0.9, 3.85);\n    return {\n      lights,\n      update(a, _t, running) {\n        parts.forEach((p, k) => { const x = ((a * 1.4) + k * 2.75) % 11; p.position.x = x; p.visible = x < 10.7; });\n        cone.visible = running;\n      },\n    };\n  },\n};\n\nfunction build(kind: MachineModelKind): Built {\n  const builder = createBuilder();\n  const { update, lights } = MODELS[kind](builder);\n  update(1.2, 0, false);\n  const box = new THREE.Box3().setFromObject(builder.root);\n  const center = box.getCenter(new THREE.Vector3());\n  builder.root.position.set(-center.x, 0, -center.z);\n  const group = new THREE.Group();\n  group.add(builder.root);\n  return { group, update, lights, materials: builder.materials };\n}\n\nfunction applyState(model: Built, state: MachineDisplayState) {\n  const passive = state === \"passive\";\n  for (const m of model.materials) {\n    if (!(m instanceof THREE.MeshStandardMaterial) || !m.userData.orig) continue;\n    m.color.copy(m.userData.orig as THREE.Color);\n    if (passive) { const l = m.color.r * 0.3 + m.color.g * 0.59 + m.color.b * 0.11; m.color.setRGB(l * 0.95 + 0.03, l * 0.95 + 0.03, l * 0.93 + 0.03); }\n    if (m.userData.ei) m.emissiveIntensity = passive ? 0.08 : (m.userData.ei as number);\n  }\n  const lit = state === \"running\" ? 0 : state === \"idle\" ? 1 : -1;\n  model.lights.forEach((m, i) => { m.emissiveIntensity = i === lit ? 1.6 : 0; m.color.setHex(i === lit ? LIGHT_ON[i] : LIGHT_OFF[i]); });\n}\n\nfunction createStage(renderer: THREE.WebGLRenderer) {\n    renderer.shadowMap.enabled = true;\n  renderer.shadowMap.type = THREE.PCFSoftShadowMap;\n  const scene = new THREE.Scene();\n  scene.add(new THREE.HemisphereLight(0xffffff, 0xcfc8b8, 2.1));\n  scene.add(new THREE.AmbientLight(0xffffff, 0.4));\n  const sun = new THREE.DirectionalLight(0xffffff, 2.3);\n  sun.castShadow = true; sun.shadow.mapSize.set(1024, 1024); sun.shadow.bias = -0.0005;\n  scene.add(sun, sun.target);\n  const ground = new THREE.Mesh(new THREE.PlaneGeometry(200, 200), new THREE.ShadowMaterial({ opacity: 0.16 }));\n  ground.rotation.x = -Math.PI / 2; ground.receiveShadow = true; scene.add(ground);\n  const camera = new THREE.PerspectiveCamera(30, 1, 0.1, 400);\n  const frameModel = (object: THREE.Object3D, tightness: number) => {\n    const sphere = new THREE.Box3().setFromObject(object).getBoundingSphere(new THREE.Sphere());\n    const dir = new THREE.Vector3(1, 0.8, 1.2).normalize();\n    const distance = (sphere.radius / Math.sin(THREE.MathUtils.degToRad(camera.fov / 2))) * tightness;\n    camera.position.copy(sphere.center).addScaledVector(dir, distance);\n    camera.lookAt(sphere.center);\n    sun.position.copy(sphere.center).add(new THREE.Vector3(-0.6, 1.4, 0.9).multiplyScalar(sphere.radius * 1.6));\n    sun.target.position.copy(sphere.center);\n    const sc = sun.shadow.camera, r = sphere.radius * 1.3;\n    sc.left = -r; sc.right = r; sc.top = r; sc.bottom = -r; sc.near = 0.1; sc.far = sphere.radius * 6; sc.updateProjectionMatrix();\n    return { center: sphere.center, distance };\n  };\n  return { scene, camera, frameModel };\n}\n\nfunction disposeObject(object: THREE.Object3D) {\n  object.traverse((o) => { if (o instanceof THREE.Mesh) o.geometry.dispose(); });\n}\n\n// One hidden renderer draws each kind/state once and caches the image, so pages\n// never hold a live WebGL canvas per card.\nlet thumbStage: { renderer: THREE.WebGLRenderer; stage: ReturnType<typeof createStage> } | null = null;\nconst thumbCache = new Map<string, string>();\nexport function renderMachineImage(kind: MachineModelKind, state: MachineDisplayState, width = 112, height = 80): string {\n  const key = `${kind}:${state}:${width}x${height}`;\n  const cached = thumbCache.get(key);\n  if (cached) return cached;\n  if (!thumbStage) { const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true, preserveDrawingBuffer: true }); thumbStage = { renderer, stage: createStage(renderer) }; }\n  const { renderer, stage } = thumbStage;\n  renderer.setSize(width, height, false);\n  stage.camera.aspect = width / height; stage.camera.updateProjectionMatrix();\n  const model = build(kind);\n  applyState(model, state);\n  stage.scene.add(model.group);\n  stage.frameModel(model.group, 0.74);\n  renderer.render(stage.scene, stage.camera);\n  const url = renderer.domElement.toDataURL(\"image/png\");\n  stage.scene.remove(model.group);\n  disposeObject(model.group); model.materials.forEach((m) => m.dispose());\n  thumbCache.set(key, url);\n  return url;\n}\n\nconst reducedMotion = () => window.matchMedia?.(\"(prefers-reduced-motion: reduce)\").matches ?? false;\n\n// Canvases sit absolutely inside their host so a grid/flex host can never grow with them.\nfunction mountRenderer(container: HTMLElement) {\n  const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });\n  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));\n  Object.assign(renderer.domElement.style, { position: \"absolute\", inset: \"0\", display: \"block\" });\n  container.appendChild(renderer.domElement);\n  return renderer;\n}\n\nfunction startLoop(container: HTMLElement, tick: (dt: number, t: number) => void) {\n  let visible = true, frame = 0;\n  const io = new IntersectionObserver(([entry]) => { visible = entry.isIntersecting; });\n  io.observe(container);\n  const clock = new THREE.Clock();\n  const loop = () => { frame = requestAnimationFrame(loop); const dt = Math.min(clock.getDelta(), 0.05); if (visible && !document.hidden) tick(dt, clock.elapsedTime); };\n  loop();\n  return () => { cancelAnimationFrame(frame); io.disconnect(); };\n}\n\nexport type LiveScene = { dispose(): void };\n\nexport function createMachineViewer(container: HTMLElement, kind: MachineModelKind, state: MachineDisplayState): LiveScene {\n  const renderer = mountRenderer(container);\n  const { scene, camera, frameModel } = createStage(renderer);\n  const model = build(kind);\n  applyState(model, state);\n  scene.add(model.group);\n  const controls = new OrbitControls(camera, renderer.domElement);\n  controls.enablePan = false; controls.enableZoom = false; controls.enableDamping = true;\n  controls.minPolarAngle = 0.3; controls.maxPolarAngle = 1.35;\n  const resize = () => {\n    const width = container.clientWidth, height = container.clientHeight;\n    if (!width || !height) return;\n    renderer.setSize(width, height); camera.aspect = width / height; camera.updateProjectionMatrix();\n    controls.target.copy(frameModel(model.group, 0.82).center); controls.update();\n  };\n  const observer = new ResizeObserver(resize); observer.observe(container); resize();\n  let elapsed = 1.2;\n  const stop = startLoop(container, (dt, t) => {\n    const running = state === \"running\" && !reducedMotion();\n    if (running) elapsed += dt;\n    model.update(elapsed, t, running);\n    controls.update(); renderer.render(scene, camera);\n  });\n  return { dispose() { stop(); observer.disconnect(); controls.dispose(); disposeObject(model.group); model.materials.forEach((m) => m.dispose()); renderer.dispose(); renderer.domElement.remove(); } };\n}\n\nexport type WorkshopItem = { id: string; kind: MachineModelKind; state: MachineDisplayState; label: string; detail: string };\n\n// All operations side by side in route order, with clickable labels under each model.\nexport function createWorkshop(container: HTMLElement, items: WorkshopItem[], onPick: (id: string) => void): LiveScene {\n  const renderer = mountRenderer(container);\n  const canvas = renderer.domElement;\n  canvas.style.cursor = \"grab\";\n  const { scene, camera, frameModel } = createStage(renderer);\n  const floor = new THREE.Group(); scene.add(floor);\n  const built = items.map((item) => { const model = build(item.kind); applyState(model, item.state); model.group.userData.pick = item.id; return { item, model }; });\n  let x = 0;\n  for (const { model } of built) { const box = new THREE.Box3().setFromObject(model.group); const width = box.max.x - box.min.x; model.group.position.x = x + width / 2; x += width + 4; floor.add(model.group); }\n  floor.position.x = -(x - 4) / 2;\n  const stripeMaterial = new THREE.MeshBasicMaterial({ color: 0xe8c547 });\n  const stripeGeometry = new THREE.PlaneGeometry(x + 6, 0.18);\n  for (const z of [5.2, -4.6]) { const stripe = new THREE.Mesh(stripeGeometry, stripeMaterial); stripe.rotation.x = -Math.PI / 2; stripe.position.set(0, 0.01, z); scene.add(stripe); }\n  const labels = built.map(({ item }) => {\n    const label = document.createElement(\"button\");\n    label.type = \"button\"; label.className = \"workshop-label\";\n    const name = document.createElement(\"b\"); name.textContent = item.label;\n    const detail = document.createElement(\"span\"); detail.textContent = item.detail;\n    label.append(name, detail); label.onclick = () => onPick(item.id);\n    container.appendChild(label);\n    return label;\n  });\n  const controls = new OrbitControls(camera, canvas);\n  controls.enablePan = false; controls.enableDamping = true; controls.minPolarAngle = 0.25; controls.maxPolarAngle = 1.35;\n  const resize = () => {\n    const width = container.clientWidth, height = container.clientHeight;\n    if (!width || !height) return;\n    renderer.setSize(width, height); camera.aspect = width / height; camera.updateProjectionMatrix();\n    const { center, distance } = frameModel(floor, width < 600 ? 0.95 : 0.6);\n    controls.target.copy(center); controls.minDistance = distance * 0.3; controls.maxDistance = distance * 1.6; controls.update();\n  };\n  const observer = new ResizeObserver(resize); observer.observe(container); resize();\n  const ray = new THREE.Raycaster(), pointer = new THREE.Vector2();\n  let down: [number, number] | null = null;\n  const pickAt = (event: PointerEvent) => {\n    const rect = canvas.getBoundingClientRect();\n    pointer.set(((event.clientX - rect.left) / rect.width) * 2 - 1, -((event.clientY - rect.top) / rect.height) * 2 + 1);\n    ray.setFromCamera(pointer, camera);\n    let object: THREE.Object3D | null = ray.intersectObjects(floor.children, true)[0]?.object ?? null;\n    while (object && !object.userData.pick) object = object.parent;\n    return (object?.userData.pick as string | undefined) ?? null;\n  };\n  const onDown = (event: PointerEvent) => { down = [event.clientX, event.clientY]; };\n  const onMove = (event: PointerEvent) => { const hover = pickAt(event); canvas.style.cursor = hover ? \"pointer\" : \"grab\"; labels.forEach((label, i) => label.classList.toggle(\"hot\", built[i].item.id === hover)); };\n  const onUp = (event: PointerEvent) => { if (down && Math.hypot(event.clientX - down[0], event.clientY - down[1]) < 5) { const id = pickAt(event); if (id) onPick(id); } down = null; };\n  canvas.addEventListener(\"pointerdown\", onDown); canvas.addEventListener(\"pointermove\", onMove); canvas.addEventListener(\"pointerup\", onUp);\n  let elapsed = 1.2;\n  const anchor = new THREE.Vector3(), box = new THREE.Box3();\n  const stop = startLoop(container, (dt, t) => {\n    const motion = !reducedMotion();\n    if (motion) elapsed += dt;\n    built.forEach(({ item, model }) => model.update(item.state === \"running\" ? elapsed : 1.2, t, item.state === \"running\" && motion));\n    controls.update(); renderer.render(scene, camera);\n    const width = canvas.clientWidth, height = canvas.clientHeight;\n    built.forEach(({ model }, i) => {\n      box.setFromObject(model.group); anchor.set((box.min.x + box.max.x) / 2, 0, box.max.z + 0.6).project(camera);\n      labels[i].style.transform = `translate(${((anchor.x + 1) / 2) * width}px, ${((1 - anchor.y) / 2) * height}px) translate(-50%, 0)`;\n    });\n  });\n  return {\n    dispose() {\n      stop(); observer.disconnect(); controls.dispose();\n      canvas.removeEventListener(\"pointerdown\", onDown); canvas.removeEventListener(\"pointermove\", onMove); canvas.removeEventListener(\"pointerup\", onUp);\n      built.forEach(({ model }) => { disposeObject(model.group); model.materials.forEach((m) => m.dispose()); });\n      stripeGeometry.dispose(); stripeMaterial.dispose(); labels.forEach((label) => label.remove()); renderer.dispose(); canvas.remove();\n    },\n  };\n}\n"
     },
     "frontend/components/ui/Menu.tsx": {
       "sha256": "a471ab574aef32d6c6f64b9daba30683d78756214988e0e7d431155f79fbeeca",
