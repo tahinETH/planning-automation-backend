@@ -13534,19 +13534,30 @@ var CPM_TURNING_AUTO_COMPLETE_MIN_RATIO = 0.95;
 function sumArchivedTurningQuantities(seed, workOrder, product) {
   const woKey = workOrder.trim().toUpperCase();
   const prodKey = product.trim().toUpperCase();
+  const downstreamScrapHistoryIds = new Set(
+    (seed.wipLots ?? []).filter((l) => Boolean(l.parentLotId) || l.completedSteps.some((s) => s.process !== "turning")).map((l) => l.sourceHistoryEntryId)
+  );
+  const isDownstreamScrap = (h) => Boolean(h.sourceEntryId) || downstreamScrapHistoryIds.has(h.id) || /^(Delme|Çapak|Yıkama|GKM|Final|Form|Ölçme|Freze|Bileme|Fason)\b/i.test(
+    (h.statusChangeReason ?? "").trim()
+  );
   const goodEntries = [];
   const scrapEntries = [];
+  let downstreamScrapTotal = 0;
   for (const h of seed.productionHistory ?? []) {
     if (h.process !== "turning" || h.inventoryStatus === "voided" || (h.workOrder ?? "").trim().toUpperCase() !== woKey || h.product.trim().toUpperCase() !== prodKey) {
       continue;
     }
     if (h.inventoryStatus === "scrapped") {
-      scrapEntries.push(h);
+      if (isDownstreamScrap(h)) {
+        downstreamScrapTotal += h.completedQuantity ?? 0;
+      } else {
+        scrapEntries.push(h);
+      }
     } else {
       goodEntries.push(h);
     }
   }
-  const goodTotal = goodEntries.reduce((sum, h) => sum + (h.completedQuantity ?? 0), 0);
+  const goodTotal = goodEntries.reduce((sum, h) => sum + (h.completedQuantity ?? 0), 0) + downstreamScrapTotal;
   const scrapTotal = scrapEntries.reduce((sum, h) => sum + (h.completedQuantity ?? 0), 0);
   return { goodTotal, scrapTotal, goodEntries, scrapEntries };
 }
