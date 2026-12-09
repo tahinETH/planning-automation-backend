@@ -1120,18 +1120,27 @@ function processPlacementOverride(seed, batchId, product, process2, allowInherit
   return identities.flatMap((id) => seed.processOperationOverrides?.filter((item) => item.batchId === id && item.process === process2 && (!item.sourceProduct || item.sourceProduct === product) && (!item.sourceCurrentJobKey || machine && currentJobRouteIdentity(machine) === item.sourceCurrentJobKey)) ?? [])[0];
 }
 var inputDateSerial = (value) => value ? (Date.parse(`${value}T00:00:00Z`) - Date.UTC(1899, 11, 30)) / 864e5 : 0;
-function wipPlanStartFloor(seed) {
-  const createdAt = seed.activePlanRun?.createdAt;
-  if (!createdAt) return 0;
-  const planDay = inputDateSerial(factoryDateInput(createdAt));
-  if (!Number.isFinite(planDay) || planDay <= 0) return 0;
+function floorDaySerial(value) {
+  if (!value) return 0;
+  const trimmed = value.trim();
+  if (!trimmed) return 0;
+  const dateStr = /^\d{4}-\d{2}-\d{2}$/.test(trimmed) ? trimmed : factoryDateInput(trimmed);
+  const serial = inputDateSerial(dateStr);
+  return Number.isFinite(serial) && serial > 0 ? serial : 0;
+}
+function effectivePlanEndSerial(seed) {
   const scopeEnd = inputDateSerial(seed.activePlanRun?.scope?.endDate ?? "");
-  const effectiveEnd = Math.max(
+  return Math.max(
     scopeEnd,
     ...(seed.machines ?? []).filter((machine) => machine.active && Number.isFinite(machine.planEnd)).map((machine) => machine.planEnd)
   );
-  if (effectiveEnd > 0 && planDay > effectiveEnd) return 0;
-  return planDay;
+}
+function wipPlanStartFloor(seed) {
+  const effectiveEnd = effectivePlanEndSerial(seed);
+  const runDay = floorDaySerial(seed.activePlanRun?.createdAt);
+  const validRunDay = runDay > 0 && (effectiveEnd <= 0 || runDay <= effectiveEnd) ? runDay : 0;
+  const explicitDay = floorDaySerial(seed.downstreamPlanFloorAt);
+  return Math.max(validRunDay, explicitDay);
 }
 function assignSourceDueDates(seed, sources) {
   const scopeEndSerial = inputDateSerial(seed.activePlanRun?.scope?.endDate ?? "");

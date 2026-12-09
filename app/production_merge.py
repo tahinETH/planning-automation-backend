@@ -8,7 +8,7 @@ OPERATIONS = {
     "productionInterruptions", "productionCancellations", "scenarioProvenance",
     "machines", "productionHistory", "wipLots", "wipMovements", "planningEvents",
     "processCurrentJobs", "chargeJourneyNotes", "manualBatches", "savedBatches",
-    "processOperationOverrides", "plannedThroughProcess", "initialProcessPlanComplete", "activePlanRun", "lastAutomaticPlan", "planRunSequence", "planNeedsRecalculation",
+    "processOperationOverrides", "plannedThroughProcess", "initialProcessPlanComplete", "activePlanRun", "downstreamPlanFloorAt", "lastAutomaticPlan", "planRunSequence", "planNeedsRecalculation",
     "filterInitialStockSetup",
     "orders", "customerDemand", "dailyCustomerDemand", "monthlyCustomerDemand", "filterMonthlyPlan", "filterMonthlyDeliveryBaselines", "customerOrderOverrides", "orderImport", "orderImportGrossOrders", "orderCatalog", "orderCatalogName",
 }
@@ -44,7 +44,7 @@ REFRESH_GROUPS: dict[str, dict[str, Any]] = {
         "label": "Üretim kayıtları ve plan",
         "fields": ("machines", "productionHistory", "wipLots", "wipMovements", "productionInterruptions",
                    "productionCancellations", "processCurrentJobs", "manualBatches", "savedBatches",
-                   "processOperationOverrides", "plannedThroughProcess", "initialProcessPlanComplete", "activePlanRun", "lastAutomaticPlan", "planRunSequence",
+                   "processOperationOverrides", "plannedThroughProcess", "initialProcessPlanComplete", "activePlanRun", "downstreamPlanFloorAt", "lastAutomaticPlan", "planRunSequence",
                    "planNeedsRecalculation", "scenarioProvenance", "filterInitialStockSetup"),
         "choices": ("keep-local", "use-source"),
     },

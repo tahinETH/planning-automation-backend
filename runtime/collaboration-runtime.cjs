@@ -5834,18 +5834,35 @@ function processPlacementOverride(seed, batchId, product, process2, allowInherit
   return identities.flatMap((id) => seed.processOperationOverrides?.filter((item) => item.batchId === id && item.process === process2 && (!item.sourceProduct || item.sourceProduct === product) && (!item.sourceCurrentJobKey || machine && currentJobRouteIdentity(machine) === item.sourceCurrentJobKey)) ?? [])[0];
 }
 var inputDateSerial2 = (value) => value ? (Date.parse(`${value}T00:00:00Z`) - Date.UTC(1899, 11, 30)) / 864e5 : 0;
-function wipPlanStartFloor(seed) {
-  const createdAt = seed.activePlanRun?.createdAt;
-  if (!createdAt) return 0;
-  const planDay = inputDateSerial2(factoryDateInput(createdAt));
-  if (!Number.isFinite(planDay) || planDay <= 0) return 0;
+function floorDaySerial(value) {
+  if (!value) return 0;
+  const trimmed = value.trim();
+  if (!trimmed) return 0;
+  const dateStr = /^\d{4}-\d{2}-\d{2}$/.test(trimmed) ? trimmed : factoryDateInput(trimmed);
+  const serial2 = inputDateSerial2(dateStr);
+  return Number.isFinite(serial2) && serial2 > 0 ? serial2 : 0;
+}
+function effectivePlanEndSerial(seed) {
   const scopeEnd = inputDateSerial2(seed.activePlanRun?.scope?.endDate ?? "");
-  const effectiveEnd = Math.max(
+  return Math.max(
     scopeEnd,
     ...(seed.machines ?? []).filter((machine) => machine.active && Number.isFinite(machine.planEnd)).map((machine) => machine.planEnd)
   );
-  if (effectiveEnd > 0 && planDay > effectiveEnd) return 0;
-  return planDay;
+}
+function wipPlanStartFloor(seed) {
+  const effectiveEnd = effectivePlanEndSerial(seed);
+  const runDay = floorDaySerial(seed.activePlanRun?.createdAt);
+  const validRunDay = runDay > 0 && (effectiveEnd <= 0 || runDay <= effectiveEnd) ? runDay : 0;
+  const explicitDay = floorDaySerial(seed.downstreamPlanFloorAt);
+  return Math.max(validRunDay, explicitDay);
+}
+function stampDownstreamPlanFloor(seed, asOf = factoryDateInput()) {
+  const trimmed = asOf?.trim();
+  const day = floorDaySerial(trimmed);
+  if (day <= 0) return;
+  if (day > wipPlanStartFloor(seed)) {
+    seed.downstreamPlanFloorAt = /^\d{4}-\d{2}-\d{2}$/.test(trimmed) ? trimmed : factoryDateInput(trimmed);
+  }
 }
 function assignSourceDueDates(seed, sources) {
   const scopeEndSerial = inputDateSerial2(seed.activePlanRun?.scope?.endDate ?? "");
@@ -7055,18 +7072,20 @@ function stripOrphanRouteCommitments(nextSeed, result, eligibleBatchIds) {
   if (!result.batches.some(shouldStrip)) return result;
   return { ...structuredClone(result), batches: result.batches.map(cleanBatch) };
 }
-function resetDownstreamProcessPlan(seed, result, process2) {
+function resetDownstreamProcessPlan(seed, result, process2, asOf = factoryDateInput()) {
   if (!productionProcessOrder(seed).filter((p) => p !== "turning").includes(process2)) throw new Error("Yaln\u0131zca Delme, \xC7apak Alma veya GKM ayr\u0131 planlanabilir.");
   const hadOverridesBefore = new Set((seed.processOperationOverrides ?? []).map((override) => override.batchId));
   const nextSeed = structuredClone(initialProcessEditSeed(seed, process2));
   nextSeed.processOperationOverrides = (nextSeed.processOperationOverrides ?? []).filter((override) => override.process !== process2 || nextSeed.processCurrentJobs?.some((job) => job.batchId === override.batchId && job.process === process2) || nextSeed.productionInterruptions?.some((item) => isProductionInterruption(item) && !item.completedAt && item.chargeId === override.batchId && item.process === process2) || activeLotInterruptions(nextSeed, nextSeed.wipLots?.find((lot) => lot.id === override.batchId)).length > 0);
+  stampDownstreamPlanFloor(nextSeed, asOf);
   const nextResult = stripOrphanRouteCommitments(nextSeed, result, hadOverridesBefore);
   return { seed: nextSeed, result: nextResult, plan: buildDownstreamProcessPlan(nextSeed, nextResult) };
 }
-function resetAllDownstreamProcessPlans(seed, result) {
+function resetAllDownstreamProcessPlans(seed, result, asOf = factoryDateInput()) {
   const downstream = new Set(productionProcessOrder(seed).filter((process2) => process2 !== "turning"));
   const nextSeed = structuredClone(seed);
   nextSeed.processOperationOverrides = (nextSeed.processOperationOverrides ?? []).filter((override) => !downstream.has(override.process) || nextSeed.processCurrentJobs?.some((job) => job.batchId === override.batchId && job.process === override.process) || nextSeed.productionInterruptions?.some((item) => isProductionInterruption(item) && !item.completedAt && item.chargeId === override.batchId && item.process === override.process) || activeLotInterruptions(nextSeed, nextSeed.wipLots?.find((lot) => lot.id === override.batchId)).length > 0);
+  stampDownstreamPlanFloor(nextSeed, asOf);
   const nextResult = stripOrphanRouteCommitments(nextSeed, result);
   return { seed: nextSeed, result: nextResult, plan: buildDownstreamProcessPlan(nextSeed, nextResult) };
 }
@@ -13672,6 +13691,7 @@ function customerStageSeed(seed, allRanges, completedRangeCount, optimizationGoa
   stageSeed.orderCatalog = state.orderCatalog;
   stageSeed.demandTargets = void 0;
   stageSeed.activePlanRun = metadata;
+  delete stageSeed.downstreamPlanFloorAt;
   stageSeed.planNeedsRecalculation = false;
   stageSeed.planRunSequence = sequence;
   const productionStart = inputDateToSerial3(first.startDate);
@@ -13805,6 +13825,7 @@ function preparePlanRun(seed, request, createdAt = (/* @__PURE__ */ new Date()).
       createdAt
     };
     planningSeed.activePlanRun = metadata;
+    delete planningSeed.downstreamPlanFloorAt;
     planningSeed.planNeedsRecalculation = false;
     planningSeed.planRunSequence = void 0;
     return { seed: planningSeed, stages: [planningSeed], metadata, scopeLabel: metadata.scope.label, deliveryPreview: deduction ?? void 0 };
@@ -13831,7 +13852,7 @@ function completedCustomerPlanRanges(seed) {
 
 // lib/scenario-safety.ts
 var officialInputFields = ["orders", "products", "preferences", "restrictions", "machines", "holidays", "calendarEvents", "setupSettings", "processMasterData", "processWaitSettings", "flowSettings", "productWeights", "rawMaterialSettings", "customerDemand", "openingStock", "productionArea", "processStockSettings", "dailyCustomerDemand", "filterMonthlyPlan", "monthlyCustomerDemand", "filterWaitShifts", "filterQualityShifts", "filterSingleMachineThreshold", "filterInitialStockSetup", "filterMonthlyDeliveryBaselines", "orderImport", "orderImportGrossOrders", "customerOrderOverrides", "orderCatalog", "orderCatalogName"];
-var personalProposalFields = ["manualBatches", "savedBatches", "processOperationOverrides", "activePlanningScope", "demandTargets", "activePlanRun", "planRunSequence", "lastAutomaticPlan", "planningResetVersion", "plannedThroughProcess", "initialProcessPlanComplete"];
+var personalProposalFields = ["manualBatches", "savedBatches", "processOperationOverrides", "activePlanningScope", "demandTargets", "activePlanRun", "downstreamPlanFloorAt", "planRunSequence", "lastAutomaticPlan", "planningResetVersion", "plannedThroughProcess", "initialProcessPlanComplete"];
 function officialInputValue(seed, field) {
   if (field === "filterSingleMachineThreshold") return seed.productionArea === "cubuk-filtre" ? filterSingleMachineThreshold(seed) : seed.filterSingleMachineThreshold ?? null;
   if (field !== "machines") return seed[field] ?? null;

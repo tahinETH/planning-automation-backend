@@ -820,6 +820,27 @@ def test_step08_stage_scope_survives_save_reload_and_reviewed_publication(factor
         assert published.get(field) == original['seed'].get(field)
 
 
+def test_past08_downstream_plan_floor_survives_save_reload_and_reviewed_publication(factory):
+    from app.production_merge import OPERATIONS, REFRESH_GROUPS
+
+    assert 'downstreamPlanFloorAt' in OPERATIONS
+    assert 'downstreamPlanFloorAt' in REFRESH_GROUPS['physical']['fields']
+
+    original = db.planning_state()
+    proposal = copy.deepcopy(factory['seed'])
+    proposal['downstreamPlanFloorAt'] = '2026-12-09'
+    proposal['planNeedsRecalculation'] = False
+    saved = collab.save_scenario({**scenario(proposal), 'worldRevision': original['updatedAt']}, A)
+    assert saved['seed']['downstreamPlanFloorAt'] == '2026-12-09'
+    assert collab.get_scenario(saved['id'], A)['seed']['downstreamPlanFloorAt'] == '2026-12-09'
+    preview = collab.publication_preview(saved['id'], dict(revision=saved['revision'], worldRevision=original['updatedAt'], previousId=None), A)
+    collab.publish_scenario(saved['id'], preview, A)
+    published = db.planning_state()['seed']
+    assert published['downstreamPlanFloorAt'] == '2026-12-09'
+    for field in collab.FACTS:
+        assert published.get(field) == original['seed'].get(field)
+
+
 def test_step09_invalid_area_stage_rejects_without_any_write(factory):
     original = db.planning_state()
     proposal = copy.deepcopy(factory['seed'])
