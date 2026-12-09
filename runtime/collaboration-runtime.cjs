@@ -13557,7 +13557,15 @@ function sumArchivedTurningQuantities(seed, workOrder, product) {
       goodEntries.push(h);
     }
   }
-  const goodTotal = goodEntries.reduce((sum, h) => sum + (h.completedQuantity ?? 0), 0) + downstreamScrapTotal;
+  const scrapEntryIdSet = new Set(scrapEntries.map((e) => e.id));
+  const matchingTurningStepQty = (seed.wipLots ?? []).filter(
+    (lot) => !lot.parentLotId && lot.stage !== "scrapped" && !scrapEntryIdSet.has(lot.sourceHistoryEntryId) && (lot.workOrder ?? "").trim().toUpperCase() === woKey && lot.product.trim().toUpperCase() === prodKey
+  ).reduce((sum, lot) => {
+    const turningStep = lot.completedSteps.find((s) => s.process === "turning");
+    return sum + (turningStep?.quantity ?? 0);
+  }, 0);
+  const baseGoodTotal = goodEntries.reduce((sum, h) => sum + (h.completedQuantity ?? 0), 0) + downstreamScrapTotal;
+  const goodTotal = Math.max(baseGoodTotal, matchingTurningStepQty);
   const scrapTotal = scrapEntries.reduce((sum, h) => sum + (h.completedQuantity ?? 0), 0);
   return { goodTotal, scrapTotal, goodEntries, scrapEntries };
 }
@@ -14885,36 +14893,47 @@ function applyCpmDownstreamMachineSync(seed, result, actions, nowSerial = factor
       if (!lot || !isLotQueuedForProcess(lot, action.process, nowSerial) || (nextSeed.processCurrentJobs ?? []).some((job) => job.wipLotId === lot.id) || activeLotInterruptions(nextSeed, lot).length > 0) {
         continue;
       }
-      let plan = buildDownstreamProcessPlan(nextSeed, result);
-      let op = plan.operations.find(
-        (item) => !item.actual && !item.current && item.source === "wip" && item.wipLotId === lot.id && item.process === action.process
-      );
-      if (!op || op.readyAt > nowSerial + 1e-8) continue;
-      const startAt = Math.max(op.readyAt, Math.min(nowSerial, runSerial ?? nowSerial));
-      if (op.resourceId !== action.resourceId) {
-        if (!isResourceEligibleForProduct(nextSeed, lot.product, action.process, action.resourceId)) {
-          continue;
-        }
-        const updatedAt = (/* @__PURE__ */ new Date()).toISOString();
-        nextSeed.processOperationOverrides = [
-          ...(nextSeed.processOperationOverrides ?? []).filter(
-            (item) => !(item.batchId === lot.id && item.process === action.process)
-          ),
-          {
-            batchId: lot.id,
-            process: action.process,
-            resourceId: action.resourceId,
-            requestedStart: startAt,
-            updatedAt
-          }
-        ];
-        plan = buildDownstreamProcessPlan(nextSeed, result);
-        op = plan.operations.find(
-          (item) => !item.actual && !item.current && item.source === "wip" && item.wipLotId === lot.id && item.process === action.process && item.resourceId === action.resourceId
-        );
-        if (!op) continue;
+      const savedPlannedThrough = nextSeed.plannedThroughProcess;
+      if (savedPlannedThrough !== void 0) {
+        nextSeed.plannedThroughProcess = void 0;
       }
-      const started = startProcessCurrentJob(nextSeed, result, op.id, startAt, false);
+      let started;
+      try {
+        let plan = buildDownstreamProcessPlan(nextSeed, result);
+        let op = plan.operations.find(
+          (item) => !item.actual && !item.current && item.source === "wip" && item.wipLotId === lot.id && item.process === action.process
+        );
+        if (!op || op.readyAt > nowSerial + 1e-8) continue;
+        const startAt = Math.max(op.readyAt, Math.min(nowSerial, runSerial ?? nowSerial));
+        if (op.resourceId !== action.resourceId) {
+          if (!isResourceEligibleForProduct(nextSeed, lot.product, action.process, action.resourceId)) {
+            continue;
+          }
+          const updatedAt = (/* @__PURE__ */ new Date()).toISOString();
+          nextSeed.processOperationOverrides = [
+            ...(nextSeed.processOperationOverrides ?? []).filter(
+              (item) => !(item.batchId === lot.id && item.process === action.process)
+            ),
+            {
+              batchId: lot.id,
+              process: action.process,
+              resourceId: action.resourceId,
+              requestedStart: startAt,
+              updatedAt
+            }
+          ];
+          plan = buildDownstreamProcessPlan(nextSeed, result);
+          op = plan.operations.find(
+            (item) => !item.actual && !item.current && item.source === "wip" && item.wipLotId === lot.id && item.process === action.process && item.resourceId === action.resourceId
+          );
+          if (!op) continue;
+        }
+        started = startProcessCurrentJob(nextSeed, result, op.id, startAt, false);
+      } finally {
+        if (savedPlannedThrough !== void 0) {
+          nextSeed.plannedThroughProcess = savedPlannedThrough;
+        }
+      }
       const totalObserved = Math.round(action.cpmGoodQty) + Math.round(action.cpmScrapQty);
       if (totalObserved > 0) {
         const targetRemaining = Math.min(
@@ -14968,39 +14987,60 @@ function applyCpmDownstreamMachineSync(seed, result, actions, nowSerial = factor
         current.originalQuantity,
         Math.max(1, Math.round(action.nextRemainingQty))
       );
-      const lockCheck = isManualLockActive(
-        current.cpmProvenance,
-        current.remainingQuantity,
-        safeRemaining,
-        cpmAt
-      );
-      if (lockCheck.locked || !lockCheck.shouldAdopt) {
-        continue;
+      let nextProvenance;
+      if (action.releaseManualLock) {
+        const nowIso = (/* @__PURE__ */ new Date()).toISOString();
+        nextProvenance = {
+          source: "cpm-auto",
+          cpmCapturedAt: cpmAt,
+          cpmValue: safeRemaining,
+          ...current.cpmProvenance?.source === "manual" ? {
+            previousManualEntry: {
+              value: current.remainingQuantity,
+              enteredAt: current.cpmProvenance.manualEditedAt ?? nowIso,
+              ...current.cpmProvenance.manualEditedBy ? { enteredBy: current.cpmProvenance.manualEditedBy } : {},
+              supersededAt: nowIso
+            }
+          } : {}
+        };
+      } else {
+        const lockCheck = isManualLockActive(
+          current.cpmProvenance,
+          current.remainingQuantity,
+          safeRemaining,
+          cpmAt
+        );
+        if (lockCheck.locked || !lockCheck.shouldAdopt) {
+          continue;
+        }
+        if (safeRemaining === current.remainingQuantity && current.cpmProvenance?.source === "cpm-auto") {
+          continue;
+        }
+        nextProvenance = lockCheck.nextProvenance;
       }
-      if (safeRemaining === current.remainingQuantity && current.cpmProvenance?.source === "cpm-auto") {
-        continue;
+      if (safeRemaining !== current.remainingQuantity) {
+        const safeAsOf = Math.max(
+          current.start,
+          Math.min(nowSerial, wallNowSerial, runSerial ?? nowSerial)
+        );
+        updateProcessCurrentJob(nextSeed, current.resourceId, {
+          originalQuantity: current.originalQuantity,
+          remainingQuantity: safeRemaining,
+          ...safeAsOf <= wallNowSerial + 1 / 1440 ? { remainingAsOf: safeAsOf } : {}
+        });
       }
-      const safeAsOf = Math.max(
-        current.start,
-        Math.min(nowSerial, wallNowSerial, runSerial ?? nowSerial)
-      );
-      updateProcessCurrentJob(nextSeed, current.resourceId, {
-        originalQuantity: current.originalQuantity,
-        remainingQuantity: safeRemaining,
-        ...safeAsOf <= wallNowSerial + 1 / 1440 ? { remainingAsOf: safeAsOf } : {}
-      });
       const liveJob = (nextSeed.processCurrentJobs ?? []).find(
         (item) => item.resourceId === current.resourceId
       );
-      if (liveJob && lockCheck.nextProvenance) {
-        liveJob.cpmProvenance = structuredClone(lockCheck.nextProvenance);
+      if (liveJob && nextProvenance) {
+        liveJob.cpmProvenance = structuredClone(nextProvenance);
       }
       if (action.cpmScrapQty > 0) sawScrap = true;
       const scrapNote = action.cpmScrapQty > 0 ? `, \u0131skarta: ${Math.round(action.cpmScrapQty)}` : "";
       appendPlanningEvent(nextSeed, {
         type: "wip",
         machineId: action.resourceId,
-        message: `CPM (${processLabel(action.process)}): ${action.workOrder} (${action.product}) kalan adet ${safeRemaining} olarak g\xFCncellendi (uygun: ${Math.round(action.cpmGoodQty)}${scrapNote}).`
+        message: action.releaseManualLock ? `CPM (${processLabel(action.process)}): ${action.workOrder} (${action.product}) manuel kilidi kald\u0131r\u0131ld\u0131, kalan adet CPM de\u011Ferine (${safeRemaining}) devredildi.` : `CPM (${processLabel(action.process)}): ${action.workOrder} (${action.product}) kalan adet ${safeRemaining} olarak g\xFCncellendi (uygun: ${Math.round(action.cpmGoodQty)}${scrapNote}).`
       });
       updatedCount += 1;
       appliedCount += 1;
@@ -16413,8 +16453,19 @@ function createProductionActions({ seed, result, commitOperationalChange: commit
   }
   function saveDownstreamCurrentJob(resourceId, input) {
     try {
+      const prevJob = (seed.processCurrentJobs ?? []).find((job) => job.resourceId === resourceId);
       const nextSeed = cloneSeed2(seed);
       const current = updateProcessCurrentJob(nextSeed, resourceId, input);
+      const isoAt = factoryDateTimeToIso(
+        factoryDateTimeInput(excelSerialToDate(input.remainingAsOf ?? factoryNowSerial()))
+      ) || (/* @__PURE__ */ new Date()).toISOString();
+      if (!prevJob || prevJob.remainingQuantity !== input.remainingQuantity || prevJob.originalQuantity !== input.originalQuantity) {
+        current.cpmProvenance = recordManualFieldEdit(
+          prevJob?.cpmProvenance,
+          input.remainingQuantity,
+          isoAt
+        );
+      }
       commitOperationalChange(
         nextSeed,
         result,
