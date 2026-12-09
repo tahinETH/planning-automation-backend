@@ -14211,6 +14211,17 @@ function adjustArchivedTurningGoodAndScrap(seed, machine, workOrder, product, ta
         if (lot.availableQuantity === 0 && lot.deliveredQuantity > 0) {
           lot.stage = "delivered";
         }
+        for (const activeJob of seed.processCurrentJobs ?? []) {
+          if (activeJob.wipLotId !== lot.id) continue;
+          if (lot.availableQuantity > 0 && activeJob.originalQuantity > lot.availableQuantity) {
+            activeJob.originalQuantity = lot.availableQuantity;
+            activeJob.remainingQuantity = Math.max(
+              1,
+              Math.min(lot.availableQuantity, activeJob.remainingQuantity - cut)
+            );
+            activeJob.updatedAt = recordedAt;
+          }
+        }
         const movement = {
           id: `mov-${crypto.randomUUID()}`,
           lotId: lot.id,
@@ -14950,17 +14961,18 @@ function applyCpmDownstreamMachineSync(seed, result, actions, nowSerial = factor
       }
       const totalObserved = Math.round(action.cpmGoodQty) + Math.round(action.cpmScrapQty);
       if (totalObserved > 0) {
+        const effectiveOriginal = lot.availableQuantity > 0 ? Math.min(started.originalQuantity, lot.availableQuantity) : started.originalQuantity;
         const targetRemaining = Math.min(
-          started.originalQuantity,
-          Math.max(1, started.originalQuantity - totalObserved)
+          effectiveOriginal,
+          Math.max(1, effectiveOriginal - totalObserved)
         );
-        if (targetRemaining < started.remainingQuantity) {
+        if (targetRemaining < started.remainingQuantity || effectiveOriginal !== started.originalQuantity) {
           const safeAsOf = Math.max(
             started.start,
             Math.min(nowSerial, wallNowSerial, runSerial ?? nowSerial)
           );
           updateProcessCurrentJob(nextSeed, started.resourceId, {
-            originalQuantity: started.originalQuantity,
+            originalQuantity: effectiveOriginal,
             remainingQuantity: targetRemaining,
             ...safeAsOf <= wallNowSerial + 1 / 1440 ? { remainingAsOf: safeAsOf } : {}
           });
@@ -14997,10 +15009,11 @@ function applyCpmDownstreamMachineSync(seed, result, actions, nowSerial = factor
       if (lot && TERMINAL_OR_EXCLUDED_STAGES.has(lot.stage)) {
         continue;
       }
-      const safeRemaining = Math.min(
-        current.originalQuantity,
-        Math.max(1, Math.round(action.nextRemainingQty))
-      );
+      const effectiveOriginal = lot && lot.availableQuantity > 0 ? Math.min(current.originalQuantity, lot.availableQuantity) : current.originalQuantity;
+      const needsOriginalClamp = effectiveOriginal !== current.originalQuantity;
+      const totalObserved = Math.round(action.cpmGoodQty) + Math.round(action.cpmScrapQty);
+      const targetRem = needsOriginalClamp && totalObserved > 0 ? effectiveOriginal - totalObserved : Math.round(action.nextRemainingQty);
+      const safeRemaining = Math.min(effectiveOriginal, Math.max(1, targetRem));
       let nextProvenance;
       if (action.releaseManualLock) {
         const nowIso = (/* @__PURE__ */ new Date()).toISOString();
@@ -15024,21 +15037,21 @@ function applyCpmDownstreamMachineSync(seed, result, actions, nowSerial = factor
           safeRemaining,
           cpmAt
         );
-        if (lockCheck.locked || !lockCheck.shouldAdopt) {
+        if (lockCheck.locked || !lockCheck.shouldAdopt && !needsOriginalClamp) {
           continue;
         }
-        if (safeRemaining === current.remainingQuantity && current.cpmProvenance?.source === "cpm-auto") {
+        if (!needsOriginalClamp && safeRemaining === current.remainingQuantity && current.cpmProvenance?.source === "cpm-auto") {
           continue;
         }
         nextProvenance = lockCheck.nextProvenance;
       }
-      if (safeRemaining !== current.remainingQuantity) {
+      if (safeRemaining !== current.remainingQuantity || needsOriginalClamp) {
         const safeAsOf = Math.max(
           current.start,
           Math.min(nowSerial, wallNowSerial, runSerial ?? nowSerial)
         );
         updateProcessCurrentJob(nextSeed, current.resourceId, {
-          originalQuantity: current.originalQuantity,
+          originalQuantity: effectiveOriginal,
           remainingQuantity: safeRemaining,
           ...safeAsOf <= wallNowSerial + 1 / 1440 ? { remainingAsOf: safeAsOf } : {}
         });
@@ -15736,6 +15749,26 @@ function uniqueId(prefix, existingIds) {
   existingIds.add(next);
   return next;
 }
+var CPM_ORPHAN_WIP_MAX_AGE_DAYS = 30;
+var ORPHAN_MS_PER_DAY = 864e5;
+function explicitWoActivityMs(wo) {
+  let bestMs = -Infinity;
+  for (const stage of wo.stages ?? []) {
+    if (!stage.lastRunAt) continue;
+    const ms = Date.parse(stage.lastRunAt);
+    if (Number.isFinite(ms) && ms > bestMs) bestMs = ms;
+  }
+  if (Number.isFinite(bestMs)) return bestMs;
+  if (wo.turningLastRunAt) {
+    const turningMs = Date.parse(wo.turningLastRunAt);
+    if (Number.isFinite(turningMs)) return turningMs;
+  }
+  if (wo.orderDate) {
+    const orderMs = Date.parse(`${wo.orderDate}T23:59:59+03:00`);
+    if (Number.isFinite(orderMs)) return orderMs;
+  }
+  return Number.NaN;
+}
 function importCpmOrphanWipOrders(seed, snapshot, candidates, nowSerial = factoryNowSerial()) {
   const seedArea = seed.productionArea ?? "torna";
   if (seedArea !== "torna" || !snapshot || snapshot.area !== "torna" || !Array.isArray(candidates) || candidates.length === 0) {
@@ -15749,6 +15782,7 @@ function importCpmOrphanWipOrders(seed, snapshot, candidates, nowSerial = factor
   const existingHistoryIds = new Set(nextSeed.productionHistory.map((entry) => entry.id));
   const existingLotIds = new Set(nextSeed.wipLots.map((lot) => lot.id));
   const woMap = new Map((snapshot.workOrders ?? []).map((wo) => [normalizeWorkOrder(wo.uretimNo), wo]));
+  const capturedMs = Date.parse(snapshot.capturedAt);
   const recordedAt = (/* @__PURE__ */ new Date()).toISOString();
   let importedCount = 0;
   for (const cand of candidates) {
@@ -15760,6 +15794,12 @@ function importCpmOrphanWipOrders(seed, snapshot, candidates, nowSerial = factor
     const cpmWo = woMap.get(normWo);
     if (cpmWo?.orderStatus === 99) {
       continue;
+    }
+    if (cpmWo) {
+      const explicitActivityMs = explicitWoActivityMs(cpmWo);
+      if (Number.isFinite(capturedMs) && Number.isFinite(explicitActivityMs) && capturedMs - explicitActivityMs > CPM_ORPHAN_WIP_MAX_AGE_DAYS * ORPHAN_MS_PER_DAY) {
+        continue;
+      }
     }
     const product = (cand.product || cpmWo?.product || "").trim().toUpperCase();
     const goodQty = Math.round(cand.goodQty);
@@ -16606,6 +16646,103 @@ function createProductionActions({ seed, result, commitOperationalChange: commit
       setOperationAlert({ id: Date.now(), message: error instanceof Error ? error.message : "\u015Earj yolculu\u011Fu a\xE7\u0131klamas\u0131 kaydedilemedi." });
     }
   }
+  function compactCpmCommandArgs(currentSeed, kind, args) {
+    if (kind === "importCpmOrphanWipLots") {
+      const snapshot = args[0];
+      const candidates = Array.isArray(args[1]) ? args[1] : [];
+      if (!snapshot || typeof snapshot !== "object") return args;
+      const wantedWos = new Set(
+        candidates.map((cand) => (cand?.uretimNo ?? "").trim().toUpperCase()).filter(Boolean)
+      );
+      return [
+        {
+          ...snapshot,
+          rawMaterials: [],
+          productStocks: [],
+          workOrders: (snapshot.workOrders ?? []).filter(
+            (wo) => wantedWos.has((wo.uretimNo ?? "").trim().toUpperCase())
+          ),
+          parameters: {
+            bomWeights: [],
+            cycleTimes: [],
+            resources: [],
+            routeSteps: []
+          },
+          machineStoppages: [],
+          shiftRoster: [],
+          callOffReleases: []
+        },
+        args[1]
+      ];
+    }
+    if (kind === "syncCpmWipLots") {
+      const snapshot = args[0];
+      const selections = Array.isArray(args[1]) ? args[1] : [];
+      if (!snapshot || typeof snapshot !== "object") return args;
+      const lotById = new Map((currentSeed.wipLots ?? []).map((lot) => [lot.id, lot]));
+      const wantedWos = new Set(
+        selections.map((sel) => (lotById.get(sel.lotId)?.workOrder ?? "").trim().toUpperCase()).filter(Boolean)
+      );
+      return [
+        {
+          ...snapshot,
+          rawMaterials: [],
+          productStocks: [],
+          workOrders: (snapshot.workOrders ?? []).filter(
+            (wo) => wantedWos.has((wo.uretimNo ?? "").trim().toUpperCase())
+          ),
+          parameters: {
+            bomWeights: [],
+            cycleTimes: [],
+            resources: snapshot.parameters?.resources ?? [],
+            routeSteps: []
+          },
+          machineStoppages: [],
+          shiftRoster: [],
+          callOffReleases: []
+        },
+        args[1]
+      ];
+    }
+    if (kind === "resolveCpmExcessWipLots") {
+      const snapshot = args[0];
+      const resolutions = Array.isArray(args[1]) ? args[1] : [];
+      if (!snapshot || typeof snapshot !== "object") return args;
+      const lotById = new Map((currentSeed.wipLots ?? []).map((lot) => [lot.id, lot]));
+      const wantedWos = /* @__PURE__ */ new Set();
+      const wantedProducts = /* @__PURE__ */ new Set();
+      for (const res of resolutions) {
+        const lot = lotById.get(res.lotId);
+        const wo = (lot?.workOrder ?? "").trim().toUpperCase();
+        const product = (lot?.product ?? "").trim().toUpperCase();
+        if (wo) wantedWos.add(wo);
+        if (product) wantedProducts.add(product);
+      }
+      return [
+        {
+          ...snapshot,
+          rawMaterials: [],
+          productStocks: (snapshot.productStocks ?? []).filter(
+            (row) => wantedProducts.has((row.product ?? "").trim().toUpperCase())
+          ),
+          workOrders: (snapshot.workOrders ?? []).filter(
+            (wo) => wantedWos.has((wo.uretimNo ?? "").trim().toUpperCase())
+          ),
+          parameters: {
+            bomWeights: [],
+            cycleTimes: [],
+            resources: [],
+            routeSteps: []
+          },
+          machineStoppages: [],
+          shiftRoster: [],
+          callOffReleases: []
+        },
+        args[1]
+      ];
+    }
+    return args;
+  }
   const actions = {
     setMachineQueueLock,
     setAllMachineQueueLocks: setAllMachineQueueLocks2,
@@ -16646,7 +16783,8 @@ function createProductionActions({ seed, result, commitOperationalChange: commit
   return new Proxy(actions, { get(target, property) {
     if (!productionCommandNames.includes(property)) return Reflect.get(target, property);
     return (...args) => {
-      submitCommand({ kind: property === "deliverJourneyWip" && args[0]?.dateCorrection ? "correctJourneyDates" : property, args });
+      const kind = property === "deliverJourneyWip" && args[0]?.dateCorrection ? "correctJourneyDates" : property;
+      submitCommand({ kind, args: compactCpmCommandArgs(seed, kind, args) });
       return true;
     };
   } });
