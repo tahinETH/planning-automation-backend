@@ -708,3 +708,34 @@ def test_phase1_pilot_scope_enforces_c01_c10_c13_and_blocks_wip_and_filter_comma
     )
     assert sc_deny.status_code == 422
     assert "Faz 1 CPM pilot" in sc_deny.text
+
+
+def test_production_command_payload_limit_allows_compacted_cpm_and_blocks_oversized():
+    """Compacted syncCpmWipLots (~280 KB) must pass bounded_command (<=1 MiB); >1 MiB must still fail."""
+    from pydantic import ValidationError
+    from app.main import ProductionCommandRequest
+
+    basis = "a" * 64
+    # ~280 KB compacted syncCpmWipLots payload (previously rejected by 128 KiB limit)
+    medium_payload = {
+        "requestId": "cmd-size-medium",
+        "expectedBasis": basis,
+        "command": {
+            "kind": "syncCpmWipLots",
+            "args": [{"workOrders": [{"uretimNo": f"320-{i:07d}", "pad": "x" * 2200} for i in range(120)]}, []],
+        },
+    }
+    parsed = ProductionCommandRequest.model_validate(medium_payload)
+    assert parsed.command["kind"] == "syncCpmWipLots"
+
+    # >1 MiB uncompacted payload must remain rejected with Turkish error
+    oversized_payload = {
+        "requestId": "cmd-size-oversized",
+        "expectedBasis": basis,
+        "command": {
+            "kind": "syncCpmWipLots",
+            "args": [{"blob": "x" * (1024 * 1024 + 1024)}, []],
+        },
+    }
+    with pytest.raises(ValidationError, match="Üretim komutu boyutu sınırı aşıldı"):
+        ProductionCommandRequest.model_validate(oversized_payload)

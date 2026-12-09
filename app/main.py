@@ -621,7 +621,7 @@ class ProductionCommandRequest(BaseModel):
     def bounded_command(cls, value):
         if set(value) != {"kind", "args"} or not isinstance(value.get("kind"), str) or not isinstance(value.get("args"), list) or len(value["args"]) > 8:
             raise ValueError("Üretim komutu geçersiz.")
-        if len(json.dumps(value, allow_nan=False).encode()) > 128 * 1024:
+        if len(json.dumps(value, allow_nan=False).encode()) > 1024 * 1024:
             raise ValueError("Üretim komutu boyutu sınırı aşıldı.")
         return value
 

@@ -13923,14 +13923,43 @@ function applyCpmTurningAutoCompletions(seed, result, completions, nowSerial = f
     const appProducedBefore = Math.max(0, assignedQty - appRemainingBefore);
     const completedAt = Math.min(nowSerial, Math.max(plannedStart, item.completedAtSerial));
     const remainderAction = actualGoodQty < assignedQty ? "scrap" : "keep";
-    const completed = completeMachineCurrentJob(
-      nextSeed,
-      nextResult,
-      machine.id,
-      completedAt,
-      actualGoodQty,
-      remainderAction
+    const originalPreferences = nextSeed.preferences;
+    const originalRestrictions = nextSeed.restrictions;
+    const queuedProductsWithRate = new Set(
+      nextResult.batches.filter((b) => b.status === "planned" && b.machineId === machine.id && b.quantity > 0).map((b) => b.product.trim().toUpperCase()).filter((code3) => (machine.rates[code3] ?? 0) > 0)
     );
+    if (queuedProductsWithRate.size > 0) {
+      nextSeed.preferences = (nextSeed.preferences ?? []).map((pref) => {
+        const key = pref.key.trim().toUpperCase();
+        if (queuedProductsWithRate.has(key) && !pref.machines.includes(machine.id)) {
+          return { ...pref, machines: [...pref.machines, machine.id] };
+        }
+        return pref;
+      });
+      const existingRestrictions = new Set(
+        (nextSeed.restrictions ?? []).filter((r) => r.machineId === machine.id).map((r) => r.product.trim().toUpperCase())
+      );
+      const addedRestrictions = [...queuedProductsWithRate].filter((code3) => !existingRestrictions.has(code3)).map((code3) => ({ machineId: machine.id, product: code3 }));
+      if (addedRestrictions.length > 0) {
+        nextSeed.restrictions = [...nextSeed.restrictions ?? [], ...addedRestrictions];
+      }
+    }
+    let completed;
+    try {
+      completed = completeMachineCurrentJob(
+        nextSeed,
+        nextResult,
+        machine.id,
+        completedAt,
+        actualGoodQty,
+        remainderAction
+      );
+    } finally {
+      nextSeed.preferences = originalPreferences;
+      nextSeed.restrictions = originalRestrictions;
+    }
+    completed.seed.preferences = structuredClone(originalPreferences);
+    completed.seed.restrictions = structuredClone(originalRestrictions);
     const lot = registerTurningCompletion(completed.seed, completed.archived);
     if (!lot) {
       throw new Error(`${item.workOrder} i\xE7in yar\u0131 mam\xFCl kayd\u0131 olu\u015Fturulamad\u0131; \xFCr\xFCn rotas\u0131n\u0131 kontrol edin.`);
@@ -16647,6 +16676,10 @@ function createProductionActions({ seed, result, commitOperationalChange: commit
     }
   }
   function compactCpmCommandArgs(currentSeed, kind, args) {
+    const stripWorkOrderHeavyFields = (wo) => ({
+      ...wo,
+      turningMachineOutputs: []
+    });
     if (kind === "importCpmOrphanWipLots") {
       const snapshot = args[0];
       const candidates = Array.isArray(args[1]) ? args[1] : [];
@@ -16659,9 +16692,7 @@ function createProductionActions({ seed, result, commitOperationalChange: commit
           ...snapshot,
           rawMaterials: [],
           productStocks: [],
-          workOrders: (snapshot.workOrders ?? []).filter(
-            (wo) => wantedWos.has((wo.uretimNo ?? "").trim().toUpperCase())
-          ),
+          workOrders: (snapshot.workOrders ?? []).filter((wo) => wantedWos.has((wo.uretimNo ?? "").trim().toUpperCase())).map(stripWorkOrderHeavyFields),
           parameters: {
             bomWeights: [],
             cycleTimes: [],
@@ -16688,9 +16719,7 @@ function createProductionActions({ seed, result, commitOperationalChange: commit
           ...snapshot,
           rawMaterials: [],
           productStocks: [],
-          workOrders: (snapshot.workOrders ?? []).filter(
-            (wo) => wantedWos.has((wo.uretimNo ?? "").trim().toUpperCase())
-          ),
+          workOrders: (snapshot.workOrders ?? []).filter((wo) => wantedWos.has((wo.uretimNo ?? "").trim().toUpperCase())).map(stripWorkOrderHeavyFields),
           parameters: {
             bomWeights: [],
             cycleTimes: [],
@@ -16725,9 +16754,7 @@ function createProductionActions({ seed, result, commitOperationalChange: commit
           productStocks: (snapshot.productStocks ?? []).filter(
             (row) => wantedProducts.has((row.product ?? "").trim().toUpperCase())
           ),
-          workOrders: (snapshot.workOrders ?? []).filter(
-            (wo) => wantedWos.has((wo.uretimNo ?? "").trim().toUpperCase())
-          ),
+          workOrders: (snapshot.workOrders ?? []).filter((wo) => wantedWos.has((wo.uretimNo ?? "").trim().toUpperCase())).map(stripWorkOrderHeavyFields),
           parameters: {
             bomWeights: [],
             cycleTimes: [],
