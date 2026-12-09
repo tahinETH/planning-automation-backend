@@ -46,7 +46,10 @@ def _parse_iso(value: str | None) -> datetime | None:
 
 
 def _canonical_digest(payload: CpmPistonSnapshotPayload) -> str:
-    core = {
+    params_dump = payload.parameters.model_dump()
+    if not payload.parameters.routeSteps:
+        params_dump.pop("routeSteps", None)
+    core: dict[str, object] = {
         "schemaVersion": payload.schemaVersion,
         "area": payload.area,
         "company": payload.company,
@@ -55,14 +58,20 @@ def _canonical_digest(payload: CpmPistonSnapshotPayload) -> str:
         "rawMaterials": [r.model_dump() for r in payload.rawMaterials],
         "productStocks": [r.model_dump() for r in payload.productStocks],
         "workOrders": [r.model_dump() for r in payload.workOrders],
-        "parameters": payload.parameters.model_dump(),
+        "parameters": params_dump,
     }
+    if payload.machineStoppages:
+        core["machineStoppages"] = [r.model_dump() for r in payload.machineStoppages]
+    if payload.shiftRoster:
+        core["shiftRoster"] = [r.model_dump() for r in payload.shiftRoster]
+    if payload.callOffReleases:
+        core["callOffReleases"] = [r.model_dump() for r in payload.callOffReleases]
     encoded = json.dumps(core, ensure_ascii=False, sort_keys=True, separators=(",", ":")).encode("utf-8")
     return hashlib.sha256(encoded).hexdigest()
 
 
 def _summary_counts(payload: CpmPistonSnapshotPayload) -> dict[str, int]:
-    return {
+    counts = {
         "rawMaterials": len(payload.rawMaterials),
         "productStocks": len(payload.productStocks),
         "workOrders": len(payload.workOrders),
@@ -70,6 +79,15 @@ def _summary_counts(payload: CpmPistonSnapshotPayload) -> dict[str, int]:
         "cycleTimes": len(payload.parameters.cycleTimes),
         "resources": len(payload.parameters.resources),
     }
+    if payload.parameters.routeSteps:
+        counts["routeSteps"] = len(payload.parameters.routeSteps)
+    if payload.machineStoppages:
+        counts["machineStoppages"] = len(payload.machineStoppages)
+    if payload.shiftRoster:
+        counts["shiftRoster"] = len(payload.shiftRoster)
+    if payload.callOffReleases:
+        counts["callOffReleases"] = len(payload.callOffReleases)
+    return counts
 
 
 def _init_schema(conn: sqlite3.Connection) -> None:

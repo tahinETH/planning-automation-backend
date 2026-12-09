@@ -425,7 +425,7 @@ def production_command(value, user):
             from .planning_delta import apply_delta
             delta = value["command"]["args"][0]["delta"]
             fields = set(delta.get("set", {})) | set(delta.get("arrays", {})) | set(delta.get("remove", []))
-            if fields - {"products", "preferences", "restrictions", "machines", "processMasterData", "productWeights", "rawMaterialSettings", "planNeedsRecalculation"}:
+            if fields - {"products", "preferences", "restrictions", "machines", "processMasterData", "productWeights", "rawMaterialSettings", "pinnedRateKeys", "planNeedsRecalculation"}:
                 raise HTTPException(422, "Pasif atama girdileri geçersiz.")
             if "planNeedsRecalculation" in delta.get("set", {}) and delta["set"]["planNeedsRecalculation"] is not True:
                 raise HTTPException(422, "Pasif atama girdileri geçersiz.")
@@ -472,6 +472,7 @@ DOWNSTREAM_PROGRESS_COMMANDS = {
     "releaseJourneyBuffer",
     "finishWipOperation",
     "finishDownstreamCurrentJob",
+    "syncCpmDownstreamMachines",
 }
 PLAN_AFFECTING_FIELDS = {"manualBatches", "orders", "machines", "products", "productionHistory", "openingStock"}
 

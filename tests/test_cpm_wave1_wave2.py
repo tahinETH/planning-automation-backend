@@ -681,20 +681,20 @@ def test_phase1_pilot_scope_enforces_c01_c10_c13_and_blocks_wip_and_filter_comma
     )
     assert c02_strict_deny.status_code == 422
     assert "C-01, C-10 ve C-13" in c02_strict_deny.text
-    monkeypatch.delenv("CPM_PILOT_MODE", raising=False)
 
-    # 3. syncCpmWipLots is rejected in Phase 1 pilot with 422
-    wip_deny = wave_workspace.post(
+    # 3. syncCpmWipLots is rejected in strict mode (and cubuk-filtre) with 422
+    wip_strict_deny = wave_workspace.post(
         "/api/production/commands",
         headers=_headers("admin"),
         json={
-            "requestId": "pilot-wip-deny",
+            "requestId": "pilot-wip-strict-deny",
             "expectedBasis": basis_3,
             "command": {"kind": "syncCpmWipLots", "args": [{}, []]},
         },
     )
-    assert wip_deny.status_code == 422
-    assert "Faz 1 CPM pilot" in wip_deny.text
+    assert wip_strict_deny.status_code == 422
+    assert "Faz 1 CPM pilot" in wip_strict_deny.text
+    monkeypatch.delenv("CPM_PILOT_MODE", raising=False)
 
     # 4. syncCpmSharedChargeCompletions is rejected in Phase 1 pilot with 422
     sc_deny = wave_workspace.post(

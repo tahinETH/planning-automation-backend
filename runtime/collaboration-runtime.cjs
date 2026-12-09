@@ -12767,7 +12767,7 @@ function consolidateFilterSharedRemainders(seed, result, at) {
 }
 
 // lib/production-command.ts
-var productionCommandNames = ["correctJourneyDates", "recordManualArchiveReceipt", "saveMachineAvailability", "setMachineQueueLock", "setAllMachineQueueLocks", "saveCurrentJob", "replaceTurningJob", "recordOutsidePlanProduction", "completeCurrentJob", "changeProductionHistoryStatus", "restoreProductionDelivery", "editProductionHistoryEntry", "allocateProductionHistory", "deliverJourneyWip", "releaseJourneyBuffer", "finishWipOperation", "beginDownstreamCurrentJob", "replaceDownstreamCurrentJob", "saveDownstreamCurrentJob", "finishDownstreamCurrentJob", "changeWipStage", "releaseHeldWip", "saveJourneyNote", "cancelRemainingProduction", "reviewProductionCancellation", "reviseOfficialOrder", "deactivateParameters", "syncCpmTurningProgress", "syncCpmTurningAutoCompletions", "syncCpmSharedChargeCompletions", "syncCpmWipLots"];
+var productionCommandNames = ["correctJourneyDates", "recordManualArchiveReceipt", "saveMachineAvailability", "setMachineQueueLock", "setAllMachineQueueLocks", "saveCurrentJob", "replaceTurningJob", "recordOutsidePlanProduction", "completeCurrentJob", "changeProductionHistoryStatus", "restoreProductionDelivery", "editProductionHistoryEntry", "allocateProductionHistory", "deliverJourneyWip", "releaseJourneyBuffer", "finishWipOperation", "beginDownstreamCurrentJob", "replaceDownstreamCurrentJob", "saveDownstreamCurrentJob", "finishDownstreamCurrentJob", "changeWipStage", "releaseHeldWip", "saveJourneyNote", "cancelRemainingProduction", "reviewProductionCancellation", "reviseOfficialOrder", "deactivateParameters", "syncCpmTurningProgress", "syncCpmTurningAutoCompletions", "syncCpmTurningLifecycle", "syncCpmSharedChargeCompletions", "syncCpmDownstreamMachines", "syncCpmWipLots", "importCpmOrphanWipLots", "resolveCpmExcessWipLots"];
 function productionCommandBasis(seed, command) {
   if (seed.productionArea === "cubuk-filtre" && command.kind !== "saveJourneyNote") return { ...seed, chargeJourneyNotes: [], planningEvents: [] };
   if (command.kind === "completeCurrentJob" || command.kind === "deliverJourneyWip") {
@@ -13444,7 +13444,7 @@ function resolveCpmStageBreakdown(stage) {
 var CPM_PHASE1_PILOT_TURNING_MACHINE_IDS = ["C-01", "C-10", "C-13"];
 var CPM_PHASE1_PILOT_SCOPE = {
   id: "phase-1-pilot",
-  label: "Faz 1 Pilot: T\xFCm Piston Torna (C-01, C-10, C-13) \xB7 Stoklar & Hammadde",
+  label: "Faz 1 Pilot: Tam Piston CPM (Torna, Proses, Stoklar & Hammadde)",
   turningMachineIdsByArea: {
     torna: null,
     "cubuk-filtre": []
@@ -13454,7 +13454,8 @@ var CPM_PHASE1_PILOT_SCOPE = {
   },
   stockReconciliationAreas: ["torna"],
   rawMaterialSyncAreas: ["torna"],
-  wipSyncAreas: []
+  wipSyncAreas: ["torna"],
+  downstreamMachineSyncAreas: ["torna"]
 };
 var CPM_UNRESTRICTED_SCOPE = {
   id: "unrestricted",
@@ -13465,7 +13466,8 @@ var CPM_UNRESTRICTED_SCOPE = {
   },
   stockReconciliationAreas: ["torna", "cubuk-filtre"],
   rawMaterialSyncAreas: ["torna", "cubuk-filtre"],
-  wipSyncAreas: ["torna", "cubuk-filtre"]
+  wipSyncAreas: ["torna", "cubuk-filtre"],
+  downstreamMachineSyncAreas: ["torna", "cubuk-filtre"]
 };
 function resolvedArea(area) {
   return area === "cubuk-filtre" ? "cubuk-filtre" : "torna";
@@ -13481,6 +13483,10 @@ function isCpmTurningMachineInPilot(area, machineId, scope = CPM_PHASE1_PILOT_SC
   if (!Array.isArray(allowed) || allowed.length === 0) return false;
   const norm = machineId.trim().toUpperCase();
   return allowed.some((id) => id.trim().toUpperCase() === norm);
+}
+function isCpmDownstreamMachineSyncEnabled(area, scope = CPM_PHASE1_PILOT_SCOPE) {
+  const areas = scope.downstreamMachineSyncAreas ?? scope.wipSyncAreas;
+  return areas.includes(resolvedArea(area));
 }
 
 // lib/cpm-turning-sync.ts
@@ -13916,6 +13922,30 @@ function applyCpmTurningAutoCompletions(seed, result, completions, nowSerial = f
     appliedCount,
     variances
   };
+}
+function applyCpmTurningLifecycle(seed, result, actions, _nowSerial = factoryNowSerial(), options) {
+  if (!Array.isArray(actions) || actions.length === 0) {
+    return { seed, result, appliedCount: 0 };
+  }
+  const scope = options?.pilotScope ?? CPM_UNRESTRICTED_SCOPE;
+  const seedArea = seed.productionArea ?? "torna";
+  if (seedArea !== "torna" || !isCpmAreaTurningEnabled(seedArea, scope)) {
+    throw new Error("CPM Torna ya\u015Fam d\xF6ng\xFCs\xFC e\u015Fitlemesi \u015Fu an yaln\u0131zca Piston (Torna) alan\u0131nda aktiftir.");
+  }
+  return { seed, result, appliedCount: 0 };
+}
+
+// lib/cpm-downstream-machine-sync.ts
+function applyCpmDownstreamMachineSync(seed, _result, actions, _nowSerial = factoryNowSerial(), options) {
+  if (!Array.isArray(actions) || actions.length === 0) {
+    return { seed, appliedCount: 0, startedCount: 0, updatedCount: 0, completedCount: 0 };
+  }
+  const scope = options?.pilotScope ?? CPM_UNRESTRICTED_SCOPE;
+  const seedArea = seed.productionArea ?? "torna";
+  if (seedArea !== "torna" || !isCpmDownstreamMachineSyncEnabled(seedArea, scope)) {
+    throw new Error("CPM sonraki proses tezgah e\u015Fitlemesi \u015Fu an yaln\u0131zca Piston (Torna) alan\u0131nda aktiftir.");
+  }
+  return { seed, appliedCount: 0, startedCount: 0, updatedCount: 0, completedCount: 0 };
 }
 
 // lib/cpm-wip-sync.ts
@@ -14437,6 +14467,20 @@ function applyCpmWipSync(seed, snapshot, selections, nowSerial = factoryNowSeria
   nextSeed.planNeedsRecalculation = true;
   return { seed: nextSeed, advancedCount: selections.length };
 }
+function importCpmOrphanWipOrders(seed, _snapshot, candidates, _nowSerial = factoryNowSerial()) {
+  if (!Array.isArray(candidates) || candidates.length === 0) {
+    return { seed, importedCount: 0 };
+  }
+  return { seed, importedCount: 0 };
+}
+
+// lib/cpm-stock-reconciliation.ts
+function resolveExcessWipLots(seed, _snapshot, resolutions) {
+  if (!Array.isArray(resolutions) || resolutions.length === 0) {
+    return { seed, resolvedCount: 0 };
+  }
+  return { seed, resolvedCount: 0 };
+}
 
 // features/planning/session/production-actions.ts
 var cloneSeed2 = (seed) => structuredClone(seed);
@@ -14839,6 +14883,49 @@ function createProductionActions({ seed, result, commitOperationalChange: commit
       "CPM yar\u0131 mam\xFCl ilerletmesi geri al\u0131nabilir"
     );
   }
+  function syncCpmTurningLifecycle(lifecycleActions) {
+    const next = applyCpmTurningLifecycle(seed, result, lifecycleActions, factoryNowSerial());
+    if (next.appliedCount === 0) return;
+    next.seed.lastAutomaticPlan = void 0;
+    const summary = lifecycleActions.map((a) => `${a.machineId} ${a.workOrder}`).join(", ");
+    commitOperationalChange(
+      next.seed,
+      next.result,
+      `CPM Torna i\u015F ge\xE7i\u015Fi / d\xFCzeltmesi uyguland\u0131 (${summary})`,
+      { type: "current-job", machineId: lifecycleActions[0]?.machineId, message: `CPM Torna ya\u015Fam d\xF6ng\xFCs\xFC g\xFCncellendi (${summary}).` }
+    );
+  }
+  function syncCpmDownstreamMachines(downstreamActions) {
+    const next = applyCpmDownstreamMachineSync(seed, result, downstreamActions, factoryNowSerial());
+    if (next.appliedCount === 0) return;
+    const summary = downstreamActions.map((a) => `${a.resourceId} ${a.workOrder}`).join(", ");
+    commitOperationalChange(
+      next.seed,
+      result,
+      `CPM sonraki proses tezgahlar\u0131 g\xFCncellendi (${summary})`,
+      { type: "wip", machineId: downstreamActions[0]?.resourceId, message: `CPM Delme/\xC7apak Alma/GKM verileri i\u015Flendi (${summary}).` }
+    );
+  }
+  function importCpmOrphanWipLots(snapshot, candidates) {
+    const next = importCpmOrphanWipOrders(seed, snapshot, candidates, factoryNowSerial());
+    if (next.importedCount === 0) return;
+    commitOperationalChange(
+      next.seed,
+      result,
+      `${next.importedCount} sahadaki i\u015F emri yar\u0131 mam\xFCle aktar\u0131ld\u0131`,
+      { type: "wip", message: `CPM \xFCzerinde devam eden ${next.importedCount} i\u015F emri Yar\u0131 mam\xFCl / \u015Earj Yolculu\u011Fu kayd\u0131na al\u0131nd\u0131.` }
+    );
+  }
+  function resolveCpmExcessWipLots(snapshot, resolutions) {
+    const next = resolveExcessWipLots(seed, snapshot, resolutions);
+    if (next.resolvedCount === 0) return;
+    commitOperationalChange(
+      next.seed,
+      result,
+      `${next.resolvedCount} stok fazlas\u0131 yar\u0131 mam\xFCl lotu temizlendi`,
+      { type: "wip", message: `CPM fiziksel sto\u011Funun \xFCzerindeki ${next.resolvedCount} eski yar\u0131 mam\xFCl lotu kapat\u0131ld\u0131.` }
+    );
+  }
   function releaseHeldWip(lotId2, occurredAt) {
     try {
       const nextSeed = cloneSeed2(seed);
@@ -14892,8 +14979,12 @@ function createProductionActions({ seed, result, commitOperationalChange: commit
     saveJourneyNote,
     syncCpmTurningProgress,
     syncCpmTurningAutoCompletions,
+    syncCpmTurningLifecycle,
     syncCpmSharedChargeCompletions,
-    syncCpmWipLots
+    syncCpmDownstreamMachines,
+    syncCpmWipLots,
+    importCpmOrphanWipLots,
+    resolveCpmExcessWipLots
   };
   if (!submitCommand) return actions;
   return new Proxy(actions, { get(target, property) {
@@ -15308,7 +15399,7 @@ function completedCustomerPlanRanges(seed) {
 }
 
 // lib/scenario-safety.ts
-var officialInputFields = ["orders", "products", "preferences", "restrictions", "machines", "holidays", "calendarEvents", "setupSettings", "processMasterData", "processWaitSettings", "flowSettings", "productWeights", "rawMaterialSettings", "customerDemand", "openingStock", "productionArea", "processStockSettings", "dailyCustomerDemand", "filterMonthlyPlan", "monthlyCustomerDemand", "filterWaitShifts", "filterQualityShifts", "filterSingleMachineThreshold", "filterInitialStockSetup", "filterMonthlyDeliveryBaselines", "orderImport", "orderImportGrossOrders", "customerOrderOverrides", "orderCatalog", "orderCatalogName"];
+var officialInputFields = ["orders", "products", "preferences", "restrictions", "machines", "holidays", "calendarEvents", "setupSettings", "processMasterData", "processWaitSettings", "flowSettings", "productWeights", "rawMaterialSettings", "pinnedRateKeys", "customerDemand", "openingStock", "productionArea", "processStockSettings", "dailyCustomerDemand", "filterMonthlyPlan", "monthlyCustomerDemand", "filterWaitShifts", "filterQualityShifts", "filterSingleMachineThreshold", "filterInitialStockSetup", "filterMonthlyDeliveryBaselines", "orderImport", "orderImportGrossOrders", "customerOrderOverrides", "orderCatalog", "orderCatalogName"];
 var personalProposalFields = ["manualBatches", "savedBatches", "processOperationOverrides", "activePlanningScope", "demandTargets", "activePlanRun", "planRunSequence", "lastAutomaticPlan", "planningResetVersion", "plannedThroughProcess", "initialProcessPlanComplete"];
 function officialInputValue(seed, field) {
   if (field === "filterSingleMachineThreshold") return seed.productionArea === "cubuk-filtre" ? filterSingleMachineThreshold(seed) : seed.filterSingleMachineThreshold ?? null;
@@ -15556,7 +15647,8 @@ var planNeutralCommands = [
 ];
 var actionControlledRecalculationCommands = [
   "finishWipOperation",
-  "finishDownstreamCurrentJob"
+  "finishDownstreamCurrentJob",
+  "syncCpmDownstreamMachines"
 ];
 try {
   const request = JSON.parse((0, import_node_fs.readFileSync)(0, "utf8"));

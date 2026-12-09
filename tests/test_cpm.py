@@ -187,12 +187,20 @@ def test_urtrkh_scrap_exceeds_gross(monkeypatch):
 
 
 @pytest.mark.parametrize("area", ["torna", "cubuk-filtre"])
-@pytest.mark.parametrize("kind", ["syncCpmWipLots", "syncCpmSharedChargeCompletions", "syncCpmTurningProgress"])
+@pytest.mark.parametrize("kind", ["syncCpmWipLots", "syncCpmDownstreamMachines", "syncCpmSharedChargeCompletions", "syncCpmTurningProgress"])
 def test_phase_one_write_boundary(monkeypatch, area, kind):
     monkeypatch.setenv("CPM_PILOT_MODE", "phase-1")
     command = {"kind": kind, "args": [[{"machineId": "C-03"}]]}
-    if (area, kind) == ("torna", "syncCpmTurningProgress"):
+    if area == "torna" and kind in {"syncCpmTurningProgress", "syncCpmWipLots", "syncCpmDownstreamMachines"}:
         validate_cpm_pilot_command(area, command)
+    else:
+        with pytest.raises(ValueError, match="Faz 1 CPM pilot"):
+            validate_cpm_pilot_command(area, command)
+
+    monkeypatch.setenv("CPM_PILOT_MODE", "phase-1-strict")
+    if area == "torna" and kind == "syncCpmTurningProgress":
+        with pytest.raises(ValueError, match="C-01, C-10 ve C-13"):
+            validate_cpm_pilot_command(area, command)
     else:
         with pytest.raises(ValueError, match="Faz 1 CPM pilot"):
             validate_cpm_pilot_command(area, command)

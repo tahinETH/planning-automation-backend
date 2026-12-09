@@ -355,12 +355,111 @@ class CpmResourceRow(BaseModel):
         return _clean_code(v, 40, allow_empty=True)
 
 
+class CpmRouteStepRow(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    product: str = Field(..., max_length=40)
+    version: str = Field("", max_length=32)
+    opNo: int = Field(10, ge=0, le=9999)
+    workCenterCode: str = Field(..., max_length=24)
+    workCenterName: str = Field("", max_length=120)
+    active: bool = True
+
+    @field_validator("product", "workCenterCode")
+    @classmethod
+    def _val_codes(cls, v: str) -> str:
+        return _clean_code(v, 40)
+
+    @field_validator("version")
+    @classmethod
+    def _val_ver(cls, v: str) -> str:
+        return _clean_code(v, 32, allow_empty=True)
+
+
+class CpmMachineStoppageRow(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    id: str = Field(..., max_length=80)
+    machineCode: str = Field(..., max_length=32)
+    machineName: str = Field("", max_length=120)
+    erpWorkCenterCode: str = Field("", max_length=40)
+    reasonCode: str = Field("", max_length=32)
+    reasonName: str = Field("", max_length=160)
+    startedAt: str = Field(..., max_length=64)
+    endedAt: str | None = Field(default=None, max_length=64)
+    durationMinutes: float = Field(0.0)
+    shift: str | None = Field(default=None, max_length=40)
+    uretimNo: str | None = Field(default=None, max_length=40)
+
+    @field_validator("id", "machineCode")
+    @classmethod
+    def _val_req_code(cls, v: str) -> str:
+        return _clean_code(v, 80)
+
+    @field_validator("erpWorkCenterCode", "reasonCode")
+    @classmethod
+    def _val_opt_code(cls, v: str) -> str:
+        return _clean_code(v, 40, allow_empty=True)
+
+    @field_validator("startedAt")
+    @classmethod
+    def _val_started(cls, v: str) -> str:
+        return _check_iso_timestamp(v)
+
+    @field_validator("endedAt")
+    @classmethod
+    def _val_ended(cls, v: str | None) -> str | None:
+        return _check_iso_timestamp(v) if v else None
+
+    @field_validator("durationMinutes")
+    @classmethod
+    def _val_dur(cls, v: float) -> float:
+        return _check_finite(v, allow_negative=False)
+
+
+class CpmShiftRosterRow(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    machineCode: str = Field(..., max_length=32)
+    machineName: str = Field("", max_length=120)
+    weekStart: str = Field(..., max_length=16)
+    shiftCount: int = Field(3, ge=0, le=3)
+    note: str = Field("", max_length=200)
+
+    @field_validator("machineCode", "weekStart")
+    @classmethod
+    def _val_code(cls, v: str) -> str:
+        return _clean_code(v, 32)
+
+
+class CpmCallOffReleaseRow(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    documentNo: str = Field(..., max_length=64)
+    product: str = Field(..., max_length=40)
+    customerName: str = Field("", max_length=160)
+    dueDate: str = Field(..., max_length=16)
+    quantity: float = Field(...)
+    status: str = Field("released", max_length=32)
+
+    @field_validator("documentNo", "product", "dueDate")
+    @classmethod
+    def _val_req(cls, v: str) -> str:
+        return _clean_code(v, 64)
+
+    @field_validator("quantity")
+    @classmethod
+    def _val_qty(cls, v: float) -> float:
+        return _check_finite(v, allow_negative=False)
+
+
 class CpmParametersSection(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     bomWeights: list[CpmBomWeightRow] = Field(default_factory=list, max_length=500)
     cycleTimes: list[CpmCycleTimeRow] = Field(default_factory=list, max_length=4000)
     resources: list[CpmResourceRow] = Field(default_factory=list, max_length=200)
+    routeSteps: list[CpmRouteStepRow] = Field(default_factory=list, max_length=4000)
 
 
 class CpmPistonSnapshotPayload(BaseModel):
@@ -379,6 +478,9 @@ class CpmPistonSnapshotPayload(BaseModel):
     productStocks: list[CpmProductStockRow] = Field(default_factory=list, max_length=500)
     workOrders: list[CpmWorkOrderRow] = Field(default_factory=list, max_length=2000)
     parameters: CpmParametersSection = Field(default_factory=CpmParametersSection)
+    machineStoppages: list[CpmMachineStoppageRow] = Field(default_factory=list, max_length=500)
+    shiftRoster: list[CpmShiftRosterRow] = Field(default_factory=list, max_length=500)
+    callOffReleases: list[CpmCallOffReleaseRow] = Field(default_factory=list, max_length=1000)
 
     @field_validator("startedAt", "capturedAt")
     @classmethod
