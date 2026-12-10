@@ -639,3 +639,76 @@ def test_cpm_pilot_guard_allows_auto_completions_for_torna_and_blocks_filter(mon
     )
     with pytest.raises(ValueError, match="C-01, C-10 ve C-13"):
         validate_cpm_pilot_command("torna", auto_cmd)
+
+
+def test_collector_status_prefers_online_connected_collector_over_disconnected_peer(cpm_env):
+    """A healthy LAN collector must not be overridden by a newer heartbeat from a VPN-down peer."""
+    from datetime import datetime, timedelta, timezone
+    from app.cpm.config import load_config
+    from app.cpm.store import open_store
+
+    client = TestClient(app)
+    token_hdr = {"X-CPM-Collector-Token": "test-collector-secret-token"}
+
+    # 1. Healthy LAN collector posts heartbeat (vpnConnected=True)
+    res_lan = client.post(
+        "/api/cpm/collector/heartbeat",
+        json={
+            "collectorId": "selsa-lan-collector",
+            "area": "torna",
+            "vpnConnected": True,
+            "intervalSeconds": 900,
+            "nextScheduledAt": "2026-12-10T15:15:00+03:00",
+            "lastError": None,
+        },
+        headers=token_hdr,
+    )
+    assert res_lan.status_code == 200
+
+    # 2. Secondary VPN-down collector posts a NEWER heartbeat (vpnConnected=False)
+    res_pi = client.post(
+        "/api/cpm/collector/heartbeat",
+        json={
+            "collectorId": "chino-pi-collector",
+            "area": "torna",
+            "vpnConnected": False,
+            "intervalSeconds": 900,
+            "nextScheduledAt": "2026-12-10T15:15:00+03:00",
+            "lastError": "SELSA VPN tüneli kapalı.",
+        },
+        headers=token_hdr,
+    )
+    assert res_pi.status_code == 200
+
+    # Status must prefer the online connected LAN collector, NOT the disconnected Pi
+    status = client.get("/api/cpm/status", headers=_auth_headers()).json()
+    assert status["collector"]["online"] is True
+    assert status["collector"]["vpnConnected"] is True
+    assert status["collector"]["collectorId"] == "selsa-lan-collector"
+    assert status["collector"]["lastError"] is None
+
+    # On-demand refresh must succeed (not fail with vpn-disconnected)
+    refresh = client.post("/api/cpm/refresh-request", headers=_auth_headers())
+    assert refresh.status_code == 200, refresh.text
+    assert refresh.json()["status"] == "pending"
+    assert refresh.json()["vpnConnected"] is True
+
+    # 3. Even 180s into a multi-area SQL pull (< 240s online window), LAN collector stays online
+    stale_180s = (datetime.now(timezone.utc) - timedelta(seconds=180)).isoformat()
+    with open_store(load_config()) as conn:
+        conn.execute(
+            "UPDATE cpm_collector_heartbeats SET last_seen_at = ? WHERE collector_id = 'selsa-lan-collector' AND area = 'torna'",
+            (stale_180s,),
+        )
+    status_mid_pull = client.get("/api/cpm/status", headers=_auth_headers()).json()
+    assert status_mid_pull["collector"]["online"] is True
+    assert status_mid_pull["collector"]["vpnConnected"] is True
+    assert status_mid_pull["collector"]["collectorId"] == "selsa-lan-collector"
+
+    # 4. Ingesting a snapshot refreshes the existing daemon heartbeat timestamp
+    payload = _sample_piston_payload()
+    payload["collectorId"] = "selsa-lan-collector"
+    ingest = client.post("/api/cpm/collector/ingest", json=payload, headers=token_hdr)
+    assert ingest.status_code == 200, ingest.text
+    status_after_ingest = client.get("/api/cpm/status", headers=_auth_headers()).json()
+    assert status_after_ingest["collector"]["lastSeenAt"] > stale_180s

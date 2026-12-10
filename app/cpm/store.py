@@ -23,7 +23,7 @@ from .models import (
 
 REFRESH_DEDUPE_SECONDS = 120
 REFRESH_EXPIRE_SECONDS = 300
-COLLECTOR_ONLINE_SECONDS = 90
+COLLECTOR_ONLINE_SECONDS = 240  # Covers full multi-area SQL pulls without false offline flaps
 MAX_RETAINED_SNAPSHOTS = 96  # ~24 hours at 15-min cadence
 
 
@@ -313,6 +313,16 @@ def ingest_snapshot(config: CpmConfig, payload: CpmPistonSnapshotPayload) -> dic
                 (now_str, snapshot_id, payload.area),
             )
 
+        # Refresh existing daemon heartbeat timestamp when a snapshot upload succeeds.
+        conn.execute(
+            """
+            UPDATE cpm_collector_heartbeats
+            SET last_seen_at = ?, vpn_connected = 1, last_error = NULL
+            WHERE collector_id = ? AND area = ?
+            """,
+            (now_str, payload.collectorId, payload.area),
+        )
+
         notify_cpm_recovered(config, conn, payload.area, captured_at=payload.capturedAt)
 
     return {
@@ -528,16 +538,16 @@ def record_heartbeat(config: CpmConfig, hb: CpmCollectorHeartbeatPayload) -> dic
 
 
 def _collector_status(conn: sqlite3.Connection, area: str, now: datetime) -> dict[str, Any]:
-    row = conn.execute(
+    rows = conn.execute(
         """
         SELECT collector_id, last_seen_at, vpn_connected, interval_seconds, next_scheduled_at, last_error
         FROM cpm_collector_heartbeats
         WHERE area = ?
-        ORDER BY last_seen_at DESC LIMIT 1
+        ORDER BY last_seen_at DESC
         """,
         (area,),
-    ).fetchone()
-    if row is None:
+    ).fetchall()
+    if not rows:
         return {
             "online": False,
             "vpnConnected": False,
@@ -547,16 +557,38 @@ def _collector_status(conn: sqlite3.Connection, area: str, now: datetime) -> dic
             "nextScheduledAt": None,
             "lastError": None,
         }
-    seen_dt = _parse_iso(row["last_seen_at"])
-    online = bool(seen_dt and (now - seen_dt).total_seconds() <= COLLECTOR_ONLINE_SECONDS)
+
+    # Prefer an online collector with an active SQL/LAN/VPN connection so a stale or
+    # VPN-disconnected secondary collector cannot hijack status or block on-demand refresh.
+    chosen = None
+    chosen_online = False
+    for row in rows:
+        seen_dt = _parse_iso(row["last_seen_at"])
+        online = bool(seen_dt and (now - seen_dt).total_seconds() <= COLLECTOR_ONLINE_SECONDS)
+        if online and bool(row["vpn_connected"]):
+            chosen = row
+            chosen_online = True
+            break
+    if chosen is None:
+        for row in rows:
+            seen_dt = _parse_iso(row["last_seen_at"])
+            online = bool(seen_dt and (now - seen_dt).total_seconds() <= COLLECTOR_ONLINE_SECONDS)
+            if online:
+                chosen = row
+                chosen_online = True
+                break
+    if chosen is None:
+        chosen = rows[0]
+        chosen_online = False
+
     return {
-        "online": online,
-        "vpnConnected": bool(row["vpn_connected"]) and online,
-        "collectorId": row["collector_id"],
-        "lastSeenAt": row["last_seen_at"],
-        "intervalSeconds": row["interval_seconds"],
-        "nextScheduledAt": row["next_scheduled_at"],
-        "lastError": row["last_error"],
+        "online": chosen_online,
+        "vpnConnected": bool(chosen["vpn_connected"]) and chosen_online,
+        "collectorId": chosen["collector_id"],
+        "lastSeenAt": chosen["last_seen_at"],
+        "intervalSeconds": chosen["interval_seconds"],
+        "nextScheduledAt": chosen["next_scheduled_at"],
+        "lastError": chosen["last_error"],
     }
 
 
