@@ -16,6 +16,158 @@ RULES = {
 DIRECT = ['309-RBTR', '315-BAP', '002-CTP', '245-CTP']
 MAX = 9007199254740991
 _ZERO_TOKENS = {'-', '--', '—', '–', 'NULL', 'N/A', '#N/A', 'NA', 'NONE', 'YOK'}
+_BUILTIN_DATE_NUMFMTS = {14, 15, 16, 17, 18, 19, 20, 21, 22, 45, 46, 47}
+_MONTH_TOKENS = {
+    'ocak': 1, 'oca': 1, 'january': 1, 'jan': 1,
+    'subat': 2, 'sub': 2, 'february': 2, 'feb': 2,
+    'mart': 3, 'mar': 3, 'march': 3,
+    'nisan': 4, 'nis': 4, 'april': 4, 'apr': 4,
+    'mayis': 5, 'may': 5,
+    'haziran': 6, 'haz': 6, 'june': 6, 'jun': 6,
+    'temmuz': 7, 'tem': 7, 'july': 7, 'jul': 7,
+    'agustos': 8, 'agu': 8, 'august': 8, 'aug': 8,
+    'eylul': 9, 'eyl': 9, 'september': 9, 'sep': 9,
+    'ekim': 10, 'eki': 10, 'october': 10, 'oct': 10,
+    'kasim': 11, 'kas': 11, 'november': 11, 'nov': 11,
+    'aralik': 12, 'ara': 12, 'december': 12, 'dec': 12,
+}
+_MIN_DATE_SERIAL = (date(2000, 1, 1) - date(1899, 12, 30)).days
+_MAX_DATE_SERIAL = (date(2100, 12, 31) - date(1899, 12, 30)).days
+
+
+def consecutive_months(start_ym: str) -> list[str]:
+    year, month = int(start_ym[:4]), int(start_ym[5:7])
+    out = []
+    for offset in range(12):
+        yy, mm = divmod((year * 12 + (month - 1)) + offset, 12)
+        out.append(f'{yy:04d}-{mm + 1:02d}')
+    return out
+
+
+def _is_date_format_code(code: str) -> bool:
+    stripped = re.sub(r'"[^"]*"|\[[^\]]*\]|\\.', '', code).lower()
+    return bool(re.search(r'(?:y{2,4}|m{2,4}|d{1,4})', stripped)) and '#' not in stripped
+
+
+def _date_style_indices(archive) -> tuple[bool, set[int]]:
+    if 'xl/styles.xml' not in archive.namelist():
+        return False, set()
+    styles = ET.fromstring(archive.read('xl/styles.xml'))
+    custom_date_ids = set()
+    for nf in styles.findall(f'{{{MAIN_NS}}}numFmts/{{{MAIN_NS}}}numFmt'):
+        fmt_id = nf.attrib.get('numFmtId')
+        fmt_code = nf.attrib.get('formatCode', '')
+        if fmt_id and fmt_id.isdigit() and _is_date_format_code(fmt_code):
+            custom_date_ids.add(int(fmt_id))
+    date_xfs = set()
+    for idx, xf in enumerate(styles.findall(f'{{{MAIN_NS}}}cellXfs/{{{MAIN_NS}}}xf')):
+        fmt_id = int(xf.attrib.get('numFmtId', '0'))
+        if fmt_id in _BUILTIN_DATE_NUMFMTS or fmt_id in custom_date_ids:
+            date_xfs.add(idx)
+    return True, date_xfs
+
+
+def _cell_style_map(sheet) -> dict[tuple[int, str], int]:
+    styles = {}
+    for cell in sheet.iter(f'{{{MAIN_NS}}}c'):
+        ref = cell.attrib.get('r', '')
+        match = re.fullmatch(r'([A-Z]+)(\d+)', ref)
+        if match:
+            styles[(int(match[2]), match[1])] = int(cell.attrib.get('s', '0'))
+    return styles
+
+
+def _workbook_uses_1904(archive) -> bool:
+    workbook = ET.fromstring(archive.read('xl/workbook.xml'))
+    props = workbook.find(f'{{{MAIN_NS}}}workbookPr')
+    return props is not None and props.attrib.get('date1904') in {'1', 'true'}
+
+
+def _parse_month_header_cell(raw: str, is_numeric: bool, is_date_style: bool, has_styles: bool):
+    text_val = raw.strip()
+    if not text_val:
+        return None
+    if is_numeric:
+        if has_styles and not is_date_style:
+            return None
+        try:
+            dec = Decimal(text_val)
+            serial = int(dec)
+            if dec != serial or not _MIN_DATE_SERIAL <= serial <= _MAX_DATE_SERIAL:
+                return None
+            parsed = date(1899, 12, 30) + timedelta(days=serial)
+            if not has_styles and parsed.day != 1:
+                return None
+            return ('ym', f'{parsed.year:04d}-{parsed.month:02d}', True)
+        except (ValueError, InvalidOperation, OverflowError):
+            return None
+    norm = normalized(text_val)
+    if norm in MONTH_HEADERS:
+        return ('month_only', norm, False)
+    if m := re.fullmatch(r'(20\d{2})[-./](0?[1-9]|1[0-2])(?:[-./]\d{1,2})?', text_val):
+        return ('ym', f'{int(m[1]):04d}-{int(m[2]):02d}', False)
+    if m := re.fullmatch(r'(0?[1-9]|1[0-2])[-./](20\d{2})', text_val):
+        return ('ym', f'{int(m[2]):04d}-{int(m[1]):02d}', False)
+    if m := re.fullmatch(r'\d{1,2}[-./](0?[1-9]|1[0-2])[-./](20\d{2})', text_val):
+        return ('ym', f'{int(m[2]):04d}-{int(m[1]):02d}', False)
+    if m := re.fullmatch(r'([a-z]+)[\s\-./]+(\d{2}|\d{4})', norm):
+        month_num = _MONTH_TOKENS.get(m[1])
+        if month_num is not None:
+            yr = int(m[2])
+            if len(m[2]) == 2:
+                yr += 2000
+            if 2000 <= yr <= 2100:
+                return ('ym', f'{yr:04d}-{month_num:02d}', False)
+    if m := re.fullmatch(r'(20\d{2})[\s\-./]+([a-z]+)', norm):
+        month_num = _MONTH_TOKENS.get(m[2])
+        if month_num is not None:
+            return ('ym', f'{int(m[1]):04d}-{month_num:02d}', False)
+    return None
+
+
+def _find_monthly_headers(values, cell_styles, date_xfs, has_styles, first_total=None, *, strict=True):
+    headers = []
+    for r, cells in values.items():
+        if first_total is not None and r >= first_total:
+            continue
+        ym_cells = []
+        month_only_cells = []
+        used_serial = False
+        for column, (raw, is_numeric) in cells.items():
+            if column == 'A':
+                continue
+            style_idx = cell_styles.get((r, column), 0)
+            parsed = _parse_month_header_cell(raw, is_numeric, style_idx in date_xfs, has_styles)
+            if parsed is None:
+                continue
+            kind, key, is_serial = parsed
+            if kind == 'ym':
+                ym_cells.append((key, column))
+                used_serial = used_serial or is_serial
+            else:
+                month_only_cells.append((key, column))
+        if ym_cells:
+            if len({k for k, _ in ym_cells}) != len(ym_cells):
+                if strict:
+                    raise OrderImportError('Aylık sipariş ay başlığı tekrarlı.')
+                continue
+            if len(ym_cells) == 12:
+                sorted_pairs = sorted(ym_cells, key=lambda item: item[0])
+                ordered_months = [ym for ym, _ in sorted_pairs]
+                if ordered_months != consecutive_months(ordered_months[0]):
+                    if strict:
+                        raise OrderImportError('Aylık sipariş başlıkları ardışık 12 ay olmalıdır.')
+                    continue
+                headers.append((r, [col for _, col in sorted_pairs], ordered_months, used_serial))
+        elif month_only_cells:
+            if len({k for k, _ in month_only_cells}) != len(month_only_cells):
+                if strict:
+                    raise OrderImportError('Aylık sipariş ay başlığı tekrarlı.')
+                continue
+            months_map = dict(month_only_cells)
+            if len(months_map) == 12:
+                headers.append((r, [months_map[m] for m in MONTH_HEADERS], None, False))
+    return headers
 
 def normalized(value):
     return _month_header(unicodedata.normalize('NFC', value)).replace('i\u0307', 'i')
@@ -89,20 +241,17 @@ def _extract_year(values, header):
     raise OrderImportError('Aylık sipariş yılını kontrol edin.')
 
 
-def _has_monthly_table(values):
+def _has_monthly_table(sheet, values, date_xfs, has_styles):
     first_total = next((r for r in sorted(values) if normalized(values.get(r, {}).get('A', ('', False))[0]) == 'cf total'), None)
     if first_total is None:
         return False
-    for r, cells in values.items():
-        if r >= first_total:
-            continue
-        months = {normalized(v[0]) for v in cells.values() if normalized(v[0]) in MONTH_HEADERS}
-        if len(months) == 12:
-            return True
-    return False
+    cell_styles = _cell_style_map(sheet)
+    return len(_find_monthly_headers(values, cell_styles, date_xfs, has_styles, first_total=first_total, strict=False)) == 1
 
 
 def parse_filter_monthly(archive, shared):
+    has_styles, date_xfs = _date_style_indices(archive)
+    uses_1904 = _workbook_uses_1904(archive)
     paths = {}
     for name, path in _sheet_paths(archive):
         key = normalized(name)
@@ -111,14 +260,19 @@ def parse_filter_monthly(archive, shared):
     # A stock-only legacy template is not a monthly source.
     template = paths.get('siparis sablonu')
     if template:
-        template_values = _sheet_values(ET.fromstring(archive.read(template[1])), shared)
-        if not any(normalized(v[0]) in MONTH_HEADERS for cells in template_values.values() for v in cells.values()): template = None
+        template_sheet = ET.fromstring(archive.read(template[1]))
+        template_values = _sheet_values(template_sheet, shared)
+        template_styles = _cell_style_map(template_sheet)
+        has_headers = bool(_find_monthly_headers(template_values, template_styles, date_xfs, has_styles, strict=False))
+        if not has_headers:
+            template = None
     chosen = template or next((paths[key] for key in ('siparis', 'calisma gunler', 'calisma gunleri') if key in paths), None)
     if not chosen:
         fallback = []
         for name, path in paths.values():
-            sheet_values = _sheet_values(ET.fromstring(archive.read(path)), shared)
-            if _has_monthly_table(sheet_values):
+            candidate_sheet = ET.fromstring(archive.read(path))
+            sheet_values = _sheet_values(candidate_sheet, shared)
+            if _has_monthly_table(candidate_sheet, sheet_values, date_xfs, has_styles):
                 fallback.append((name, path))
         if len(fallback) == 1:
             chosen = fallback[0]
@@ -129,22 +283,23 @@ def parse_filter_monthly(archive, shared):
     name, path = chosen
     sheet = ET.fromstring(archive.read(path))
     values = _sheet_values(sheet, shared)
+    cell_styles = _cell_style_map(sheet)
     uncached_cells = {cell.attrib.get('r') for cell in sheet.iter(f'{{{MAIN_NS}}}c')
                       if cell.find(f'{{{MAIN_NS}}}f') is not None and not cell.findtext(f'{{{MAIN_NS}}}v')}
     text = lambda r,c: values.get(r, {}).get(c, ('', False))[0].strip()
     first_total = next((r for r in sorted(values) if normalized(text(r,'A')) == 'cf total'), None)
-    headers = []
-    for r, cells in values.items():
-        if first_total is not None and r >= first_total: continue
-        month_cells = [(normalized(value[0]), column) for column, value in cells.items() if normalized(value[0]) in MONTH_HEADERS]
-        if len({key for key, _ in month_cells}) != len(month_cells): raise OrderImportError('Aylık sipariş ay başlığı tekrarlı.')
-        months = dict(month_cells)
-        if len(months) == 12:
-            headers.append((r, [months[m] for m in MONTH_HEADERS]))
+    headers = _find_monthly_headers(values, cell_styles, date_xfs, has_styles, first_total=first_total, strict=True)
     if len(headers) != 1:
-        raise OrderImportError('Aylık sipariş: tek bir Ocak–Aralık başlığı gerekir.')
-    header, columns = headers[0]
-    year = _extract_year(values, header)
+        raise OrderImportError('Aylık sipariş: tek bir 12 aylık başlık satırı gerekir.')
+    header, columns, explicit_months, used_serial = headers[0]
+    if used_serial and uses_1904:
+        raise OrderImportError('Aylık sipariş tarih başlıkları için 1904 tarih sistemi desteklenmiyor.')
+    if explicit_months is not None:
+        months = explicit_months
+        year = int(months[0][:4])
+    else:
+        year = _extract_year(values, header)
+        months = [f'{year:04d}-{m:02d}' for m in range(1, 13)]
     day_rows = [r for r in values if r < header and normalized(text(r,'A')) == 'day']
     if len(day_rows) > 1:
         raise OrderImportError('Aylık iş günü (Day) satırı tekrarlı.')
@@ -199,7 +354,7 @@ def parse_filter_monthly(archive, shared):
         rows.append({'label': text(labels[key],'A'), 'product': FILTER_DAILY_PRODUCTS[key],
             'kind': 'internal' if key in RULES else 'external', 'sourceRow': labels[key],
             'quantities': amounts, 'rule': rule, 'inputs': inputs})
-    result = {'format': 'filter-monthly', 'sheetName': name, 'sourceKind': 'upload', 'year': year, 'workingDays': days, 'rows': rows}
+    result = {'format': 'filter-monthly', 'sheetName': name, 'sourceKind': 'upload', 'year': year, 'months': months, 'workingDays': days, 'rows': rows}
     if 'siparis sablonu' in paths:
         stock_name, stock_path = paths['siparis sablonu']
         stock_sheet = ET.fromstring(archive.read(stock_path))
@@ -226,9 +381,7 @@ def parse_filter_monthly(archive, shared):
                 if not 2000 <= cutoff.year <= 2100: raise ValueError()
             except (KeyError, ValueError, ArithmeticError, OverflowError):
                 raise OrderImportError('Stok sayım tarihi geçersiz.') from None
-            workbook = ET.fromstring(archive.read('xl/workbook.xml'))
-            props = workbook.find(f'{{{MAIN_NS}}}workbookPr')
-            if props is not None and props.attrib.get('date1904') in {'1','true'}:
+            if uses_1904:
                 raise OrderImportError('Stok için 1904 tarih sistemi desteklenmiyor.')
             stock_rows, seen = [], set()
             for col, (raw, numeric) in stock_values[top].items():
@@ -250,7 +403,7 @@ def parse_filter_monthly(archive, shared):
     return result
 
 
-def build_filter_monthly_template(year):
+def build_filter_monthly_template(year, reference_date: date | None = None):
     """Build the approved monthly Çubuk Filtre order sheet matching the operational layout."""
     from io import BytesIO
     from openpyxl import Workbook
@@ -258,57 +411,66 @@ def build_filter_monthly_template(year):
     from openpyxl.utils import get_column_letter
     if type(year) is not int or not 2000 <= year <= 2100:
         raise OrderImportError('Sipariş yılı 2000–2100 arasında olmalıdır.')
+    if reference_date is not None:
+        if not isinstance(reference_date, date) or not 2000 <= reference_date.year <= 2100:
+            raise OrderImportError('Referans tarihi geçersiz.')
+        if reference_date.month > 1 and reference_date.year >= 2100:
+            raise OrderImportError('Sipariş yılı 2000–2100 arasında olmalıdır.')
     workbook = Workbook()
     sheet = workbook.active
     sheet.title = 'SİPARİŞ ŞABLONU'
     thin = Side(style='thin', color='000000')
     grid_border = Border(left=thin, right=thin, top=thin, bottom=thin)
 
-    sheet['A1'] = f'{year} YILI'
-    sheet['A1'].font = Font(bold=True, size=11, color='000000')
-    sheet['A2'] = 'Day'
-    sheet['A2'].font = Font(bold=True, size=10, color='595959')
+    sheet['A1'] = 'Day'
+    sheet['A1'].font = Font(bold=True, size=10, color='595959')
 
-    header_row = 4
-    sheet.cell(header_row, 1, date(year, 1, 1))
+    header_row = 3
+    anchor_date = reference_date if reference_date is not None else date(year, 1, 1)
+    sheet.cell(header_row, 1, anchor_date)
     sheet.cell(header_row, 1).number_format = 'd.mm.yyyy'
     sheet.cell(header_row, 1).fill = PatternFill('solid', fgColor='FFFF00')
     sheet.cell(header_row, 1).font = Font(bold=True, color='000000')
     sheet.cell(header_row, 1).alignment = Alignment(horizontal='center', vertical='center')
     sheet.cell(header_row, 1).border = grid_border
 
-    months = ['Ocak', 'Şubat', 'Mart', 'Nisan', 'Mayıs', 'Haziran', 'Temmuz', 'Ağustos', 'Eylül', 'Ekim', 'Kasım', 'Aralık']
-    for column, month in enumerate(months, 2):
-        day_cell = sheet.cell(2, column, 0)
+    # Columns B..M stay aligned to Jan..Dec; each header cell carries an explicit month-year date
+    # (built-in mmm-yy) so December-to-January rollover stays seamless in one sheet.
+    for column, month_num in enumerate(range(1, 13), 2):
+        day_cell = sheet.cell(1, column, 0)
         day_cell.font = Font(size=10, color='595959')
         day_cell.alignment = Alignment(horizontal='right', vertical='center')
-        head_cell = sheet.cell(header_row, column, month)
+        if reference_date is not None:
+            col_year = reference_date.year + 1 if month_num < reference_date.month else reference_date.year
+        else:
+            col_year = year
+        head_cell = sheet.cell(header_row, column, date(col_year, month_num, 1))
+        head_cell.number_format = 'mmm-yy'
         head_cell.fill = PatternFill('solid', fgColor='FFFFFF')
         head_cell.font = Font(bold=True, color='000000')
         head_cell.alignment = Alignment(horizontal='center', vertical='center')
         head_cell.border = grid_border
 
-    # Exact row layout matching the approved Çubuk Filtre monthly sheet.
+    # Exact row layout matching the approved Çubuk Filtre monthly sheet (without HDEV 410-RBTR row).
     row_specs = [
-        ('410-RBTR', '5B9BD5', '000000', False, None),
-        ('501-RBTR', '70AD47', '000000', False, None),
-        ('481-HoP', '70AD47', '000000', False, None),
-        ('481-CtP/NaP', '70AD47', '000000', False, None),
-        ('003-RBCD', '70AD47', '000000', False, None),
-        ('001-RBCD', '70AD47', '000000', False, None),
-        ('001-NaP', '70AD47', '000000', False, None),
-        ('001-CtP', '70AD47', '000000', False, None),
-        ('424-HoP/CtP', '70AD47', '000000', False, None),
-        ('DRS Total', 'FFFFFF', '000000', True, lambda c: f'=SUM({c}6:{c}13)'),
-        ('309-RBTR', 'FF9900', '000000', False, None),
-        ('315-BaP', 'FF9900', '000000', False, None),
-        ('002-CtP', 'FF9900', '000000', False, None),
-        ('245-CtP', 'FF9900', '000000', False, None),
-        ('C100 - DRS', '595959', 'FFD966', False, lambda c: f'=ROUNDUP((({c}6+{c}9)*1.03)/15000,0)*15000'),
-        ('002 - DRS', '595959', 'FFD966', False, lambda c: f'=ROUNDUP(SUM({c}10:{c}12)*1.04/1000,0)*1000'),
-        ('081 - DRS', '595959', 'FFD966', False, lambda c: f'=ROUNDUP((({c}7+{c}8+{c}13)*1.04)/1000,0)*1100'),
-        ('ÇF Total', '1F3864', 'FFFFFF', True, lambda c: f'=SUM({c}15:{c}21)'),
-        ('Günlük Adet', '1F3864', 'FFFFFF', True, lambda c: f'=IF({c}2>0,ROUND({c}22/{c}2,0),0)'),
+        ('501-RBTR', 'B6F1A1', '000000', False, None),
+        ('481-HoP', 'B6F1A1', '000000', False, None),
+        ('481-CtP/NaP', 'B6F1A1', '000000', False, None),
+        ('003-RBCD', 'B6F1A1', '000000', False, None),
+        ('001-RBCD', 'B6F1A1', '000000', False, None),
+        ('001-NaP', 'B6F1A1', '000000', False, None),
+        ('001-CtP', 'B6F1A1', '000000', False, None),
+        ('424-HoP/CtP', 'B6F1A1', '000000', False, None),
+        ('DRS Total', '215968', 'FFFFFF', True, lambda c: f'=SUM({c}4:{c}11)'),
+        ('309-RBTR', 'FAC090', '000000', False, None),
+        ('315-BaP', 'FAC090', '000000', False, None),
+        ('002-CtP', 'FAC090', '000000', False, None),
+        ('245-CtP', 'FAC090', '000000', False, None),
+        ('C100 - DRS', '666666', 'FFE699', False, lambda c: f'=ROUNDUP((({c}4+{c}7)*1.03)/15000,0)*15000'),
+        ('002 - DRS', '666666', 'FFE699', False, lambda c: f'=ROUNDUP(SUM({c}8:{c}10)*1.04/1000,0)*1000'),
+        ('081 - DRS', '666666', 'FFE699', False, lambda c: f'=ROUNDUP((({c}5+{c}6+{c}11)*1.04)/1000,0)*1100'),
+        ('ÇF Total', '215968', 'FFFFFF', True, lambda c: f'=SUM({c}13:{c}19)'),
+        ('Günlük Adet', '215968', 'FFFFFF', True, lambda c: f'=IF({c}1>0,ROUND({c}20/{c}1,0),0)'),
     ]
 
     for row, (label, bg, fg, bold_row, formula_fn) in enumerate(row_specs, header_row + 1):
@@ -327,11 +489,11 @@ def build_filter_monthly_template(year):
             cell.alignment = Alignment(horizontal='right', vertical='center')
             cell.border = grid_border
 
-    sheet['A25'] = 'Yeşil: DRS kaynak adetleri. Turuncu: doğrudan ÇF ürünleri. Gri: hesaplanan DRS ürünleri. Mavi (410-RBTR): referans satır.'
-    sheet['A25'].font = Font(italic=True, size=9, color='595959')
+    sheet['A23'] = 'Yeşil: DRS kaynak adetleri. Turuncu: doğrudan ÇF ürünleri. Gri: hesaplanan DRS ürünleri.'
+    sheet['A23'].font = Font(italic=True, size=9, color='595959')
     sheet.column_dimensions['A'].width = 20
     for column in range(2, 14):
         sheet.column_dimensions[get_column_letter(column)].width = 13
-    sheet.freeze_panes = 'B5'
+    sheet.freeze_panes = 'B4'
     output = BytesIO(); workbook.save(output)
     return output.getvalue()

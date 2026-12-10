@@ -423,3 +423,67 @@ def test_cf_ms27_formula_and_manual_overrides_validate_and_reject_invalid():
         with pytest.raises(ValueError):
             validate_stock_planning(bad)
         assert bad == snap
+
+
+def test_cf_ms28_cross_year_monthly_state_validates_and_preserves_2026_baseline(tmp_path, monkeypatch):
+    from app import database
+    from app.config import settings
+    from app.production_area import production_area
+    monkeypatch.setitem(settings.__dict__, 'database_path', tmp_path / 'cross-year.sqlite')
+    token = production_area.set('cubuk-filtre')
+    try:
+        database.init_database()
+        seed = monthly_seed()
+        data = seed['monthlyCustomerDemand']
+        baseline = {
+            'year': 2026,
+            'snapshotDate': data['snapshotDate'],
+            'importedAt': data['importedAt'],
+            'shipmentsThrough': seed['orderImport']['shipmentsThrough'],
+            'handovers': deepcopy(data['handovers']),
+        }
+        seed['filterMonthlyDeliveryBaselines'] = [baseline]
+        data['deliveryBaseline'] = deepcopy(baseline)
+        kwargs = {'can_manage_settings': True, 'stock_planning_version': 1, 'monthly_planning_version': 1}
+        saved = database.save_planning_state(seed, **kwargs)
+
+        # Now upload a cross-year Dec 2026 -> Nov 2027 monthly source while preserving the 2026 baseline.
+        cross = deepcopy(saved['seed'])
+        c = cross['monthlyCustomerDemand']
+        c['months'] = ['2026-12', '2027-01', '2027-02', '2027-03', '2027-04', '2027-05', '2027-06', '2027-07', '2027-08', '2027-09', '2027-10', '2027-11']
+        c['startDate'] = '2026-12-10'
+        c['endDate'] = '2027-01-31'
+        c['importedAt'] = '2026-12-10T10:00:00Z'
+        cross['orderImport']['importedAt'] = c['importedAt']
+        # Keep carried-over 2026-10 handovers + new 2026-12 and 2027-01 (0) handovers.
+        extra_handovers = [
+            {'product': row['product'], 'month': m, 'quantity': 0}
+            for row in c['rows']
+            for m in ('2026-12', '2027-01')
+        ]
+        c['handovers'] = [*c['handovers'], *extra_handovers]
+        c['deliveryBaseline']['handovers'] = deepcopy(c['handovers'])
+        cross['filterMonthlyDeliveryBaselines'][0]['handovers'] = deepcopy(c['handovers'])
+        cross['filterMonthlyPlan'] = {
+            'sheetName': 'SİPARİŞ ŞABLONU',
+            'year': 2026,
+            'months': list(c['months']),
+            'workingDays': [26, 25] + [0] * 10,
+            'rows': [{'label': r['label'], 'product': r['product'], 'kind': r['kind'], 'quantities': list(r['quantities']), 'sourceRow': r['sourceRow']} for r in c['rows']],
+        }
+        saved = database.save_planning_state(cross, saved['updatedAt'], **kwargs)
+        assert saved['seed']['monthlyCustomerDemand']['months'][:2] == ['2026-12', '2027-01']
+        assert saved['seed']['monthlyCustomerDemand']['endDate'] == '2027-01-31'
+
+        # Dates outside the 12-month window (e.g. 2027-12-01) or non-consecutive months must reject.
+        out_of_range = deepcopy(saved['seed'])
+        out_of_range['monthlyCustomerDemand']['endDate'] = '2027-12-01'
+        with pytest.raises(ValueError):
+            validate_stock_planning(out_of_range)
+
+        bad_months = deepcopy(saved['seed'])
+        bad_months['monthlyCustomerDemand']['months'][1] = '2027-02'
+        with pytest.raises(ValueError):
+            validate_stock_planning(bad_months)
+    finally:
+        production_area.reset(token)

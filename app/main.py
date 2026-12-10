@@ -202,15 +202,27 @@ async def preview_order_import(file: UploadFile = File(...), monthly: bool = Fal
 
 
 @app.get("/api/order-imports/monthly-template")
-def get_filter_monthly_template(year: int = Query(...), _: CurrentUser = Depends(current_user)):
+def get_filter_monthly_template(
+    year: int = Query(...),
+    reference_date: str | None = Query(None),
+    _: CurrentUser = Depends(current_user),
+):
+    from datetime import date as date_cls
     from .filter_monthly_import import build_filter_monthly_template
     if production_area.get() != "cubuk-filtre":
         raise HTTPException(status_code=422, detail="Aylık şablon yalnız Çubuk Filtre alanındadır.")
+    ref_date = None
+    if reference_date is not None:
+        try:
+            ref_date = date_cls.fromisoformat(reference_date)
+        except ValueError:
+            raise HTTPException(status_code=422, detail="Referans tarihi geçersiz.") from None
     try:
-        content = build_filter_monthly_template(year)
+        content = build_filter_monthly_template(year, reference_date=ref_date)
     except OrderImportError as error:
         raise HTTPException(status_code=422, detail=str(error)) from error
-    return Response(content, media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", headers={"Content-Disposition": f'attachment; filename="siparis-sablonu-{year}.xlsx"'})
+    suffix = f"{ref_date.year}-{ref_date.year + 1}" if ref_date and ref_date.month > 1 else str(year)
+    return Response(content, media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", headers={"Content-Disposition": f'attachment; filename="siparis-sablonu-{suffix}.xlsx"'})
 
 
 @app.get("/api/order-imports/history")

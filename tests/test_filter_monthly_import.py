@@ -401,7 +401,8 @@ def test_cf_mi27_downloadable_blank_template_round_trips_all_sources_and_derived
     with pytest.raises(OrderImportError):build_filter_monthly_template(1999)
 
 
-def test_fb_template01_month_totals_include_each_group_once_and_year_is_first():
+def test_fb_template01_month_totals_include_each_group_once_and_hdev_row_removed():
+    from datetime import date, datetime
     from io import BytesIO
     from openpyxl import load_workbook
     from openpyxl.utils import get_column_letter
@@ -409,25 +410,118 @@ def test_fb_template01_month_totals_include_each_group_once_and_year_is_first():
     content = build_filter_monthly_template(2027)
     workbook = load_workbook(BytesIO(content))
     sheet = workbook.active
-    assert sheet['A1'].value == '2027 YILI'
-    assert sheet['A5'].value == '410-RBTR'
-    assert sheet['A14'].value == 'DRS Total'
-    assert sheet['A19'].value == 'C100 - DRS'
-    assert sheet['A20'].value == '002 - DRS'
-    assert sheet['A21'].value == '081 - DRS'
-    assert sheet['A22'].value == 'ÇF Total'
-    assert sheet['A23'].value == 'Günlük Adet'
+    assert sheet['A1'].value == 'Day'
+    assert isinstance(sheet['A3'].value, (date, datetime))
+    assert sheet['A3'].value.year == 2027 and sheet['A3'].value.month == 1 and sheet['A3'].value.day == 1
+    assert sheet['A4'].value == '501-RBTR'
+    assert all(sheet.cell(r, 1).value != '410-RBTR' for r in range(1, sheet.max_row + 1))
+    assert sheet['A12'].value == 'DRS Total'
+    assert sheet['A17'].value == 'C100 - DRS'
+    assert sheet['A18'].value == '002 - DRS'
+    assert sheet['A19'].value == '081 - DRS'
+    assert sheet['A20'].value == 'ÇF Total'
+    assert sheet['A21'].value == 'Günlük Adet'
+    assert '410-RBTR' not in (sheet['A23'].value or '')
+    assert sheet.freeze_panes == 'B4'
     for index in range(2, 14):
         col = get_column_letter(index)
-        assert sheet.cell(14, index).value == f'=SUM({col}6:{col}13)'
-        assert sheet.cell(22, index).value == f'=SUM({col}15:{col}21)'
-        # Independent monthly example: eight green DRS sources (rows 6-13), four orange direct products (rows 15-18).
-        for row in range(6, 14): sheet.cell(row, index, 100)
-        for row in range(15, 19): sheet.cell(row, index, 10)
-    # Distinct colors: blue (410-RBTR), green (DRS source), orange (direct), grey (derived DRS), dark navy (ÇF Total).
-    assert len({sheet['B5'].fill.fgColor.rgb, sheet['B6'].fill.fgColor.rgb, sheet['B15'].fill.fgColor.rgb, sheet['B19'].fill.fgColor.rgb, sheet['B22'].fill.fgColor.rgb}) == 5
+        head = sheet.cell(3, index)
+        assert isinstance(head.value, (date, datetime))
+        assert (head.value.year, head.value.month, head.value.day) == (2027, index - 1, 1)
+        assert head.number_format == 'mmm-yy'
+        assert sheet.cell(12, index).value == f'=SUM({col}4:{col}11)'
+        assert sheet.cell(20, index).value == f'=SUM({col}13:{col}19)'
+        assert sheet.cell(21, index).value == f'=IF({col}1>0,ROUND({col}20/{col}1,0),0)'
+        # Independent monthly example: eight green DRS sources (rows 4-11), four orange direct products (rows 13-16).
+        for row in range(4, 12): sheet.cell(row, index, 100)
+        for row in range(13, 17): sheet.cell(row, index, 10)
+    # Distinct refined color groups: soft green (DRS source), peach orange (direct), medium grey (derived DRS), deep teal (totals).
+    assert sheet['B4'].fill.fgColor.rgb.endswith('B6F1A1')
+    assert sheet['B12'].fill.fgColor.rgb.endswith('215968')
+    assert sheet['B13'].fill.fgColor.rgb.endswith('FAC090')
+    assert sheet['B17'].fill.fgColor.rgb.endswith('666666')
+    assert sheet['B20'].fill.fgColor.rgb.endswith('215968')
+    assert len({sheet['B4'].fill.fgColor.rgb, sheet['B13'].fill.fgColor.rgb, sheet['B17'].fill.fgColor.rgb, sheet['B20'].fill.fgColor.rgb}) == 4
     output = BytesIO(); workbook.save(output)
     result = parse_order_xlsx(output.getvalue(), allow_filter_monthly=True)
+    assert result['year'] == 2027
+    assert result['months'] == [f'2027-{m:02d}' for m in range(1, 13)]
     # 800 source pieces; 15,000 + 1,000 + 1,100 derived and 4 x 10 direct.
     assert sum(row['quantities'][0] for row in result['rows']) == 17140
     assert all(row['quantities'] == [row['quantities'][0]] * 12 for row in result['rows'])
+
+
+def test_fb_template02_cross_year_december_to_january_template_and_round_trip():
+    from datetime import date
+    from io import BytesIO
+    from openpyxl import load_workbook
+    from app.filter_monthly_import import build_filter_monthly_template
+    content = build_filter_monthly_template(2026, reference_date=date(2026, 12, 10))
+    workbook = load_workbook(BytesIO(content))
+    sheet = workbook.active
+    assert (sheet['A3'].value.year, sheet['A3'].value.month, sheet['A3'].value.day) == (2026, 12, 10)
+    # Columns B..L are Jan..Nov 2027, column M is Dec 2026.
+    assert (sheet['B3'].value.year, sheet['B3'].value.month) == (2027, 1)
+    assert (sheet['L3'].value.year, sheet['L3'].value.month) == (2027, 11)
+    assert (sheet['M3'].value.year, sheet['M3'].value.month) == (2026, 12)
+    # Populate Dec 2026 (col M) and Jan 2027 (col B) with distinct values.
+    sheet['M1'] = 26
+    sheet['B1'] = 25
+    sheet['M4'] = 412800   # 501-RBTR Dec 2026
+    sheet['M7'] = 16848    # 003-RBCD Dec 2026 -> C100 = 450,000
+    sheet['M13'] = 449280  # 309-RBTR Dec 2026
+    sheet['B4'] = 556800   # 501-RBTR Jan 2027
+    sheet['B7'] = 9828     # 003-RBCD Jan 2027 -> C100 = 585,000
+    sheet['B13'] = 483840  # 309-RBTR Jan 2027
+    output = BytesIO(); workbook.save(output)
+    result = parse_order_xlsx(output.getvalue(), allow_filter_monthly=True)
+    assert result['year'] == 2026
+    assert result['months'] == ['2026-12', '2027-01', '2027-02', '2027-03', '2027-04', '2027-05', '2027-06', '2027-07', '2027-08', '2027-09', '2027-10', '2027-11']
+    assert result['workingDays'][:3] == [26.0, 25.0, 0.0]
+    products = by_product(result)
+    assert products[C100]['quantities'][:3] == [450000, 585000, 0]
+    assert products[P309]['quantities'][:3] == [449280, 483840, 0]
+
+
+def test_fb_template03_text_month_year_headers_and_invalid_month_sets():
+    rows = monthly_rows()
+    del rows[6]  # No "2026 YILI" row needed when column headers carry month-year.
+    rows[8] = {
+        'A': '10.12.2026',
+        'B': 'Oca-27', 'C': 'Şub-27', 'D': 'Mar-27', 'E': 'Nis-27', 'F': 'May-27', 'G': 'Haz-27',
+        'H': 'Tem-27', 'I': 'Ağu-27', 'J': 'Eyl-27', 'K': 'Eki-27', 'L': 'Kas-27', 'M': 'Ara-26',
+    }
+    rows[2]['M'] = 26
+    rows[2]['B'] = 25
+    result = parse(rows)
+    assert result['year'] == 2026
+    assert result['months'][0] == '2026-12'
+    assert result['months'][1] == '2027-01'
+    assert result['workingDays'][:2] == [26.0, 25.0]
+    # Non-consecutive gap (Feb-26 between Jan-27 and Mar-27) must reject.
+    broken = {k: dict(v) for k, v in rows.items()}
+    broken[8]['C'] = 'Şub-26'
+    with pytest.raises(OrderImportError):
+        parse(broken)
+    # Duplicate month-year must reject.
+    dup = {k: dict(v) for k, v in rows.items()}
+    dup[8]['C'] = 'Oca-27'
+    with pytest.raises(OrderImportError):
+        parse(dup)
+
+
+def test_fb_template04_endpoint_accepts_reference_date():
+    from fastapi import HTTPException
+    from app import main
+    from app.production_area import production_area
+    token = production_area.set('cubuk-filtre')
+    try:
+        response = main.get_filter_monthly_template(year=2026, reference_date='2026-12-10', _=None)
+        assert response.headers['Content-Disposition'] == 'attachment; filename="siparis-sablonu-2026-2027.xlsx"'
+        parsed = parse_order_xlsx(response.body, allow_filter_monthly=True)
+        assert parsed['months'][0] == '2026-12' and parsed['months'][1] == '2027-01'
+        with pytest.raises(HTTPException) as err:
+            main.get_filter_monthly_template(year=2026, reference_date='invalid-date', _=None)
+        assert err.value.status_code == 422
+    finally:
+        production_area.reset(token)

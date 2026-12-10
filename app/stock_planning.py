@@ -80,11 +80,14 @@ def validate_stock_planning(seed):
                     raise ValueError("Stok kaynak grubu / ürünü geçersiz.")
                 validate_cpm_provenance(prov)
     if seed.get("filterMonthlyPlan") is not None:
+        from .filter_monthly_state import resolve_filter_monthly_months
         plan = seed["filterMonthlyPlan"]
         twelve = lambda values: isinstance(values, list) and len(values) == 12
         if area != "cubuk-filtre" or not isinstance(plan, dict) or type(plan.get("year")) is not int or not 2000 <= plan["year"] <= 2100 or not twelve(plan.get("workingDays")) \
                 or any(type(days) not in (int, float) or not 0 <= days <= 31 or (days * 2) % 1 for days in plan["workingDays"]):
             raise ValueError("Çalışma Günleri yılı / iş günleri geçersiz.")
+        if plan.get("months") is not None:
+            resolve_filter_monthly_months(plan)
         rows = plan.get("rows")
         if not isinstance(rows, list) or not 0 < len(rows) <= 60 or any(
                 not isinstance(row, dict) or row.get("product") not in products or row.get("kind") not in ("internal", "external")

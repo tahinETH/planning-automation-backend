@@ -4333,6 +4333,18 @@ function calculateDeliveryDeduction(input) {
 function assertFilterMonthlyPlan(plan, known) {
   const twelve = (values) => Array.isArray(values) && values.length === 12;
   if (!Number.isInteger(plan.year) || plan.year < 2e3 || plan.year > 2100 || !twelve(plan.workingDays) || plan.workingDays.some((days) => !(days >= 0 && days <= 31) || days * 2 % 1 !== 0)) throw new Error("\xC7al\u0131\u015Fma G\xFCnleri: y\u0131l veya ayl\u0131k i\u015F g\xFCn\xFC ge\xE7ersiz.");
+  if (plan.months !== void 0) {
+    if (!twelve(plan.months) || plan.months.some((month) => typeof month !== "string" || !/^\d{4}-(0[1-9]|1[0-2])$/.test(month))) {
+      throw new Error("\xC7al\u0131\u015Fma G\xFCnleri: ay ba\u015Fl\u0131klar\u0131 ge\xE7ersiz.");
+    }
+    const startYear = Number(plan.months[0].slice(0, 4)), startMonth = Number(plan.months[0].slice(5, 7));
+    if (startYear !== plan.year || startYear < 2e3 || startYear > 2100) throw new Error("\xC7al\u0131\u015Fma G\xFCnleri: ay ba\u015Fl\u0131\u011F\u0131 y\u0131l\u0131 ge\xE7ersiz.");
+    for (let i = 0; i < 12; i++) {
+      const total = startYear * 12 + (startMonth - 1) + i;
+      const expected = `${String(Math.floor(total / 12)).padStart(4, "0")}-${String(total % 12 + 1).padStart(2, "0")}`;
+      if (plan.months[i] !== expected || Math.floor(total / 12) > 2100) throw new Error("\xC7al\u0131\u015Fma G\xFCnleri: aylar ard\u0131\u015F\u0131k 12 ay olmal\u0131d\u0131r.");
+    }
+  }
   if (!Array.isArray(plan.rows) || !plan.rows.length || plan.rows.length > 60) throw new Error("\xC7al\u0131\u015Fma G\xFCnleri: \xFCr\xFCn sat\u0131r\u0131 bulunamad\u0131.");
   for (const row of plan.rows) {
     if (!known.has(row.product) || !["internal", "external"].includes(row.kind) || !twelve(row.quantities) || row.quantities.some((n) => !Number.isSafeInteger(n) || n < 0)) throw new Error(`\xC7al\u0131\u015Fma G\xFCnleri: ${row.label || "sat\u0131r"} \xFCr\xFCn\xFC, t\xFCr\xFC veya ayl\u0131k adedi ge\xE7ersiz.`);
@@ -4341,6 +4353,18 @@ function assertFilterMonthlyPlan(plan, known) {
 
 // lib/filter-monthly-demand.ts
 var FILTER_315 = "F.00V.P01.315";
+function filterMonthlyMonths(plan) {
+  if (Array.isArray(plan.months) && plan.months.length === 12) return plan.months;
+  return Array.from({ length: 12 }, (_, index) => `${plan.year}-${String(index + 1).padStart(2, "0")}`);
+}
+function filterMonthlyDateBounds(months) {
+  const firstMonth = months[0];
+  const lastMonth = months[months.length - 1];
+  const lastYear = Number(lastMonth.slice(0, 4));
+  const lastMonthNum = Number(lastMonth.slice(5, 7));
+  const lastDay = new Date(Date.UTC(lastYear, lastMonthNum, 0)).toISOString().slice(0, 10);
+  return { first: `${firstMonth}-01`, last: lastDay };
+}
 var FILTER_EXPECTED_GOOD_PERCENT = { "F.00V.P01.309": 96, [FILTER_315]: 96 };
 var integer = (n) => Number.isSafeInteger(n) && n >= 0;
 var dateValid = (s) => typeof s === "string" && /^\d{4}-\d{2}-\d{2}$/.test(s) && Number.isFinite(Date.parse(s)) && new Date(s).toISOString().slice(0, 10) === s;
@@ -4427,7 +4451,9 @@ function promoteFilterMonthlyEvidence(seed) {
 function buildFilterMonthlyOrders(seed, data) {
   if (seed.productionArea !== "cubuk-filtre" || data.format !== "filter-monthly") throw new Error("Ayl\u0131k dosya yaln\u0131z \xC7ubuk Filtre alan\u0131na uygulanabilir.");
   assertFilterMonthlyPlan(data, new Set(seed.products.map((p) => p.product)));
-  if (![data.startDate, data.endDate, data.snapshotDate].every(dateValid) || data.startDate > data.endDate || data.startDate.slice(0, 4) !== String(data.year) || data.endDate.slice(0, 4) !== String(data.year)) throw new Error("Ayl\u0131k sipari\u015F tarihlerini ve y\u0131l\u0131 kontrol edin.");
+  const planMonths = filterMonthlyMonths(data);
+  const { first, last } = filterMonthlyDateBounds(planMonths);
+  if (![data.startDate, data.endDate, data.snapshotDate].every(dateValid) || data.startDate > data.endDate || data.startDate < first || data.endDate > last) throw new Error("Ayl\u0131k sipari\u015F tarihlerini ve y\u0131l\u0131 kontrol edin.");
   if (!Array.isArray(data.handovers) || data.handovers.length > 720 || !Array.isArray(data.exceptions) || data.exceptions.length > 1e3) throw new Error("Teslimat veya tarihli ihtiya\xE7 listesi ge\xE7ersiz.");
   const products = new Set(data.rows.map((r) => r.product));
   if (products.size !== data.rows.length) throw new Error("Ayl\u0131k \xFCr\xFCn tekrarl\u0131.");
@@ -4437,10 +4463,11 @@ function buildFilterMonthlyOrders(seed, data) {
       recalculateFilterMonthlyRows([row]);
     }
   }
+  const allowedYears = new Set(planMonths.map((month) => month.slice(0, 4)));
   const handovers = /* @__PURE__ */ new Map();
   for (const h of data.handovers) {
     const key = `${h.product}:${h.month}`;
-    if (!products.has(h.product) || !/^\d{4}-(0[1-9]|1[0-2])$/.test(h.month) || h.month.slice(0, 4) !== String(data.year) || !integer(h.quantity) || handovers.has(key) || h.quantity > 0 && h.month > data.snapshotDate.slice(0, 7)) throw new Error("Teslim edilen adet, ay veya \xFCr\xFCn ge\xE7ersiz / tekrarl\u0131.");
+    if (!products.has(h.product) || !/^\d{4}-(0[1-9]|1[0-2])$/.test(h.month) || !allowedYears.has(h.month.slice(0, 4)) || !integer(h.quantity) || handovers.has(key) || h.quantity > 0 && h.month > data.snapshotDate.slice(0, 7)) throw new Error("Teslim edilen adet, ay veya \xFCr\xFCn ge\xE7ersiz / tekrarl\u0131.");
     handovers.set(key, h.quantity);
   }
   if (data.openingStock) {
@@ -4459,8 +4486,8 @@ function buildFilterMonthlyOrders(seed, data) {
   }
   const rows = [];
   const dailyRows = [];
-  for (const row of data.rows) for (let m = 0; m < 12; m++) {
-    const month = `${data.year}-${String(m + 1).padStart(2, "0")}`;
+  for (const row of data.rows) for (let m = 0; m < planMonths.length; m++) {
+    const month = planMonths[m];
     if (month < data.startDate.slice(0, 7) || month > data.endDate.slice(0, 7)) continue;
     const ordered = row.quantities[m], key = `${row.product}:${month}`;
     if (ordered > 0 && month <= data.snapshotDate.slice(0, 7) && !handovers.has(key)) throw new Error(`${row.label} ${month}: tamamlanan teslimat\u0131 girin; yoksa 0 ile do\u011Frulay\u0131n.`);
@@ -4472,7 +4499,8 @@ function buildFilterMonthlyOrders(seed, data) {
     if (!integer(assigned) || assigned > remaining) throw new Error(`${row.label} ${month}: tarihli adet ayl\u0131k kalan ihtiyac\u0131 a\u015F\u0131yor.`);
     dailyRows.push(...exceptions.filter((e) => e.quantity > 0));
     const days = [];
-    const end = Math.min(serial(data.endDate), serial(new Date(Date.UTC(data.year, m + 1, 0)).toISOString().slice(0, 10)));
+    const monthYear = Number(month.slice(0, 4)), monthNum = Number(month.slice(5, 7));
+    const end = Math.min(serial(data.endDate), serial(new Date(Date.UTC(monthYear, monthNum, 0)).toISOString().slice(0, 10)));
     for (let day = Math.max(serial(`${month}-01`), serial(data.startDate)); day <= end; day++) {
       const date = iso(day);
       if (exceptions.some((e) => e.date === date)) continue;
@@ -17114,10 +17142,12 @@ function defaultPlanRunShortagePolicy(seed) {
   return seed.productionArea === "cubuk-filtre" ? { enabled: true, thresholdPercent: 0 } : { enabled: false, thresholdPercent: 50 };
 }
 function planRunDeliveryHistory(seed) {
-  const year = seed.monthlyCustomerDemand?.year;
-  return year === void 0 ? seed.productionHistory : seed.productionHistory?.filter((entry) => {
+  const monthly = seed.monthlyCustomerDemand;
+  if (!monthly) return seed.productionHistory;
+  const coveredMonths = new Set(filterMonthlyMonths(monthly));
+  return seed.productionHistory?.filter((entry) => {
     const instant = effectiveDeliveryTimestamp(entry);
-    return instant && factoryDateInput(instant).startsWith(`${year}-`);
+    return instant && coveredMonths.has(factoryDateInput(instant).slice(0, 7));
   });
 }
 function preparePlanRun(seed, request, createdAt = (/* @__PURE__ */ new Date()).toISOString(), options) {
