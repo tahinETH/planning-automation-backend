@@ -7,9 +7,11 @@ import json
 
 from fastapi import APIRouter, Depends, Header, HTTPException, Request, Response
 from pydantic import ValidationError
+from starlette.concurrency import run_in_threadpool
 
 from ..auth import CurrentUser, current_user
 from ..production_area import production_area
+from .auto_sync import sync_planning_state_from_cpm_snapshot
 from .config import (
     CpmError,
     SUPPORTED_CPM_AREAS,
@@ -67,6 +69,8 @@ def cpm_status(response: Response, _: CurrentUser = Depends(current_user)):
                 "nextScheduledAt": None,
                 "lastError": None,
             },
+            "serverAutoSync": False,
+            "lastAutoSync": None,
         }
     try:
         return get_status(config, area)
@@ -160,7 +164,14 @@ async def cpm_collector_ingest(
             payload = CpmPistonSnapshotPayload.model_validate_json(raw_body)
         except ValidationError as exc:
             raise HTTPException(status_code=422, detail=json.loads(exc.json())) from exc
-        return ingest_snapshot(config, payload)
+        ingested = ingest_snapshot(config, payload)
+        auto_sync = await run_in_threadpool(
+            sync_planning_state_from_cpm_snapshot,
+            config,
+            payload,
+            ingested["snapshotId"],
+        )
+        return {**ingested, "autoSync": auto_sync}
     except CpmError as exc:
         raise _handle_cpm_error(exc) from exc
 

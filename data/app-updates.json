@@ -1,5 +1,13 @@
 [
   {
+    "id": "2026-12-11-cpm-otomatik-esitleme-ve-ortak-veri-duzeltmesi",
+    "title": "CPM otomatik eşitlemesi merkezi hale getirildi ve ortak veri çakışma döngüsü giderildi",
+    "bullets": [
+      "Canlı CPM verisi geldiğinde Torna, sonraki prosesler, yarı mamül ve hammadde stokları artık her açık tarayıcıdan ayrı ayrı değil tek seferde doğrudan ortak planda eşitlenir; böylece aynı anda çalışan kullanıcılar arasında gereksiz çakışmalar oluşmaz. Ayrıca Ortak veriyi yükle seçildiğinde eski bekleyen kayıt işareti temizlenir ve Staging veri yenileme penceresi takılmadan açılır."
+    ],
+    "created_at": "2026-12-11T12:30:00Z"
+  },
+  {
     "id": "2026-12-10-cubuk-filtre-siparis-sablonu-yil-gecisi",
     "title": "Çubuk Filtre sipariş şablonu yıl geçişine ve yeni düzene göre güncellendi",
     "bullets": [

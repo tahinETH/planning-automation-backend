@@ -432,6 +432,8 @@ def production_command(value, user):
             if "planNeedsRecalculation" in delta.get("remove", []):
                 raise HTTPException(422, "Pasif atama girdileri geçersiz.")
             assert_shared_inputs_only(current["seed"], apply_delta(current["seed"], delta), user.is_admin)
+        if value["command"]["kind"] == "syncCpmRawMaterials" and not user.is_admin:
+            raise HTTPException(403, "Hammadde stoklarını yalnız yönetici güncelleyebilir.")
         db.execute("INSERT OR IGNORE INTO production_opening VALUES(?,?,?,?,?)", ("default", now_iso(), current["updatedAt"], current["stateHash"], json.dumps(current["seed"])))
         accepted = run_domain({"action": "command", "seed": current["seed"], "command": value["command"], "expectedBasis": value["expectedBasis"]})
         if value["command"]["kind"] == "recordManualArchiveReceipt":
@@ -465,7 +467,7 @@ def production_command(value, user):
         return {"current": _world_reply(saved, value.get("responseMode")), "requestId": value["requestId"], "appliedRevision": saved["updatedAt"], "replayed": False}
 
 
-PLAN_NEUTRAL_COMMANDS = {"saveJourneyNote", "setMachineQueueLock", "setAllMachineQueueLocks"}
+PLAN_NEUTRAL_COMMANDS = {"saveJourneyNote", "setMachineQueueLock", "setAllMachineQueueLocks", "syncCpmRawMaterials"}
 DOWNSTREAM_PROGRESS_COMMANDS = {
     "beginDownstreamCurrentJob",
     "saveDownstreamCurrentJob",
@@ -481,7 +483,7 @@ def _command_is_plan_neutral(row) -> bool:
     kind = row["kind"]
     if kind in PLAN_NEUTRAL_COMMANDS:
         return True
-    if kind not in DOWNSTREAM_PROGRESS_COMMANDS:
+    if kind not in DOWNSTREAM_PROGRESS_COMMANDS and kind != "cpmServerAutoSync":
         return False
     try:
         changes = json.loads(row["changes_json"] or "{}")
@@ -498,6 +500,8 @@ def _command_is_plan_neutral(row) -> bool:
     if (set(set_fields) | removed_fields | array_fields) & PLAN_AFFECTING_FIELDS:
         return False
     args = command.get("args") if isinstance(command.get("args"), list) else []
+    if kind == "cpmServerAutoSync" and command.get("planNeutral") is False:
+        return False
     if kind == "finishWipOperation" and args and isinstance(args[0], dict):
         payload = args[0]
         if payload.get("remainderAction") == "scrap" or payload.get("countCorrectionReason"):
