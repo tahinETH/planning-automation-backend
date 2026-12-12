@@ -649,5 +649,44 @@ def test_cf_ms30_cross_year_monthly_state_validates_and_preserves_2026_baseline(
         bad_months['monthlyCustomerDemand']['months'][1] = '2027-02'
         with pytest.raises(ValueError):
             validate_stock_planning(bad_months)
+
+        # Updating snapshotDate + importedAt + shipmentsThrough in manualDeliveryMode=True must persist via save_planning_state
+        manual_update = deepcopy(saved['seed'])
+        mu = manual_update['monthlyCustomerDemand']
+        mu['manualDeliveryMode'] = True
+        mu['snapshotDate'] = '2026-12-12'
+        mu['importedAt'] = '2026-12-12T07:26:51.000Z'
+        manual_update['orderImport']['importedAt'] = mu['importedAt']
+        manual_update['orderImport']['shipmentsThrough'] = mu['importedAt']
+        mu['deliveryBaseline'] = {
+            'year': 2026,
+            'snapshotDate': '2026-12-12',
+            'importedAt': mu['importedAt'],
+            'shipmentsThrough': mu['importedAt'],
+            'handovers': deepcopy(mu['handovers']),
+        }
+        manual_update['filterMonthlyDeliveryBaselines'] = [deepcopy(mu['deliveryBaseline'])]
+        saved_manual = database.save_planning_state(manual_update, saved['updatedAt'], **kwargs)
+        assert saved_manual['seed']['monthlyCustomerDemand']['snapshotDate'] == '2026-12-12'
+        assert saved_manual['seed']['monthlyCustomerDemand']['manualDeliveryMode'] is True
+
+        # Strict mode (manualDeliveryMode=False) must still reject changing snapshotDate / importedAt on the saved baseline
+        strict_change = deepcopy(saved_manual['seed'])
+        sc = strict_change['monthlyCustomerDemand']
+        sc['manualDeliveryMode'] = False
+        sc['snapshotDate'] = '2026-12-11'
+        sc['importedAt'] = '2026-12-12T08:00:00.000Z'
+        strict_change['orderImport']['importedAt'] = sc['importedAt']
+        strict_change['orderImport']['shipmentsThrough'] = '2026-12-11T20:59:59.999Z'
+        sc['deliveryBaseline'] = {
+            'year': 2026,
+            'snapshotDate': '2026-12-11',
+            'importedAt': sc['importedAt'],
+            'shipmentsThrough': '2026-12-11T20:59:59.999Z',
+            'handovers': deepcopy(sc['handovers']),
+        }
+        strict_change['filterMonthlyDeliveryBaselines'] = [deepcopy(sc['deliveryBaseline'])]
+        with pytest.raises(ValueError, match='Kayıtlı teslimat kesimi korunmalıdır'):
+            database.save_planning_state(strict_change, saved_manual['updatedAt'], **kwargs)
     finally:
         production_area.reset(token)

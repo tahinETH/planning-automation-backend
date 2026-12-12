@@ -786,7 +786,7 @@ def save_planning_state(
         previous_monthly=(current['seed'].get('monthlyCustomerDemand') or {}) if current else {}
         next_monthly=seed.get('monthlyCustomerDemand') or {}
         manual_delivery_mode = bool(next_monthly.get('manualDeliveryMode'))
-        excluded_baseline_keys = {'handovers', 'snapshotDate', 'shipmentsThrough'} if manual_delivery_mode else {'handovers'}
+        excluded_baseline_keys = {'handovers', 'snapshotDate', 'shipmentsThrough', 'importedAt'} if manual_delivery_mode else {'handovers'}
         if current and current['seed'].get('filterMonthlyDeliveryBaselines'):
             prior_baselines=current['seed']['filterMonthlyDeliveryBaselines']
             incoming_baselines=seed.get('filterMonthlyDeliveryBaselines',prior_baselines)
