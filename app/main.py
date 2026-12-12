@@ -15,7 +15,7 @@ from starlette.middleware.gzip import GZipMiddleware
 from fastapi.responses import FileResponse, StreamingResponse, Response
 
 from .production_area import ProductionAreaMiddleware, production_area, area_available
-from .auth import CurrentUser, create_test_session, current_user, require_admin, require_area_writer
+from .auth import CurrentUser, create_test_session, current_user, require_admin, require_area_writer, effective_area_roles, resolve_role
 from .config import settings
 from .database import PlanningStateConflict, ProtectedSettingsChange, all_app_updates, all_feedback, app_update_record, connection, demand_import_history, feedback_record, init_database, list_app_user_area_roles, now_iso, order_details, planning_state, planning_state_history, production_archive_history, revisions, save_demand_import_history, save_planning_state, set_app_user_area_role
 from .database import planning_history_summaries, planning_history_detail, revision_summaries, revision_detail
@@ -92,27 +92,37 @@ def me(user: CurrentUser = Depends(current_user)):
         "role": user.role,
         "readOnly": user.read_only,
         "areaRoles": user.area_roles,
-        "readOnlyAreas": sorted(area for area, role in user.area_roles.items() if role == "readonly"),
+        "readOnlyAreas": sorted(area for area, role in user.area_roles.items() if role == "viewer"),
         "productionDateCorrectionVersion": 1,
         "availableAreas": [area for area in ("torna", "cubuk-filtre") if area_available(area)],
     }
 
 
+def area_role_items():
+    items = list_app_user_area_roles()
+    for item in items:
+        base = resolve_role("", None, item.pop("baseRole"))
+        item["roles"] = effective_area_roles(base, item["roles"])
+    return items
+
+
 @app.get("/api/admin/area-roles")
 def get_admin_area_roles(_: CurrentUser = Depends(require_admin)):
-    return {"items": list_app_user_area_roles()}
+    return {"items": area_role_items()}
 
 
 @app.put("/api/admin/area-roles")
-def put_admin_area_role(payload: dict[str, Any] = Body(...), _: CurrentUser = Depends(require_admin)):
-    email = str(payload.get("email") or "").strip()
-    area = str(payload.get("area") or "").strip()
-    role = payload.get("role")
+def put_admin_area_role(payload: dict[str, Any] = Body(...), user: CurrentUser = Depends(require_admin)):
+    email = str(payload.get("email") or "").strip().lower()
+    if email == user.email.lower():
+        raise HTTPException(422, "Yönetici her iki alanda da tam yetkilidir.")
+    if set(payload) != {"email", "assignment"}:
+        raise HTTPException(422, "Tek bir planlama yetkisi seçin.")
     try:
-        roles = set_app_user_area_role(email, area, None if role in (None, "", "default") else str(role))
+        set_app_user_area_role(email, payload["assignment"])
     except ValueError as error:
         raise HTTPException(status_code=422, detail=str(error)) from error
-    return {"email": email.lower(), "roles": roles, "items": list_app_user_area_roles()}
+    return {"items": area_role_items()}
 
 
 @app.get("/api/app-updates")
@@ -138,7 +148,7 @@ def create_app_update(payload: AppUpdateCreate, _: CurrentUser = Depends(require
 
 
 @app.post("/api/app-updates/{update_id}/seen")
-def mark_app_update_seen(update_id: str, _: CurrentUser = Depends(current_user)):
+def mark_app_update_seen(update_id: str, _: CurrentUser = Depends(require_area_writer)):
     with connection(shared=True) as db:
         record = app_update_record(db, update_id)
         if record is None:
@@ -179,7 +189,7 @@ def get_orders(_: CurrentUser = Depends(current_user)):
 
 
 @app.put("/api/orders")
-def put_orders(payload: list[dict[str, Any]], _: CurrentUser = Depends(current_user)):
+def put_orders(payload: list[dict[str, Any]], _: CurrentUser = Depends(require_area_writer)):
     raise HTTPException(409, "Sipariş değişikliğini sürüm kontrolüyle ortak girdilerden kaydedin.")
 
 
@@ -700,7 +710,7 @@ def get_revision_detail(record_id: str, _: CurrentUser = Depends(current_user)):
 
 
 @app.post("/api/revisions", status_code=201)
-def post_revision(payload: RevisionPayload, _: CurrentUser = Depends(current_user)):
+def post_revision(payload: RevisionPayload, _: CurrentUser = Depends(require_area_writer)):
     raise HTTPException(409, "Resmi sipariş revizyonu için üretim komutunu kullanın. Kişisel öneriyi taslakta kaydedin.")
 
 
@@ -710,7 +720,7 @@ def get_feedbacks(_: CurrentUser = Depends(current_user)):
 
 
 @app.post("/api/feedbacks", status_code=201)
-def create_feedback(payload: FeedbackCreate, user: CurrentUser = Depends(current_user)):
+def create_feedback(payload: FeedbackCreate, user: CurrentUser = Depends(require_area_writer)):
     from . import request_receipts
     feedback_id, timestamp = str(uuid.uuid4()), now_iso()
     identity = payload.model_dump(exclude={"requestId"})
@@ -726,7 +736,7 @@ def create_feedback(payload: FeedbackCreate, user: CurrentUser = Depends(current
 
 
 @app.patch("/api/feedbacks/{feedback_id}")
-def update_feedback(feedback_id: str, payload: FeedbackUpdate, _: CurrentUser = Depends(current_user)):
+def update_feedback(feedback_id: str, payload: FeedbackUpdate, _: CurrentUser = Depends(require_area_writer)):
     with connection(shared=True) as db:
         db.execute("BEGIN IMMEDIATE")
         current = require_feedback(db, feedback_id)
@@ -741,7 +751,7 @@ def update_feedback(feedback_id: str, payload: FeedbackUpdate, _: CurrentUser = 
 
 
 @app.post("/api/feedbacks/{feedback_id}/comments", status_code=201)
-def create_comment(feedback_id: str, payload: CommentCreate, user: CurrentUser = Depends(current_user)):
+def create_comment(feedback_id: str, payload: CommentCreate, user: CurrentUser = Depends(require_area_writer)):
     comment_id, timestamp = str(uuid.uuid4()), now_iso()
     with connection(shared=True) as db:
         require_feedback(db, feedback_id)
@@ -752,7 +762,7 @@ def create_comment(feedback_id: str, payload: CommentCreate, user: CurrentUser =
 
 
 @app.patch("/api/comments/{comment_id}")
-def update_comment(comment_id: str, payload: CommentUpdate, _: CurrentUser = Depends(current_user)):
+def update_comment(comment_id: str, payload: CommentUpdate, _: CurrentUser = Depends(require_area_writer)):
     with connection(shared=True) as db:
         row = db.execute("SELECT feedback_id FROM feedback_comments WHERE id=?", (comment_id,)).fetchone()
         if row is None:
@@ -764,7 +774,7 @@ def update_comment(comment_id: str, payload: CommentUpdate, _: CurrentUser = Dep
 
 
 @app.post("/api/feedbacks/{feedback_id}/attachments", status_code=201)
-async def upload_attachments(feedback_id: str, files: list[UploadFile] = File(...), requestId: str | None = Query(default=None, min_length=1, max_length=128), user: CurrentUser = Depends(current_user)):
+async def upload_attachments(feedback_id: str, files: list[UploadFile] = File(...), requestId: str | None = Query(default=None, min_length=1, max_length=128), user: CurrentUser = Depends(require_area_writer)):
     with connection(shared=True) as db:
         require_feedback(db, feedback_id)
     prepared = []
@@ -839,7 +849,7 @@ def attachment_content(attachment_id: str, _: CurrentUser = Depends(current_user
 
 
 @app.delete("/api/attachments/{attachment_id}")
-def delete_attachment(attachment_id: str, _: CurrentUser = Depends(current_user)):
+def delete_attachment(attachment_id: str, _: CurrentUser = Depends(require_area_writer)):
     with connection(shared=True) as db:
         row = db.execute("SELECT feedback_id,storage_key FROM feedback_attachments WHERE id=?", (attachment_id,)).fetchone()
         if row is None:

@@ -239,7 +239,7 @@ def test_cpm_routes_require_authentication_and_respect_disabled_default(monkeypa
     assert resp.status_code == 200
     assert resp.headers.get("cache-control") == "no-store"
     assert resp.json()["enabled"] is False
-    assert client.post("/api/cpm/refresh-request", headers=_auth_headers()).status_code == 503
+    assert client.post("/api/cpm/refresh-request", headers=_auth_headers("planner")).status_code == 503
 
 
 def test_collector_token_auth_rejects_missing_wrong_or_browser_jwt(cpm_env):
@@ -310,7 +310,7 @@ def test_on_demand_refresh_request_errors_when_offline_or_vpn_closed_and_complet
     collector_headers = {"X-CPM-Collector-Token": "test-collector-secret-token"}
 
     # Offline collector -> immediate 503 error
-    offline_req = client.post("/api/cpm/refresh-request", headers=_auth_headers())
+    offline_req = client.post("/api/cpm/refresh-request", headers=_auth_headers("planner"))
     assert offline_req.status_code == 503
     assert offline_req.json()["detail"]["code"] == "collector-offline"
 
@@ -328,7 +328,7 @@ def test_on_demand_refresh_request_errors_when_offline_or_vpn_closed_and_complet
     assert hb_vpn_closed.status_code == 200
     assert hb_vpn_closed.json()["pendingRequest"] is None
 
-    vpn_req = client.post("/api/cpm/refresh-request", headers=_auth_headers())
+    vpn_req = client.post("/api/cpm/refresh-request", headers=_auth_headers("planner"))
     assert vpn_req.status_code == 503
     assert vpn_req.json()["detail"]["code"] == "vpn-disconnected"
 
@@ -348,14 +348,14 @@ def test_on_demand_refresh_request_errors_when_offline_or_vpn_closed_and_complet
     assert hb_online.json()["pendingRequest"] is None
 
     # Now on-demand refresh succeeds and queues pending request
-    req1 = client.post("/api/cpm/refresh-request", headers=_auth_headers())
+    req1 = client.post("/api/cpm/refresh-request", headers=_auth_headers("planner"))
     assert req1.status_code == 200
     req_id = req1.json()["requestId"]
     assert req1.json()["status"] == "pending"
     assert req1.json()["deduplicated"] is False
 
     # Rapid second click deduplicates to same pending request
-    req2 = client.post("/api/cpm/refresh-request", headers=_auth_headers())
+    req2 = client.post("/api/cpm/refresh-request", headers=_auth_headers("planner"))
     assert req2.status_code == 200
     assert req2.json()["requestId"] == req_id
     assert req2.json()["deduplicated"] is True
@@ -398,7 +398,7 @@ def test_cpm_telegram_alerts_respect_cooldown_and_send_single_recovery(cpm_env, 
     collector_headers = {"X-CPM-Collector-Token": "test-collector-secret-token"}
 
     # Unconfigured by default -> no alert dispatched
-    assert client.post("/api/cpm/refresh-request", headers=_auth_headers()).status_code == 503
+    assert client.post("/api/cpm/refresh-request", headers=_auth_headers("planner")).status_code == 503
     assert sent == []
 
     # Enable Telegram env vars
@@ -407,12 +407,12 @@ def test_cpm_telegram_alerts_respect_cooldown_and_send_single_recovery(cpm_env, 
     monkeypatch.setenv("CPM_ALERT_COOLDOWN_SECONDS", "1800")
 
     # Offline refresh error -> sends 1 alert
-    assert client.post("/api/cpm/refresh-request", headers=_auth_headers()).status_code == 503
+    assert client.post("/api/cpm/refresh-request", headers=_auth_headers("planner")).status_code == 503
     assert len(sent) == 1
     assert "collector-offline" in sent[0][2]
 
     # Repeated identical error within cooldown -> suppressed (no spam)
-    assert client.post("/api/cpm/refresh-request", headers=_auth_headers()).status_code == 503
+    assert client.post("/api/cpm/refresh-request", headers=_auth_headers("planner")).status_code == 503
     assert len(sent) == 1
 
     # Different error (scheduled 15m failure) -> notifies
@@ -477,14 +477,14 @@ def test_cpm_ingest_leaves_operational_planning_database_unchanged_and_rejects_a
     assert client.post("/api/cpm/collector/ingest", json=_sample_piston_payload(), headers=collector_headers).status_code == 200
     assert client.get("/api/cpm/piston/latest", headers=_auth_headers()).status_code == 200
     # Offline refresh returns 503 without touching operational DB
-    assert client.post("/api/cpm/refresh-request", headers=_auth_headers()).status_code == 503
+    assert client.post("/api/cpm/refresh-request", headers=_auth_headers("planner")).status_code == 503
     # Online refresh returns 200 without touching operational DB
     assert client.post(
         "/api/cpm/collector/heartbeat",
         json={"collectorId": "mac-vpn-collector", "area": "torna", "vpnConnected": True, "intervalSeconds": 900},
         headers=collector_headers,
     ).status_code == 200
-    assert client.post("/api/cpm/refresh-request", headers=_auth_headers()).status_code == 200
+    assert client.post("/api/cpm/refresh-request", headers=_auth_headers("planner")).status_code == 200
 
     after_state = client.get("/api/planning-state", headers=_auth_headers()).text
     assert after_state == before_state
@@ -757,7 +757,7 @@ def test_collector_status_prefers_online_connected_collector_over_disconnected_p
     assert status["collector"]["lastError"] is None
 
     # On-demand refresh must succeed (not fail with vpn-disconnected)
-    refresh = client.post("/api/cpm/refresh-request", headers=_auth_headers())
+    refresh = client.post("/api/cpm/refresh-request", headers=_auth_headers("planner"))
     assert refresh.status_code == 200, refresh.text
     assert refresh.json()["status"] == "pending"
     assert refresh.json()["vpnConnected"] is True

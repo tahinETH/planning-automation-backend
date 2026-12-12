@@ -22,7 +22,7 @@ def workspace(tmp_path, monkeypatch):
     return TestClient(app)
 
 
-def write(client, candidate, role="user", method="patch", transaction_id="role-check"):
+def write(client, candidate, role="planner", method="patch", transaction_id="role-check"):
     current = db.planning_state()
     payload = dict(expectedUpdatedAt=current["updatedAt"], mode="planning", flowSettingsVersion=1, routePlacementVersion=1, productionSplitVersion=1, processWaitSettingsVersion=1, stockPlanningVersion=1, monthlyPlanningVersion=1)
     if method == "patch":
@@ -124,7 +124,7 @@ def test_role03_holiday_override_keeps_surrounding_calendar_and_maintenance(work
 def test_mgmt_role02_planner_can_preview_and_save_official_customer_excel(workspace, method):
     from test_order_import import confirmed_overview_bytes
     original = db.planning_state()
-    headers = {"Authorization": "Bearer " + create_test_session("test-password", "user")}
+    headers = {"Authorization": "Bearer " + create_test_session("test-password", "planner")}
     response = workspace.post("/api/order-imports/preview", files={"file": ("customer.xlsx", confirmed_overview_bytes(), "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")}, headers=headers)
     assert response.status_code == 200, response.text
     preview = response.json()
@@ -155,7 +155,7 @@ def test_role04_clerk_role_does_not_remove_database_admin_override(workspace):
     assert current_user(credentials).can_publish_plan is False
     with db.connection(shared=True) as connection:
         connection.execute("INSERT INTO app_user_roles(email,role,updated_at) VALUES(?,?,?)", ("user@example.com", "operator", "2026-11-30"))
-    assert current_user(credentials).role == "operator"
+    assert current_user(credentials).role == "planner"
     assert current_user(credentials).is_admin is False
     assert current_user(credentials).can_publish_plan is True
     with db.connection(shared=True) as connection:
@@ -166,7 +166,7 @@ def test_role04_clerk_role_does_not_remove_database_admin_override(workspace):
 
 
 @pytest.mark.parametrize("method", ["put", "patch"])
-def test_role07_operator_keeps_viewer_input_rights_and_cannot_change_admin_settings(workspace, method):
+def test_role07_legacy_operator_gets_piston_planner_rights_and_cannot_change_admin_settings(workspace, method):
     original = db.planning_state()
     allowed = copy.deepcopy(original["seed"])
     allowed["orders"][0]["quantity"] += 15
@@ -179,7 +179,7 @@ def test_role07_operator_keeps_viewer_input_rights_and_cannot_change_admin_setti
     assert db.planning_state() == current
 
     op_headers = {"Authorization": "Bearer " + create_test_session("test-password", "operator")}
-    assert workspace.get("/api/me", headers=op_headers).json()["role"] == "operator"
+    assert workspace.get("/api/me", headers=op_headers).json()["role"] == "planner"
     assert workspace.post("/api/app-updates", headers=op_headers, json={"title": "Denied", "bullets": ["Denied"]}).status_code == 403
     assert workspace.post("/api/production-sync/pull", headers=op_headers).status_code == 403
     assert workspace.post("/api/data-packages/export", headers=op_headers, json={"scope": "settings", "data": {}}).status_code == 403
@@ -217,7 +217,7 @@ def test_role05_manual_receipt_is_atomic_actor_owned_and_retries_once(workspace,
     seed = original["seed"]
     body = {"requestId": "reviewed-receipt", "expectedBasis": state_hash({**seed, "chargeJourneyNotes": [], "planningEvents": []}),
         "command": {"kind": "recordManualArchiveReceipt", "args": [{"id": "manual-100", "product": seed["products"][0]["product"], "process": "drilling", "quantity": 100, "reason": "Verified extra physical pieces"}]}}
-    headers = {"Authorization": "Bearer " + create_test_session("test-password", "user")}
+    headers = {"Authorization": "Bearer " + create_test_session("test-password", "planner")}
     if fail_commit:
         with db.connection() as connection:
             connection.execute("CREATE TRIGGER fail_receipt BEFORE INSERT ON production_commands BEGIN SELECT RAISE(ABORT, 'receipt failure'); END")
@@ -230,7 +230,7 @@ def test_role05_manual_receipt_is_atomic_actor_owned_and_retries_once(workspace,
     saved = db.planning_state()
     entry = next(row for row in saved["seed"]["productionHistory"] if row["id"] == "manual-100")
     lot = next(row for row in saved["seed"]["wipLots"] if row["sourceHistoryEntryId"] == "manual-100")
-    assert entry["manualReceipt"]["actorId"] == "test-user"
+    assert entry["manualReceipt"]["actorId"] == "test-planner"
     assert entry["manualReceipt"].get("productionDate") is None
     from app.ravi.tools import Inspect, inspect_state
     inspected = inspect_state(saved, Inspect(collection="production", query="manual-100"))["rows"][0]
@@ -254,7 +254,7 @@ def test_role_tip_unused_materialless_type_deletion_requires_admin(workspace, me
     current = db.planning_state()
     removed = copy.deepcopy(current["seed"])
     removed["products"] = [row for row in removed["products"] if row["product"] != "UNUSED-ROLE-TIP"]
-    response = write(workspace, removed, "user", method)
+    response = write(workspace, removed, "planner", method)
     assert response.status_code == 403
     assert db.planning_state() == current
     response = write(workspace, removed, "admin", method)
@@ -278,7 +278,7 @@ def test_role06_planner_can_save_process_stock_settings_while_admin_fields_stay_
         "openingDate": "2026-11-25",
         "opening": [{"groupId": "turning-end", "product": seed["products"][0]["product"], "quantity": 500}],
     }
-    response = write(workspace, seed, "user", method)
+    response = write(workspace, seed, "planner", method)
     assert response.status_code == 200, response.text
     assert db.planning_state()["seed"]["processStockSettings"]["opening"][0]["quantity"] == 500
 
@@ -289,6 +289,7 @@ def cubuk_filtre_workspace(tmp_path, monkeypatch):
 
     monkeypatch.setattr(db, "settings", SimpleNamespace(database_path=tmp_path / "filter-roles.sqlite", upload_dir=tmp_path / "uploads"))
     db.init_database()
+    db.set_app_user_area_role("operator@example.com", "cubuk-filtre")
     token = production_area.set("cubuk-filtre")
     db.init_database()
     fixture = json.loads((Path(__file__).parent / "fixtures/filter-meeting.json").read_text())
@@ -396,6 +397,7 @@ def test_be_ap03_non_admin_deactivate_parameters_command_on_cubuk_filtre_downstr
 
     monkeypatch.setattr(db, "settings", SimpleNamespace(database_path=tmp_path / "filter-deact.sqlite", upload_dir=tmp_path / "uploads"))
     db.init_database()
+    db.set_app_user_area_role("operator@example.com", "cubuk-filtre")
     token = production_area.set("cubuk-filtre")
     db.init_database()
     fixture = json.loads((Path(__file__).parent / "fixtures/filter-meeting.json").read_text())

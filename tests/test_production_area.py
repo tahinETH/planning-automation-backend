@@ -74,7 +74,7 @@ def test_cf_p03_request_scope_is_concurrent_and_roles_remain_server_owned(client
         assert list(executor.map(read, areas)) == [480, 16000] * 10
     assert production_area.get() == "torna"
     assert client.get("/api/me", headers=headers("cubuk-filtre", "user")).json()["role"] == "viewer"
-    assert client.get("/api/me", headers=headers("cubuk-filtre", "operator")).json()["role"] == "operator"
+    assert client.get("/api/me", headers=headers("cubuk-filtre", "operator")).json()["role"] == "viewer"
     response = client.put("/api/planning-state", headers=headers("cubuk-filtre", "user"), json={"seed": {**seed("cubuk-filtre", 16000), "holidays": [{"serial": 47000}]}, "expectedUpdatedAt": client.get("/api/planning-state", headers=headers("cubuk-filtre")).json()["updatedAt"]})
     assert response.status_code == 403
 
@@ -192,3 +192,26 @@ def test_cf_b5_old_feedback_comments_attachments_and_updates_are_shared_once(tmp
                 assert database.feedback_record(db, "filter-feedback")["body"] == "Eski geri bildirim"
         finally:
             production_area.reset(token)
+
+
+@pytest.mark.parametrize("assigned,other", [("torna", "cubuk-filtre"), ("cubuk-filtre", "torna")])
+def test_only_the_assigned_planner_can_change_an_order_and_keep_it_after_reload(client, assigned, other):
+    for area in (assigned, other):
+        assert save(client, area, 480).status_code == 200
+    assignment = {"email": "viewer@example.com", "assignment": assigned}
+    assert client.put("/api/admin/area-roles", headers=headers(), json=assignment).status_code == 200
+    for area in (other, assigned):
+        session = headers(area, "viewer")
+        current = client.get("/api/planning-state", headers=session).json()
+        candidate = copy.deepcopy(current["seed"])
+        candidate["orders"][0]["quantity"] = 500
+        body = {"seed": candidate, "expectedUpdatedAt": current["updatedAt"]}
+        result = client.put("/api/planning-state", headers=session, json=body)
+        if area == other:
+            assert result.status_code == 403
+            assert client.get("/api/planning-state", headers=headers(area)).json() == current
+        else:
+            assert result.status_code == 200, result.text
+    database.init_database()
+    for area, expected in ((assigned, 500), (other, 480)):
+        assert client.get("/api/planning-state", headers=headers(area, "viewer")).json()["seed"]["orders"][0]["quantity"] == expected

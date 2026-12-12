@@ -9,7 +9,7 @@ from app import database as db
 from app.auth import CurrentUser
 
 
-OWNER = CurrentUser("list-owner", "Owner", "owner@example.test", "user")
+OWNER = CurrentUser("list-owner", "Owner", "owner@example.test", "planner")
 
 
 @pytest.fixture(autouse=True)

@@ -99,7 +99,7 @@ def _record(db, scenario_id: str, user: CurrentUser, write=False, *, metadata_on
         "ownerId": row["owner_id"], "ownerName": row["owner_name"], "revision": row["revision"] or 0,
         "updatedAt": row["updated_at"] or row["created_at"], "shared": bool(row["shared"]),
         "worldRevision": row["world_revision"] or "", "sourceId": row["source_id"], "sourceRevision": row["source_revision"],
-        "canEdit": row["owner_id"] == user.id, "legacy": row["owner_id"] is None}
+        "canEdit": not user.read_only and row["owner_id"] == user.id, "legacy": row["owner_id"] is None}
     if not metadata_only:
         record.update(seed=json.loads(row["inputs_json"]), result=json.loads(row["result_json"]))
     return record
@@ -136,7 +136,7 @@ def list_scenarios(user, limit=None, offset=0, ownership="all"):
             "ownerId": r["owner_id"], "ownerName": r["owner_name"], "revision": r["revision"] or 0,
             "updatedAt": r["updated_at"] or r["created_at"], "shared": bool(r["shared"]),
             "worldRevision": r["world_revision"] or "", "sourceId": r["source_id"], "sourceRevision": r["source_revision"],
-            "canEdit": r["owner_id"] == user.id, "legacy": r["owner_id"] is None,
+            "canEdit": not user.read_only and r["owner_id"] == user.id, "legacy": r["owner_id"] is None,
             "plannedBatchCount": max(0, r["planned_count"]) if type(r["planned_count"]) is int else 0,
             "planRun": json.loads(r["plan_run"]) if isinstance(r["plan_run"], str) and r["plan_run"].startswith("{") else None} for r in rows]
     return dict(items=items, total=total, limit=limit, offset=offset, hasMore=offset + len(items) < total)
@@ -552,7 +552,7 @@ def _override_change_count(before, after):
 
 def publication_preview(scenario_id, value, user):
     if not user.can_publish_plan:
-        raise HTTPException(403, "Ortak planı yalnız yönetici veya operatör yayınlayabilir.")
+        raise HTTPException(403, "Ortak planı yalnız yönetici veya planlamacı yayınlayabilir.")
 
     def check_revisions(db, draft, world_revision, scope):
         active = db.execute("SELECT publication_id FROM active_plans WHERE scope=?", (scope,)).fetchone()
@@ -602,7 +602,7 @@ def publication_preview(scenario_id, value, user):
 def publish_scenario(scenario_id, value, user):
     from .database import save_planning_state
     if not user.can_publish_plan:
-        raise HTTPException(403, "Ortak planı yalnız yönetici veya operatör yayınlayabilir.")
+        raise HTTPException(403, "Ortak planı yalnız yönetici veya planlamacı yayınlayabilir.")
     with connection() as db:
         db.execute("BEGIN IMMEDIATE")
         current = _world(db)

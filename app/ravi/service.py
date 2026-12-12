@@ -254,7 +254,7 @@ async def chat_events(payload: ChatRequest, user: CurrentUser, streaming: bool =
             context["screens"].pop("settings", None)
         messages = [
             {"role": "system", "content": SYSTEM_PROMPT + "\n" + json.dumps({
-                "authenticatedRole": user.role, "productionArea": production_area.get(), "productionAreaLabel": "Çubuk Filtre" if production_area.get() == "cubuk-filtre" else "Piston", "knowledgeIndex": index,
+                "authenticatedRole": user.role, "readOnly": user.read_only, "areaRoles": user.area_roles, "productionArea": production_area.get(), "productionAreaLabel": "Çubuk Filtre" if production_area.get() == "cubuk-filtre" else "Piston", "knowledgeIndex": index,
                 "allowedNavigation": [{"id": t["id"], "label": t["label"], **({"view": t["view"]} if "view" in t else {})} for t in session.targets.values()], "relevantKnowledge": [knowledge.for_model(topic) for topic in relevant],
             }, ensure_ascii=False)},
             *[message.model_dump() for message in payload.history],

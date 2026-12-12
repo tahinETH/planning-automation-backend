@@ -354,11 +354,11 @@ def test_cross_area_isolation_with_shared_collector_id_and_db_aliasing(cpm_env):
     assert hb_filter.json()["pendingRequest"] is None
 
     # Torna has NOT heartbeated yet -> torna refresh must return 503 collector-offline, while cubuk-filtre succeeds!
-    torna_req = client.post("/api/cpm/refresh-request", headers=_auth_headers(area="torna"))
+    torna_req = client.post("/api/cpm/refresh-request", headers=_auth_headers("admin", area="torna"))
     assert torna_req.status_code == 503
     assert torna_req.json()["detail"]["code"] == "collector-offline"
 
-    filter_req = client.post("/api/cpm/refresh-request", headers=_auth_headers(area="cubuk-filtre"))
+    filter_req = client.post("/api/cpm/refresh-request", headers=_auth_headers("admin", area="cubuk-filtre"))
     assert filter_req.status_code == 200
     filter_req_id = filter_req.json()["requestId"]
 
@@ -849,6 +849,7 @@ def test_wave3_filter_production_commands_turning_and_fason_wip(cpm_env, monkeyp
     }
 
     with TestClient(app) as client:
+        db.set_app_user_area_role("operator@example.com", "cubuk-filtre")
         hdr_filter = {
             "Authorization": f"Bearer {create_test_session(settings.admin_password, role='operator')}",
             "X-Production-Area": "cubuk-filtre",

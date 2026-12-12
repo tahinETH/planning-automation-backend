@@ -1269,54 +1269,49 @@ def app_user_area_roles(email: str) -> dict[str, str]:
     normalized = email.strip().lower()
     if not normalized:
         return {}
-    try:
-        with connection(shared=True) as db:
-            rows = db.execute(
-                "SELECT area, role FROM app_user_area_roles WHERE email=?",
-                (normalized,),
-            ).fetchall()
-    except sqlite3.OperationalError:
-        return {}
+    with connection(shared=True) as db:
+        rows = db.execute(
+            "SELECT area, role FROM app_user_area_roles WHERE email=?", (normalized,)
+        ).fetchall()
     return {str(row["area"]): str(row["role"]) for row in rows}
 
 
 def list_app_user_area_roles() -> list[dict[str, Any]]:
     with connection(shared=True) as db:
         rows = db.execute(
-            "SELECT email, area, role, updated_at FROM app_user_area_roles ORDER BY email COLLATE NOCASE, area"
+            """SELECT a.email, a.area, a.role, a.updated_at, u.role AS base_role
+               FROM app_user_area_roles a LEFT JOIN app_user_roles u ON a.email=u.email
+               ORDER BY a.email COLLATE NOCASE, a.area"""
         ).fetchall()
     grouped: dict[str, dict[str, Any]] = {}
     for row in rows:
         email = str(row["email"]).strip().lower()
-        entry = grouped.setdefault(email, {"email": email, "roles": {}, "updatedAt": str(row["updated_at"])})
+        entry = grouped.setdefault(email, {"email": email, "baseRole": row["base_role"], "roles": {}, "updatedAt": str(row["updated_at"])})
         entry["roles"][str(row["area"])] = str(row["role"])
         if str(row["updated_at"]) > entry["updatedAt"]:
             entry["updatedAt"] = str(row["updated_at"])
     return list(grouped.values())
 
 
-def set_app_user_area_role(email: str, area: str, role: str | None) -> dict[str, str]:
+def set_app_user_area_role(email: str, assignment: str) -> None:
+    """Replace both grants in one transaction. Keep the existing SQLite role encoding."""
     normalized = email.strip().lower()
-    if not normalized or "@" not in normalized:
+    if not normalized or normalized.count("@") != 1 or not all(normalized.split("@")):
         raise ValueError("Geçerli bir e-posta adresi girin.")
-    if area not in ("torna", "cubuk-filtre"):
-        raise ValueError("Geçersiz üretim alanı.")
+    if assignment not in ("torna", "cubuk-filtre", "viewer", "default"):
+        raise ValueError("Geçersiz alan yetkisi.")
     with connection(shared=True) as db:
-        if not role or role == "default":
-            db.execute("DELETE FROM app_user_area_roles WHERE email=? AND area=?", (normalized, area))
-        else:
-            if role not in ("admin", "operator", "viewer", "readonly"):
-                raise ValueError("Geçersiz alan yetkisi.")
-            db.execute(
-                """
-                INSERT INTO app_user_area_roles(email, area, role, updated_at)
-                VALUES(?, ?, ?, ?)
-                ON CONFLICT(email, area) DO UPDATE SET role=excluded.role, updated_at=excluded.updated_at
-                """,
-                (normalized, area, role, now_iso()),
+        db.execute("BEGIN IMMEDIATE")
+        if db.execute("SELECT 1 FROM app_user_roles WHERE email=? AND role='admin'", (normalized,)).fetchone():
+            raise ValueError("Yönetici her iki alanda da tam yetkilidir.")
+        db.execute("DELETE FROM app_user_area_roles WHERE email=?", (normalized,))
+        if assignment != "default":
+            timestamp = now_iso()
+            db.executemany(
+                "INSERT INTO app_user_area_roles(email, area, role, updated_at) VALUES(?, ?, ?, ?)",
+                [(normalized, area, "operator" if area == assignment else "readonly", timestamp)
+                 for area in ("torna", "cubuk-filtre")],
             )
-        rows = db.execute("SELECT area, role FROM app_user_area_roles WHERE email=?", (normalized,)).fetchall()
-    return {str(row["area"]): str(row["role"]) for row in rows}
 
 
 def feedback_record(db: sqlite3.Connection, feedback_id: str) -> dict[str, Any] | None:

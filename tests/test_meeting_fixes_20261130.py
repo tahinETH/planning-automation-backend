@@ -49,30 +49,28 @@ def test_area_roles_admin_crud_and_server_readonly_enforcement(tmp_path, monkeyp
             json={"email": "operator@example.com", "area": "cubuk-filtre", "role": "readonly"},
         ).status_code == 403
 
-        # Admin assigns operator@example.com to readonly in cubuk-filtre.
-        res = client.put(
-            "/api/admin/area-roles",
-            headers=admin_h,
-            json={"email": "operator@example.com", "area": "cubuk-filtre", "role": "readonly"},
-        )
-        assert res.status_code == 200
-        assert res.json()["roles"] == {"cubuk-filtre": "readonly"}
+        def assign(assignment):
+            response = client.put("/api/admin/area-roles", headers=admin_h,
+                                  json={"email": "operator@example.com", "assignment": assignment})
+            assert response.status_code == 200, response.text
+            return response.json()["items"]
 
-        listed = client.get("/api/admin/area-roles", headers=admin_h)
-        assert listed.status_code == 200
-        assert any(item["email"] == "operator@example.com" and item["roles"].get("cubuk-filtre") == "readonly" for item in listed.json()["items"])
+        def access(headers):
+            return client.get("/api/me", headers=headers).json()
 
-        # /api/me reflects effective role per area.
-        me_piston = client.get("/api/me", headers={**op_h, "X-Production-Area": "torna"})
-        assert me_piston.status_code == 200
-        assert me_piston.json()["role"] == "operator"
-        assert me_piston.json()["readOnly"] is False
-
-        me_filter = client.get("/api/me", headers={**op_h, "X-Production-Area": "cubuk-filtre"})
-        assert me_filter.status_code == 200
-        assert me_filter.json()["role"] == "viewer"
-        assert me_filter.json()["readOnly"] is True
-        assert "cubuk-filtre" in me_filter.json()["readOnlyAreas"]
+        piston = {"torna": "planner", "cubuk-filtre": "viewer"}
+        filtr = {"torna": "viewer", "cubuk-filtre": "planner"}
+        viewers = dict.fromkeys(piston, "viewer")
+        assert access(op_h)["areaRoles"] == piston
+        assert access(_auth_header("planner"))["areaRoles"] == piston
+        assert access(_auth_header("viewer"))["areaRoles"] == viewers
+        assert access(admin_h)["areaRoles"] == dict.fromkeys(piston, "admin")
+        assert assign("torna")[0]["roles"] == piston
+        assert client.get("/api/admin/area-roles", headers=admin_h).json()["items"][0]["roles"] == piston
+        me_filter = access({**op_h, "X-Production-Area": "cubuk-filtre"})
+        assert me_filter["role"] == "viewer" and me_filter["readOnly"]
+        assert me_filter["readOnlyAreas"] == ["cubuk-filtre"]
+        assert access(op_h)["readOnly"] is False
 
         # Read-only user can still read cubuk-filtre state, but every write is rejected with 403.
         assert client.get("/api/planning-state", headers={**op_h, "X-Production-Area": "cubuk-filtre"}).status_code == 200
@@ -98,16 +96,36 @@ def test_area_roles_admin_crud_and_server_readonly_enforcement(tmp_path, monkeyp
         )
         assert draft_res.status_code == 403
 
-        # Clearing the override restores normal operator access in cubuk-filtre.
-        cleared = client.put(
-            "/api/admin/area-roles",
-            headers=admin_h,
-            json={"email": "operator@example.com", "area": "cubuk-filtre", "role": "default"},
-        )
-        assert cleared.status_code == 200
-        me_filter_after = client.get("/api/me", headers={**op_h, "X-Production-Area": "cubuk-filtre"})
-        assert me_filter_after.json()["role"] == "operator"
-        assert me_filter_after.json()["readOnly"] is False
+        for assignment, expected in [("cubuk-filtre", filtr), ("viewer", viewers), ("default", piston)]:
+            assign(assignment)
+            assert access(op_h)["areaRoles"] == expected
+            for area, role in expected.items():
+                h = {**op_h, "X-Production-Area": area, "X-Role": "admin"}
+                assert access(h)["role"] == role
+                assert client.get("/api/planning-state", headers=h).status_code == 200
+                response = client.post("/api/feedbacks", headers=h, json={"body": "Check permission"})
+                assert response.status_code == (201 if role == "planner" else 403)
+                assert client.get("/api/admin/area-roles", headers=h).status_code == 403
+        assert client.put("/api/admin/area-roles", headers=admin_h,
+                          json={"email": "operator@example.com", "assignment": "admin"}).status_code == 422
+        assert access(op_h)["areaRoles"] == piston
+        for area in piston:
+            h = {**_auth_header("viewer"), "X-Production-Area": area}
+            for method, path in [("PUT", "planning-state"), ("POST", "production/commands"),
+                                 ("POST", "scenarios/from-world"), ("POST", "scenarios/demo/publish"),
+                                 ("PATCH", "feedbacks/demo"), ("DELETE", "attachments/demo"),
+                                 ("POST", "app-updates/demo/seen"), ("POST", "type-requests"),
+                                 ("POST", "parameter-sheet/import"), ("POST", "cpm/refresh-request")]:
+                assert client.request(method, "/api/" + path, headers=h).status_code == 403, path
+
+        assign("cubuk-filtre")
+        with db.connection(shared=True) as conn:
+            conn.execute("CREATE TRIGGER reject_second BEFORE INSERT ON app_user_area_roles "
+                         "WHEN NEW.area='cubuk-filtre' BEGIN SELECT RAISE(ABORT, 'second row'); END")
+        import sqlite3
+        with pytest.raises(sqlite3.IntegrityError, match="second row"):
+            assign("torna")
+        assert access(op_h)["areaRoles"] == filtr
 
 
 def test_assert_pasif_transition_checks_parallel_allocations():

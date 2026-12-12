@@ -43,6 +43,7 @@ def workspace(tmp_path, monkeypatch):
     monkeypatch.setitem(settings.__dict__, "database_path", tmp_path / "reconciliation.sqlite")
     monkeypatch.setitem(settings.__dict__, "upload_dir", tmp_path / "uploads")
     with TestClient(app) as client:
+        db.set_app_user_area_role("user@example.com", "torna")
         fixture = json.loads((Path(__file__).parent / "fixtures/collaboration.json").read_text())
         seed = fixture["seed"]
         seed["productionArea"] = "torna"
@@ -168,7 +169,8 @@ def test_shared_draft02_official_capacity_refresh_and_stale_publication_preserve
     assert accepted["seed"]["planNeedsRecalculation"] is True
     accepted = ok(client.post(f"/api/scenarios/{saved['id']}/share?revision={accepted['revision']}&shared=true", headers=auth("user")))
     preview_body = dict(revision=accepted["revision"], worldRevision=official["updatedAt"], previousId=None)
-    assert client.post(f"/api/scenarios/{saved['id']}/publication-preview", headers=auth("user"), json=preview_body).status_code == 403
+    assert client.post(f"/api/scenarios/{saved['id']}/publication-preview", headers=auth("viewer"), json=preview_body).status_code == 403
+    assert client.post(f"/api/scenarios/{saved['id']}/publication-preview", headers=auth("user"), json=preview_body).status_code in (409, 422)
     refused = client.post(f"/api/scenarios/{saved['id']}/publication-preview", headers=auth(), json=preview_body)
     assert refused.status_code in (409, 422), refused.text
     assert world(client) == official
@@ -230,7 +232,8 @@ def test_shared_draft03_world_advance_during_normalization_keeps_owner_cas(works
     assert client.patch(f"/api/scenarios/{saved['id']}", headers=auth("user"), json=stale).status_code == 409
     unauthorized = {**pending, "revision": accepted["revision"], "requestId": "take-other-draft"}
     assert client.patch(f"/api/scenarios/{saved['id']}", headers=auth(), json=unauthorized).status_code == 404
-    assert client.patch(f"/api/scenarios/{saved['id']}", headers=auth("user", "cubuk-filtre"), json=unauthorized).status_code == 404
+    assert client.patch(f"/api/scenarios/{saved['id']}", headers=auth("user", "cubuk-filtre"), json=unauthorized).status_code == 403
+    assert client.patch(f"/api/scenarios/{saved['id']}", headers=auth("admin", "cubuk-filtre"), json=unauthorized).status_code == 404
     assert client.patch(f"/api/scenarios/{saved['id']}", json=unauthorized).status_code == 401
     assert ok(client.get(f"/api/scenarios/{saved['id']}", headers=auth("user"))) == accepted
     assert world(client) == after
@@ -272,7 +275,7 @@ def test_shared_draft08_concurrent_edit_of_the_same_draft_refuses_without_lost_p
             injected.append(True)
             from app.auth import CurrentUser
             injected.append(collab.patch_scenario(saved["id"], competing,
-                CurrentUser("test-user", "Test Kullanıcısı", "user@example.com", "user")))
+                CurrentUser("test-user", "Test Kullanıcısı", "user@example.com", "planner")))
         return normalized
 
     monkeypatch.setattr(collab, "run_domain", interleaved)

@@ -176,7 +176,7 @@ def test_endpoint_requires_authentication_and_uses_fresh_server_state(legacy):
     before = snapshot()
     assert client.post("/api/planning-state/identity-resolution", json=payload).status_code == 401
     assert snapshot() == before
-    headers = {"Authorization": f"Bearer {create_test_session('test-password', 'user')}"}
+    headers = {"Authorization": f"Bearer {create_test_session('test-password', 'planner')}"}
     stale = client.post("/api/planning-state/identity-resolution", json={**payload, "expectedUpdatedAt": "old"}, headers=headers)
     assert stale.status_code == 409
     assert snapshot() == before

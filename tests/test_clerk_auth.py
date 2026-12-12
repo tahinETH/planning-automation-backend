@@ -201,7 +201,7 @@ def test_clerk_public_metadata_resolves_operator_viewer_and_legacy_user_roles(tm
         _set_setting("clerk_authorized_parties", ("https://planning.example.com",))
 
         operator = current_user(sign("user_op", "erdinc@example.com", "operator"))
-        assert operator.role == "operator"
+        assert operator.role == "planner"
         assert operator.is_admin is False
         assert operator.can_publish_plan is True
 

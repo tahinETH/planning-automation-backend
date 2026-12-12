@@ -15,7 +15,7 @@ from app.production_area import production_area
 from test_role_permissions import workspace, write
 
 
-def auth(role="user"):
+def auth(role="planner"):
     return {"Authorization": "Bearer " + create_test_session("test-password", role)}
 
 
@@ -35,14 +35,14 @@ def review(client, identity, decision="retire", role="admin", basis=None):
 def test_mgmt_type01_owner_scope_role_guard_and_idempotent_create(workspace):
     item = request(workspace)
     assert request(workspace) == item
-    response, _ = review(workspace, item["id"], role="user")
+    response, _ = review(workspace, item["id"], role="planner")
     assert response.status_code == 403
     assert workspace.post(
         f"/api/type-requests/{item['id']}/review",
         json={"expectedRevision": item["revision"], "expectedWorldRevision": db.planning_state()["updatedAt"], "decision": "retire", "note": "Operator cannot decide"},
         headers=auth("operator"),
     ).status_code == 403
-    app.dependency_overrides[current_user] = lambda: CurrentUser(id="another", name="Another", email="another@example.test", role="viewer")
+    app.dependency_overrides[current_user] = lambda: CurrentUser(id="another", name="Another", email="another@example.test", role="planner")
     try:
         assert workspace.get("/api/type-requests", headers=auth()).json()["items"] == []
         assert workspace.get(f"/api/type-requests/{item['id']}", headers=auth()).status_code == 404
@@ -78,7 +78,7 @@ def test_mgmt_type02_retire_keeps_all_physical_data_and_exact_retry(workspace):
     assert write(workspace, old_client, "admin", "put").status_code == 200
     assert db.planning_state()["seed"]["products"][0]["retired"] is True
     old_client["products"][0]["retired"] = False
-    assert write(workspace, old_client, "user", "put").status_code == 403
+    assert write(workspace, old_client, "planner", "put").status_code == 403
 
 
 def test_mgmt_type03_stale_review_reject_delete_unused_and_atomic_failure(workspace):
@@ -143,13 +143,13 @@ def test_mgmt_excel01_visible_cells_control_all_process_rates_and_preserve_other
             assert parse_parameter_sheet(changed, False)["changes"] == parsed["changes"]
             candidate = copy.deepcopy(db.planning_state()["seed"])
             candidate["processMasterData"] = parsed["data"]["processMasterData"]
-            assert write(workspace, candidate, "user", "put").status_code == 200
+            assert write(workspace, candidate, "planner", "put").status_code == 200
         else:
             with pytest.raises(DataPackageError, match="yalnız yönetici"):
                 parse_parameter_sheet(changed, False)
             candidate = copy.deepcopy(db.planning_state()["seed"])
             candidate["processMasterData"] = parsed["data"]["processMasterData"]
-            assert write(workspace, candidate, "user", "put").status_code == 403
+            assert write(workspace, candidate, "planner", "put").status_code == 403
         assert parsed["data"]["restrictions"] == data["restrictions"]
         assert parsed["data"]["products"] == data["products"] or process == "turning"
 
@@ -180,7 +180,7 @@ def test_mgmt_type06_reactivation_requires_new_manager_review(workspace):
     item = request(workspace)
     assert review(workspace, item["id"])[0].status_code == 200
     second = request(workspace, identity="reactivate-request")
-    assert review(workspace, second["id"], "reactivate", role="user")[0].status_code == 403
+    assert review(workspace, second["id"], "reactivate", role="planner")[0].status_code == 403
     response, _ = review(workspace, second["id"], "reactivate")
     assert response.status_code == 200, response.text
     assert db.planning_state()["seed"]["products"][0]["retired"] is False
@@ -205,7 +205,7 @@ def test_mgmt_type08_usage_added_after_inspection_requires_new_review(workspace)
     assert inspected["blockers"] == []
     seed = db.planning_state()["seed"]
     seed["orders"].append({**seed["orders"][0], "id": "later-demand", "product": "LATER-USED", "quantity": 100})
-    assert write(workspace, seed, "user", "put").status_code == 200
+    assert write(workspace, seed, "planner", "put").status_code == 200
     current = db.planning_state()
     response, _ = review(workspace, item["id"], "delete", basis=inspected["worldRevision"])
     assert response.status_code == 409

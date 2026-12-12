@@ -578,12 +578,13 @@ def test_piston_type_deletion_and_downstream_excel_guidance_uses_visible_control
 def test_role_guidance_keeps_type_request_submission_separate_from_manager_decisions():
     topic = knowledge.for_model(knowledge.read_topic("role-permissions"))
 
-    assert "Yönetici, Operatör ve Kullanıcı" in topic["body"]
-    assert "Operatör, Kullanıcı rolünün tüm haklarına ek olarak" in topic["body"]
+    assert "İzleyici her iki alandaki kayıtları görüntüler" in topic["body"]
+    assert "Piston planlamacısı yalnızca Piston" in topic["body"]
+    assert "Çubuk Filtre planlamacısı yalnızca Çubuk Filtre" in topic["body"]
     assert "tip kaldırma talebi gönderebilir" in topic["body"]
     assert "talep hakkında yalnız yönetici karar verir" in topic["body"]
     assert "Parametreler → Yönetici talepleri" in topic["userSources"]
-    assert "Hesap alanı → Yönetici / Operatör / Kullanıcı" in topic["userSources"]
+    assert "Hesap alanı → Yönetici / Planlamacı / İzleyici" in topic["userSources"]
 
 
 def test_system_prompt_enforces_brief_first_and_manual_area_switch():

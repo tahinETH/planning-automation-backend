@@ -7,7 +7,7 @@ from fastapi import APIRouter, Depends, File, HTTPException, UploadFile
 from fastapi.responses import Response
 from openpyxl import load_workbook
 
-from .auth import CurrentUser, current_user
+from .auth import CurrentUser, current_user, require_area_writer
 from .data_package import build_data_package, parse_data_package, DataPackageError, MAX_DATA_PACKAGE_BYTES, _append_rows
 from .input_permissions import PLANNER_DOWNSTREAM_PROCESSES
 from .models import DataPackagePayload
@@ -132,7 +132,7 @@ def export_sheet(payload: DataPackagePayload, _: CurrentUser = Depends(current_u
 
 
 @router.post("/import")
-async def import_sheet(file: UploadFile = File(...), user: CurrentUser = Depends(current_user)):
+async def import_sheet(file: UploadFile = File(...), user: CurrentUser = Depends(require_area_writer)):
     if not file.filename or not file.filename.lower().endswith(".xlsx"):
         raise HTTPException(422, "Bir .xlsx şablonu seçin.")
     content = await file.read(MAX_DATA_PACKAGE_BYTES + 1)

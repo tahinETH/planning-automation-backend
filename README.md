@@ -78,10 +78,13 @@ Ayrıntılı davranış: [`../frontend/docs/feedback-workflow.md`](../frontend/d
 
 Clerk Dashboard'da uygulamayı **Invite-only** moda alın ve kullanıcıları şirket e-posta adresleriyle davet edin. Session token'a `fullName`, `primaryEmail` ve `metadata` taleplerini ekleyin; tam örnek frontend README dosyasındadır.
 
-Her kullanıcı varsayılan olarak `viewer` rolündedir (arayüzde **Kullanıcı**; eski `user` kaydı da `viewer` olarak çözülür). Rol hiyerarşisi `admin` (**Yönetici**) > `operator` (**Operatör**) > `viewer` (**Kullanıcı**) şeklindedir. Sunucudaki e-posta rol tablosunda (`app_user_roles`) veya Clerk public metadata alanında `{ "role": "admin" }` ya da `{ "role": "operator" }` tanımı ilgili yetkiyi verir; bu iki kaynak otomatik eşitlenmez, bu nedenle bir kullanıcının rolü düşürülürken her iki kaynak da kontrol edilmelidir. İlk yönetici ayrıca geçici olarak `CLERK_ADMIN_USER_IDS` ile atanabilir. Backend imzalı talepten rolü okur; frontend kontrolünden bağımsız olarak:
-- `admin`: Tüm işlemler (Ayarlar, tip silme ve Yönetici talepleri kararları, ayar/tam veri paketleri, uygulama güncellemesi yayınlama, staging üretim senkronizasyonu ve ortak plan yayınlama).
-- `operator`: `viewer` haklarının tamamı + kişisel taslaktan ortak planı yayınlama (`Planı yayınla`). Korunan ayar alanlarını değiştiremez.
-- `viewer`: Sipariş, müşteri Excel aktarımı, temel Torna parametreleri, normal/tatil vardiyası, proses grubu stokları, fiziksel üretim kayıtları ve kişisel taslak/paylaşım işlemleri; ortak plan yayınlayamaz ve korunan ayar alanlarını değiştiremez.
+**Üretim alanı** sol menünün üstündedir. Listede kullanıma açık alanlar görünür.
+
+- **İzleyici** (`viewer`) yalnızca görüntüler. Eski `user` ve atanmamış hesaplar bu rolü alır.
+- **Planlamacı** (`planner`) atandığı alanda planlama ve üretim işlemlerini yapar. Planı yayınlayabilir. Diğer alan salt okunurdur.
+- **Yönetici** (`admin`) iki alanı da yönetir. Clerk public metadata, sunucudaki yönetici kimliği veya uygulamanın hesap tablosu bu yetkiyi verir.
+
+Yönetici **Ayarlar → Alan yetkileri** ekranında e-posta adresini ve yetkiyi seçer. **Yetkiyi kaydet** iki alanı birlikte günceller. **Hesap rolüne dön** özel atamayı kaldırır. Kullanıcı sayfayı yenilemelidir. Hesap düzeyindeki `operator` veya `planner` özel atama yoksa Piston planlamacısıdır. Clerk ile uygulama kayıtları otomatik eşitlenmez. Yönetici yetkisini kaldırırken tüm kaynakları kontrol edin.
 
 ## Dağıtım notu
 

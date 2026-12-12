@@ -14,7 +14,7 @@ from app import database as db, collaboration as collab, main
 from app.auth import current_user
 from app.calendar_export import build_calendar_event_workbook
 from app.production_merge import settings_key_differences, merge_production_refresh_reviewed, REFRESH_GROUPS
-from test_collaboration import A, B, isolated, factory, scenario
+from test_collaboration import A, B, O, isolated, factory, scenario
 
 
 @pytest.fixture
@@ -224,6 +224,8 @@ def test_sm10_history_commits_with_official_import_and_is_immutable(api):
     assert api.post("/api/order-imports/history", json=record).status_code == 201
     assert api.post("/api/order-imports/history", json={**record, "summary": {"totalDemand": 999}}).status_code == 409
     main.app.dependency_overrides[current_user] = lambda: B
+    assert api.post("/api/order-imports/history", json=record).status_code == 403
+    main.app.dependency_overrides[current_user] = lambda: O
     assert api.post("/api/order-imports/history", json=record).status_code == 201
     assert db.demand_import_history() == [record]
 

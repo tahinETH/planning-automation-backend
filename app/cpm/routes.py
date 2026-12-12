@@ -9,7 +9,7 @@ from fastapi import APIRouter, Depends, Header, HTTPException, Request, Response
 from pydantic import ValidationError
 from starlette.concurrency import run_in_threadpool
 
-from ..auth import CurrentUser, current_user
+from ..auth import CurrentUser, current_user, require_area_writer
 from ..production_area import production_area
 from .auto_sync import sync_planning_state_from_cpm_snapshot
 from .config import (
@@ -100,7 +100,7 @@ def cpm_piston_latest(response: Response, user: CurrentUser = Depends(current_us
 
 
 @router.post("/refresh-request")
-def cpm_refresh_request(response: Response, user: CurrentUser = Depends(current_user)):
+def cpm_refresh_request(response: Response, user: CurrentUser = Depends(require_area_writer)):
     _set_no_store(response)
     config = load_config()
     area = production_area.get()

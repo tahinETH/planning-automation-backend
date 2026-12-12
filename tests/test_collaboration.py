@@ -12,7 +12,7 @@ from app.auth import CurrentUser
 
 A = CurrentUser('operator-a', 'A', 'a@example.test', 'admin')
 B = CurrentUser('operator-b', 'B', 'b@example.test', 'viewer')
-O = CurrentUser('operator-o', 'Erdinç Operatör', 'o@example.test', 'operator')
+O = CurrentUser('operator-o', 'Erdinç Operatör', 'o@example.test', 'planner')
 
 
 @pytest.mark.parametrize('protection', ['route', 'both'])
@@ -294,7 +294,7 @@ def test_col12_http_actor_scope_and_retired_writers(factory):
     from fastapi.testclient import TestClient
     from app.main import app
     from app.auth import current_user
-    app.dependency_overrides[current_user] = lambda: B
+    app.dependency_overrides[current_user] = lambda: O
     try:
         client = TestClient(app)
         first = client.post('/api/production/commands', json=factory['commands'][0])
@@ -305,7 +305,7 @@ def test_col12_http_actor_scope_and_retired_writers(factory):
         assert client.post('/api/production/commands', json={**factory['commands'][0], 'actor_id': A.id}).status_code == 422
         assert db.planning_state() == original
         with db.connection() as conn:
-            assert conn.execute('SELECT actor_id FROM production_commands').fetchone()[0] == B.id
+            assert conn.execute('SELECT actor_id FROM production_commands').fetchone()[0] == O.id
     finally:
         app.dependency_overrides.pop(current_user, None)
 

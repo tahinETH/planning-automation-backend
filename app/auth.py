@@ -21,8 +21,8 @@ logger = logging.getLogger(__name__)
 TEST_ISSUER = "selsa-planlama-test"
 TEST_AUDIENCE = "selsa-planlama-frontend"
 CLERK_JWT_LEEWAY_SECONDS = 5
-AppRole = Literal["admin", "operator", "viewer"]
-LegacyAppRole = Literal["admin", "operator", "viewer", "user"]
+AppRole = Literal["admin", "planner", "viewer"]
+LegacyAppRole = Literal["admin", "operator", "planner", "viewer", "user"]
 
 
 @dataclass(frozen=True)
@@ -31,16 +31,19 @@ class CurrentUser:
     name: str
     email: str
     role: AppRole
-    read_only: bool = False
     area_roles: dict[str, str] = field(default_factory=dict)
 
     @property
+    def read_only(self) -> bool:
+        return self.role not in ("admin", "planner")
+
+    @property
     def is_admin(self) -> bool:
-        return self.role == "admin" and not self.read_only
+        return self.role == "admin"
 
     @property
     def can_publish_plan(self) -> bool:
-        return self.role in ("admin", "operator") and not self.read_only
+        return not self.read_only
 
 
 def _normalize_role(value: Any) -> AppRole | None:
@@ -49,8 +52,8 @@ def _normalize_role(value: Any) -> AppRole | None:
     normalized = value.strip().lower()
     if normalized == "admin":
         return "admin"
-    if normalized == "operator":
-        return "operator"
+    if normalized in ("operator", "planner"):
+        return "planner"
     if normalized in ("viewer", "user"):
         return "viewer"
     return None
@@ -64,9 +67,23 @@ def resolve_role(user_id: str, claimed_role: Any, db_role: Any) -> AppRole:
     stored = _normalize_role(raw_stored)
     if stored == "admin":
         return "admin"
-    if claimed == "operator" or stored == "operator":
-        return "operator"
+    if claimed == "planner" or stored == "planner":
+        return "planner"
     return "viewer"
+
+
+def effective_area_roles(base: AppRole, assignments: dict[str, str]) -> dict[str, AppRole]:
+    """Only a global administrator may write both plans. Old operators default to Piston."""
+    roles: dict[str, AppRole] = {"torna": "viewer", "cubuk-filtre": "viewer"}
+    if base == "admin":
+        return {area: "admin" for area in roles}
+    # A legacy area admin must never become an account administrator.
+    assigned = [area for area in roles if assignments.get(area) in ("operator", "planner", "admin")]
+    if len(assigned) == 1:
+        roles[assigned[0]] = "planner"
+    elif base == "planner" and assignments.get("torna") not in ("readonly", "viewer"):
+        roles["torna"] = "planner"
+    return roles
 
 
 def create_test_session(password: str, role: LegacyAppRole = "admin") -> str:
@@ -77,8 +94,8 @@ def create_test_session(password: str, role: LegacyAppRole = "admin") -> str:
     full_name = (
         "Test Yöneticisi"
         if role == "admin"
-        else "Test Operatörü"
-        if role == "operator"
+        else "Test Planlamacısı"
+        if role in ("operator", "planner")
         else "Test Kullanıcısı"
     )
     return jwt.encode(
@@ -162,21 +179,9 @@ def current_user(credentials: HTTPAuthorizationCredentials | None = Depends(bear
     claimed_role = next((metadata.get("role") for metadata in metadata_candidates if isinstance(metadata, dict) and metadata.get("role")), None)
     email = _claim_text(claims, "primaryEmail") or _claim_text(claims, "email")
     base_role = resolve_role(user_id, claimed_role, lambda: app_user_role(email))
-    area_roles = {} if base_role == "admin" else app_user_area_roles(email)
-    active_area = production_area.get()
-    area_override = area_roles.get(active_area)
-    read_only = False
-    effective_role: AppRole = base_role
-    if base_role != "admin" and area_override:
-        if area_override == "readonly":
-            effective_role = "viewer"
-            read_only = True
-        else:
-            normalized_override = _normalize_role(area_override)
-            if normalized_override:
-                effective_role = normalized_override
+    area_roles = effective_area_roles(base_role, {} if base_role == "admin" else app_user_area_roles(email))
     name = _claim_text(claims, "fullName") or _claim_text(claims, "name") or email or "Selsa Kullanıcısı"
-    return CurrentUser(id=user_id, name=name, email=email, role=effective_role, read_only=read_only, area_roles=area_roles)
+    return CurrentUser(id=user_id, name=name, email=email, role=area_roles[production_area.get()], area_roles=area_roles)
 
 
 def require_area_writer(user: CurrentUser = Depends(current_user)) -> CurrentUser:
