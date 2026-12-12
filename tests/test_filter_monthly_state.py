@@ -48,7 +48,7 @@ def test_cf_ms01_valid_monthly_source_is_recognized_without_mutation():
     ('format', 'filter-daily'), ('year', True), ('year', 1999), ('year', 2101),
     ('workingDays', [26] * 11), ('workingDays', [26.25] * 12), ('workingDays', [float('nan')] * 12),
     ('startDate', '2026-02-30'), ('startDate', '2026-11-01'), ('startDate', '2025-10-19'),
-    ('endDate', '2027-01-01'), ('snapshotDate', '2026-10-20'),
+    ('endDate', '2028-01-01'), ('endDate', '2027-10-01'), ('snapshotDate', '2026-10-20'),
     ('importedAt', 'invalid'), ('importedAt', '2026-10-19T09:00:00'),
     ('rows', []), ('rows', [None]), ('handovers', [None]), ('exceptions', [None]),
 ])
@@ -423,3 +423,167 @@ def test_cf_ms27_formula_and_manual_overrides_validate_and_reject_invalid():
         with pytest.raises(ValueError):
             validate_stock_planning(bad)
         assert bad == snap
+
+
+def _build_monthly_xlsx(rows, sheet_name='SİPARİŞ ŞABLONU'):
+    from io import BytesIO
+    from xml.sax.saxutils import escape
+    from zipfile import ZipFile
+
+    def cell(ref, value):
+        if value is None:
+            return ''
+        if isinstance(value, (int, float)):
+            return f'<c r="{ref}"><v>{value}</v></c>'
+        return f'<c r="{ref}" t="inlineStr"><is><t>{escape(str(value))}</t></is></c>'
+
+    xml = '<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetData>' + ''.join(
+        f'<row r="{number}">' + ''.join(cell(f'{col}{number}', val) for col, val in cells.items()) + '</row>'
+        for number, cells in rows.items()
+    ) + '</sheetData></worksheet>'
+    stream = BytesIO()
+    with ZipFile(stream, 'w') as archive:
+        archive.writestr(
+            'xl/workbook.xml',
+            f'<workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheets><sheet name="{escape(sheet_name)}" sheetId="1" r:id="rId1"/></sheets></workbook>',
+        )
+        archive.writestr(
+            'xl/_rels/workbook.xml.rels',
+            '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Target="worksheets/sheet1.xml"/></Relationships>',
+        )
+        archive.writestr('xl/worksheets/sheet1.xml', xml)
+    return stream.getvalue()
+
+
+def test_cf_ms28_siparis_sablonu_2026_2027_and_yearless_multi_year_headers_parse():
+    from datetime import date
+    from app.order_import import parse_order_xlsx
+
+    cols = 'BCDEFGHIJKLM'
+    plain_months = ['Ocak', 'Şubat', 'Mart', 'Nisan', 'Mayıs', 'Haziran', 'Temmuz', 'Ağustos', 'Eylül', 'Ekim', 'Kasım', 'Aralık']
+
+    def make_rows(title_row, header_a, month_headers):
+        rows = {}
+        if title_row is not None:
+            rows[1] = {'A': title_row}
+        rows[2] = {'A': 'Day', **dict(zip(cols, [0] * 12))}
+        rows[4] = {'A': header_a, **dict(zip(cols, month_headers))}
+        specs = [
+            ('410-RBTR', 0, 0),
+            ('501-RBTR', 547200, 413411),
+            ('481-HoP', 9600, 19200),
+            ('481-CtP/NaP', 12000, 3600),
+            ('003-RBCD', 8424, 16848),
+            ('001-RBCD', 8424, 8424),
+            ('001-NaP', 3510, 3510),
+            ('001-CtP', 0, 1755),
+            ('424-HoP/CtP', 0, 0),
+            ('DRS Total', 589158, 466748),
+            ('309-RBTR', 466560, 449280),
+            ('315-BaP', 51840, 51840),
+            ('002-CtP', 0, 0),
+            ('245-CtP', 0, 0),
+            ('C100 - DRS', 585000, 450000),
+            ('002 - DRS', 13000, 15000),
+            ('081 - DRS', 25300, 26400),
+            ('ÇF Total', 1141700, 992520),
+            ('Günlük Adet', 0, 0),
+        ]
+        for idx, (label, jan, dec) in enumerate(specs, 5):
+            vals = [jan] + [0] * 10 + [dec]
+            rows[idx] = {'A': label, **dict(zip(cols, vals))}
+        return rows
+
+    # 1) Exact siparis-sablonu-2026-2027.xlsx layout (2026 YILI + Excel serial 46023)
+    res = parse_order_xlsx(_build_monthly_xlsx(make_rows('2026 YILI', 46023, plain_months)), allow_filter_monthly=True)
+    assert res['year'] == 2026
+    by_prod = {row['product']: row for row in res['rows']}
+    assert by_prod['F.00V.P01.309']['quantities'][0] == 466560
+    assert by_prod['F.00V.P01.309']['quantities'][11] == 449280
+    assert by_prod[C100]['quantities'][0] == 585000
+    assert by_prod[C100]['quantities'][11] == 450000
+    assert by_prod[DRS002]['quantities'][0] == 13000
+    assert by_prod[DRS002]['quantities'][11] == 15000
+    assert by_prod[P081]['quantities'][0] == 25300
+    assert by_prod[P081]['quantities'][11] == 26400
+
+    # 2) Yearless title with multi-year headers ("2027 Ocak", ..., "2026 Aralık")
+    multi_headers = ['2027 Ocak', 'Şubat 2027', 'Mart', 'Nisan', 'Mayıs', 'Haziran', 'Temmuz', 'Ağustos', 'Eylül', 'Ekim', 'Kasım 2026', '2026 Aralık']
+    res_multi = parse_order_xlsx(_build_monthly_xlsx(make_rows(None, 'Tarih', multi_headers)), allow_filter_monthly=True)
+    assert res_multi['year'] == 2026
+    by_prod_multi = {row['product']: row for row in res_multi['rows']}
+    assert by_prod_multi['F.00V.P01.309']['quantities'][0] == 466560
+    assert by_prod_multi['F.00V.P01.309']['quantities'][11] == 449280
+
+    # 3) Completely yearless workbook falls back to date.today().year
+    res_yearless = parse_order_xlsx(_build_monthly_xlsx(make_rows(None, 'Tarih', plain_months)), allow_filter_monthly=True)
+    assert res_yearless['year'] == date.today().year
+
+
+def test_cf_ms29_multi_year_rollover_and_manual_delivery_mode_validate_and_guard_strict_mode():
+    from app.filter_monthly_state import validate_filter_monthly_state
+
+    p309 = 'F.00V.P01.309'
+    q_309 = [466560] + [0] * 10 + [449280]
+    data = {
+        'format': 'filter-monthly', 'fileName': 'siparis-sablonu-2026-2027.xlsx', 'sheetName': 'SİPARİŞ ŞABLONU',
+        'year': 2026, 'workingDays': [0.0] * 12,
+        'startDate': '2026-12-11', 'endDate': '2027-01-31',
+        'snapshotDate': '2026-12-11', 'importedAt': '2026-12-11T10:00:00Z',
+        'manualDeliveryMode': True,
+        'handovers': [
+            {'product': p309, 'month': '2026-12', 'quantity': 123000},
+            {'product': p309, 'month': '2027-01', 'quantity': 5000},
+        ],
+        'exceptions': [{'product': p309, 'date': '2027-01-15', 'quantity': 10000}],
+        'rows': [{
+            'label': '309-RBTR', 'product': p309, 'kind': 'external', 'sourceRow': 15,
+            'rule': 'direct', 'quantities': q_309,
+            'inputs': [{'label': '309-RBTR', 'sourceRow': 15, 'quantities': list(q_309)}],
+        }],
+        'deliveryBaseline': {
+            'year': 2026, 'snapshotDate': '2026-12-11', 'importedAt': '2026-12-11T10:00:00Z',
+            'shipmentsThrough': '2026-12-11T10:00:00Z',
+            'handovers': [
+                {'product': p309, 'month': '2026-12', 'quantity': 123000},
+                {'product': p309, 'month': '2027-01', 'quantity': 5000},
+            ],
+        },
+    }
+    seed = {
+        'productionArea': 'cubuk-filtre', 'orders': [], 'machines': [],
+        'products': [{'product': p309, 'setupFamily': 'cubuk-filtre'}],
+        'monthlyCustomerDemand': data,
+        'filterMonthlyDeliveryBaselines': [deepcopy(data['deliveryBaseline'])],
+        'orderImport': {'id': 'monthly-rollover', 'sourceFile': data['fileName'], 'importedAt': data['importedAt'], 'shipmentsThrough': '2026-12-11T10:00:00Z'},
+    }
+    before = deepcopy(seed)
+    validate_filter_monthly_state(seed)
+    assert seed == before
+
+    # Updating snapshotDate & shipmentsThrough in manualDeliveryMode validates cleanly
+    updated = deepcopy(seed)
+    updated['monthlyCustomerDemand']['snapshotDate'] = '2026-12-10'
+    updated['monthlyCustomerDemand']['deliveryBaseline']['snapshotDate'] = '2026-12-10'
+    updated['monthlyCustomerDemand']['deliveryBaseline']['shipmentsThrough'] = '2026-12-10T20:59:59.999Z'
+    updated['filterMonthlyDeliveryBaselines'][0]['snapshotDate'] = '2026-12-10'
+    updated['filterMonthlyDeliveryBaselines'][0]['shipmentsThrough'] = '2026-12-10T20:59:59.999Z'
+    updated['orderImport']['shipmentsThrough'] = '2026-12-10T20:59:59.999Z'
+    validate_filter_monthly_state(updated)
+
+    # Strict mode (manualDeliveryMode=False) rejects non-zero handover on future month 2027-01
+    strict = deepcopy(seed)
+    strict['monthlyCustomerDemand']['manualDeliveryMode'] = False
+    with pytest.raises(ValueError):
+        validate_filter_monthly_state(strict)
+
+    # Strict mode still allows rollover when future month handover is 0
+    strict['monthlyCustomerDemand']['handovers'][1]['quantity'] = 0
+    strict['monthlyCustomerDemand']['deliveryBaseline']['handovers'][1]['quantity'] = 0
+    validate_filter_monthly_state(strict)
+
+    # Span > 12 calendar months rejects (2026-12 to 2027-12 = 13 months)
+    too_long = deepcopy(seed)
+    too_long['monthlyCustomerDemand']['endDate'] = '2027-12-31'
+    with pytest.raises(ValueError):
+        validate_filter_monthly_state(too_long)

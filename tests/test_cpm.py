@@ -639,3 +639,72 @@ def test_cpm_pilot_guard_allows_auto_completions_for_torna_and_blocks_filter(mon
     )
     with pytest.raises(ValueError, match="C-01, C-10 ve C-13"):
         validate_cpm_pilot_command("torna", auto_cmd)
+
+
+def test_batch1_schema_extensions_validate_and_round_trip(cpm_env):
+    client = TestClient(app)
+    collector_headers = {"X-CPM-Collector-Token": "test-collector-secret-token"}
+
+    payload = _sample_piston_payload()
+    wo = payload["workOrders"][0]
+    wo["warehouseTransferredQty"] = 1950.0
+    wo["warehouseLastTransferAt"] = "2026-11-26T10:45:00+03:00"
+    wo["stages"][1]["machineOutputs"] = [
+        {
+            "machineCode": "72",
+            "machineName": "GKM-3 TEKNOSKOP",
+            "erpCode": "01-21-16-003",
+            "producedQty": 1000.0,
+            "totalProducedQty": 1005.0,
+            "goodQty": 1000.0,
+            "scrapQty": 5.0,
+            "runCount": 2,
+            "lastRunAt": "2026-11-25T14:00:00+03:00",
+        },
+        {
+            "machineCode": "73",
+            "machineName": "GKM-4 TEKNOSKOP",
+            "erpCode": "01-21-16-004",
+            "producedQty": 993.0,
+            "totalProducedQty": 993.0,
+            "goodQty": 993.0,
+            "scrapQty": 0.0,
+            "runCount": 1,
+            "lastRunAt": "2026-11-25T18:08:00+03:00",
+        },
+    ]
+    payload["nonPistonMachineActivities"] = [
+        {
+            "machineCode": "249",
+            "machineName": "5-CITIZEN (Cincom)",
+            "uretimNo": "ARGE-260012",
+            "product": "PROTO-99",
+            "lastRunAt": "2026-11-26T09:15:00+03:00",
+        }
+    ]
+
+    res = client.post("/api/cpm/collector/ingest", json=payload, headers=collector_headers)
+    assert res.status_code == 200, res.text
+
+    latest = client.get("/api/cpm/piston/latest", headers=_auth_headers()).json()["snapshot"]
+    stored_wo = latest["workOrders"][0]
+    assert stored_wo["warehouseTransferredQty"] == 1950.0
+    assert stored_wo["warehouseLastTransferAt"] == "2026-11-26T10:45:00+03:00"
+    assert len(stored_wo["stages"][1]["machineOutputs"]) == 2
+    assert stored_wo["stages"][1]["machineOutputs"][0]["machineCode"] == "72"
+    assert stored_wo["stages"][0]["machineOutputs"] == []
+    assert latest["nonPistonMachineActivities"] == payload["nonPistonMachineActivities"]
+
+    # Negative warehouseTransferredQty must be rejected
+    bad_wh = _sample_piston_payload()
+    bad_wh["workOrders"][0]["warehouseTransferredQty"] = -5.0
+    assert client.post("/api/cpm/collector/ingest", json=bad_wh, headers=collector_headers).status_code == 422
+
+    # More than 16 machineOutputs on a stage must be rejected
+    bad_stage = _sample_piston_payload()
+    bad_stage["workOrders"][0]["stages"][1]["machineOutputs"] = [
+        {"machineCode": f"M-{i}", "producedQty": 10.0, "scrapQty": 0.0, "runCount": 1}
+        for i in range(17)
+    ]
+    assert client.post("/api/cpm/collector/ingest", json=bad_stage, headers=collector_headers).status_code == 422
+

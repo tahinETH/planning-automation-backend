@@ -21,6 +21,16 @@ def normalized(value):
     return _month_header(unicodedata.normalize('NFC', value)).replace('i\u0307', 'i')
 
 
+def _month_header_parts(value):
+    norm = normalized(value)
+    years = [int(y) for y in re.findall(r'\b(20\d{2})\b', norm)]
+    stripped = re.sub(r'\b20\d{2}\b', '', norm).strip(' \t\r\n-/.')
+    stripped = re.sub(r'\s+', ' ', stripped)
+    if stripped in MONTH_HEADERS:
+        return stripped, years
+    return None, []
+
+
 def label_key(value):
     return re.sub(r'\s+', '', value).upper().replace('İ', 'I')
 
@@ -65,12 +75,17 @@ def _extract_year(values, header):
             continue
         for raw, _ in cells.values():
             text_val = raw.strip().upper()
-            if m := re.fullmatch(r'(20\d{2})\s*YILI', text_val):
-                years.add(int(m[1]))
-    if len(years) == 1:
-        return next(iter(years))
-    if len(years) > 1:
-        raise OrderImportError('Aylık sipariş yılını kontrol edin.')
+            if 'YILI' in text_val:
+                for y in re.findall(r'\b(20\d{2})\b', text_val):
+                    years.add(int(y))
+    header_years = set()
+    for raw, _ in values.get(header, {}).values():
+        month_key, cell_years = _month_header_parts(raw)
+        if month_key is not None:
+            header_years.update(cell_years)
+    detected = years | header_years
+    if detected:
+        return min(detected)
     # Fallback: read year from the header date cell (e.g. 2.11.2026 or Excel date serial) in column A.
     header_a, header_numeric = values.get(header, {}).get('A', ('', False))
     header_a = header_a.strip()
@@ -86,7 +101,7 @@ def _extract_year(values, header):
                 return parsed.year
         except (ValueError, InvalidOperation, OverflowError):
             pass
-    raise OrderImportError('Aylık sipariş yılını kontrol edin.')
+    return date.today().year
 
 
 def _has_monthly_table(values):
@@ -96,7 +111,7 @@ def _has_monthly_table(values):
     for r, cells in values.items():
         if r >= first_total:
             continue
-        months = {normalized(v[0]) for v in cells.values() if normalized(v[0]) in MONTH_HEADERS}
+        months = {m for v in cells.values() if (m := _month_header_parts(v[0])[0]) is not None}
         if len(months) == 12:
             return True
     return False
@@ -112,7 +127,7 @@ def parse_filter_monthly(archive, shared):
     template = paths.get('siparis sablonu')
     if template:
         template_values = _sheet_values(ET.fromstring(archive.read(template[1])), shared)
-        if not any(normalized(v[0]) in MONTH_HEADERS for cells in template_values.values() for v in cells.values()): template = None
+        if not any(_month_header_parts(v[0])[0] is not None for cells in template_values.values() for v in cells.values()): template = None
     chosen = template or next((paths[key] for key in ('siparis', 'calisma gunler', 'calisma gunleri') if key in paths), None)
     if not chosen:
         fallback = []
@@ -136,7 +151,7 @@ def parse_filter_monthly(archive, shared):
     headers = []
     for r, cells in values.items():
         if first_total is not None and r >= first_total: continue
-        month_cells = [(normalized(value[0]), column) for column, value in cells.items() if normalized(value[0]) in MONTH_HEADERS]
+        month_cells = [(month_key, column) for column, value in cells.items() if (month_key := _month_header_parts(value[0])[0]) is not None]
         if len({key for key, _ in month_cells}) != len(month_cells): raise OrderImportError('Aylık sipariş ay başlığı tekrarlı.')
         months = dict(month_cells)
         if len(months) == 12:

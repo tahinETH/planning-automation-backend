@@ -417,3 +417,310 @@ def test_collect_piston_snapshot_excludes_non_piston_stoppages(monkeypatch):
     assert [s.id for s in parsed.machineStoppages] == ["9102", "9101"]
     assert all((s.uretimNo or "").startswith("320-") or s.uretimNo is None for s in parsed.machineStoppages)
 
+
+def test_batch1_downstream_machine_outputs_reconciliation_and_warehouse_transfers(monkeypatch):
+    today = datetime.now(collector.ISTANBUL).date()
+    recent_date = (today - collector.timedelta(days=5)).isoformat()
+    run_day = datetime(today.year, today.month, today.day)
+
+    def fake_query(_conn, sql: str, params=None):
+        if "SELECT DISTINCT MALKOD FROM (" in sql:
+            return [("R902745121",)]
+        if "GROUP BY URETIMNO" in sql:
+            return [("320-2600913", "R902745121", 900.0, recent_date, 1)]
+        if "WITH LatestRuns AS" in sql:
+            return [
+                (
+                    "320-2600913",
+                    "UIE-010",
+                    "010",
+                    900.0,
+                    10,
+                    "010",
+                    "CNC TORNA",
+                    950.0,
+                    10.0,
+                    20,
+                    "249",
+                    "5-CITIZEN (Cincom)",
+                    "01-16-02-006",
+                    run_day,
+                    datetime(1900, 1, 1, 8, 0, 0),
+                    "Vardiya1",
+                    10.0,
+                ),
+                (
+                    "320-2600913",
+                    "UIE-040",
+                    "040",
+                    900.0,
+                    20,
+                    "040",
+                    "DELME",
+                    930.0,
+                    0.0,
+                    20,
+                    "358",
+                    "TBT SL250-4 SELSA",
+                    "01-16-09-003",
+                    run_day,
+                    datetime(1900, 1, 1, 11, 0, 0),
+                    "Vardiya1",
+                    0.0,
+                ),
+                # URTROT undercounts GKM (290) at 240 while URTRKO multi-shift/multi-machine sums to 240 + 681 = 921
+                (
+                    "320-2600913",
+                    "UIE-290",
+                    "",
+                    900.0,
+                    50,
+                    "290",
+                    "GÖZ KONTROL",
+                    240.0,
+                    0.0,
+                    10,
+                    "72",
+                    "GKM-1 TEKNOSKOP",
+                    "01-21-16-001",
+                    run_day,
+                    datetime(1900, 1, 1, 14, 0, 0),
+                    "Vardiya1",
+                    0.0,
+                ),
+            ]
+        if "TABLE_NAME='URTRKO'" in sql:
+            return [("URETIMNO",), ("ISMERKEZKOD",), ("KAYNAKKOD",), ("MIKTAR",), ("FIREMIKTAR",)]
+        if "FROM dbo.URTRKH h" in sql and "LTRIM(RTRIM(h.ISMERKEZKOD))" in sql:
+            return [("320-2600913", "290", "73", 11.0)]
+        if "FROM dbo.URTRKO o" in sql and "LTRIM(RTRIM(o.ISMERKEZKOD)) AS ISMERKEZKOD" in sql:
+            return [
+                (
+                    "320-2600913",
+                    "040",
+                    "358",
+                    "TBT SL250-4 SELSA",
+                    "01-16-09-003",
+                    930.0,
+                    0.0,
+                    2,
+                    run_day,
+                    datetime(1900, 1, 1, 11, 0, 0),
+                ),
+                # Charge 913: 240 pcs on Teknoskop V1 + 681 pcs on Teknoskop V2 across shifts
+                (
+                    "320-2600913",
+                    "290",
+                    "72",
+                    "GKM-1 TEKNOSKOP",
+                    "01-21-16-001",
+                    240.0,
+                    0.0,
+                    1,
+                    run_day,
+                    datetime(1900, 1, 1, 14, 0, 0),
+                ),
+                (
+                    "320-2600913",
+                    "290",
+                    "73",
+                    "GKM-2 TEKNOSKOP",
+                    "01-21-16-002",
+                    681.0,
+                    0.0,
+                    2,
+                    run_day,
+                    datetime(1900, 1, 1, 22, 15, 0),
+                ),
+            ]
+        if "TABLE_NAME='STKHAR'" in sql:
+            return [
+                ("SIRKETNO",),
+                ("DEPOKOD",),
+                ("STOKGIRIS",),
+                ("URETIMNO",),
+                ("PARTINO",),
+                ("EVRAKTARIH",),
+                ("EVRAKSAAT",),
+            ]
+        if "FROM dbo.STKHAR h" in sql:
+            assert "DEPOKOD" in sql and "145%%" in sql and "STOKGIRIS" in sql
+            return [
+                (
+                    "320-2600913",
+                    910.0,
+                    run_day,
+                    datetime(1900, 1, 1, 23, 5, 0),
+                )
+            ]
+        return []
+
+    monkeypatch.setattr(collector, "_query", fake_query)
+    snap = collector.collect_piston_snapshot(None, collector_id="batch1-test", trigger_kind="manual")
+    parsed = CpmPistonSnapshotPayload.model_validate(snap)
+
+    wo = parsed.workOrders[0]
+    assert wo.uretimNo == "320-2600913"
+    # Reconciled GKM stage hits 910 good >= 900 target -> gkm-completed!
+    assert wo.currentStage == "gkm-completed"
+    assert wo.warehouseTransferredQty == 910.0
+    assert wo.warehouseLastTransferAt == f"{today.isoformat()}T23:05:00+03:00"
+
+    by_wc = {s.workCenterCode: s for s in wo.stages}
+    assert len(by_wc["040"].machineOutputs) == 1
+    assert by_wc["040"].machineOutputs[0].machineCode == "358"
+    assert by_wc["040"].machineOutputs[0].goodQty == 930.0
+
+    gkm = by_wc["290"]
+    assert len(gkm.machineOutputs) == 2
+    assert [(m.machineCode, m.totalProducedQty, m.scrapQty, m.goodQty) for m in gkm.machineOutputs] == [
+        ("72", 240.0, 0.0, 240.0),
+        ("73", 681.0, 11.0, 670.0),
+    ]
+    assert gkm.totalProducedQty == 921.0
+    assert gkm.scrapQty == 11.0
+    assert gkm.goodQty == 910.0
+    assert gkm.producedQty == 910.0
+    assert gkm.lastRunAt == f"{today.isoformat()}T22:15:00+03:00"
+
+
+def test_batch1_warehouse_145_fallback_schema_hedefdepo_and_izlenebilirlik(monkeypatch):
+    seen_sql: list[str] = []
+
+    def fallback_query(_conn, sql: str, params=None):
+        if "TABLE_NAME='STKHAR'" in sql:
+            return [("HEDEFDEPOKOD",), ("MIKTAR",), ("IZLENEBILIRLIKNO",), ("TARIH",)]
+        if "FROM dbo.STKHAR h" in sql:
+            seen_sql.append(sql)
+            return [("320-2600999", 450.0, date(2026, 12, 10), None)]
+        return []
+
+    monkeypatch.setattr(collector, "_query", fallback_query)
+    res = collector._query_warehouse_145_transfers(None, ["320-2600999"])
+    assert len(seen_sql) == 1
+    assert "HEDEFDEPOKOD" in seen_sql[0]
+    assert "IZLENEBILIRLIKNO" in seen_sql[0]
+    assert "MIKTAR" in seen_sql[0]
+    assert res == {
+        "320-2600999": {
+            "qty": 450.0,
+            "lastTransferAt": "2026-12-10T00:00:00+03:00",
+        }
+    }
+
+
+def test_batch1_stale_unclosed_october_orders_filtered_while_fresh_bekleyen_kept(monkeypatch):
+    today = datetime.now(collector.ISTANBUL).date()
+    fresh_date = (today - collector.timedelta(days=10)).isoformat()
+    stale_date = (today - collector.timedelta(days=65)).isoformat()
+    stale_run_dt = datetime(today.year, today.month, today.day) - collector.timedelta(days=60)
+    recent_run_dt = datetime(today.year, today.month, today.day) - collector.timedelta(days=3)
+
+    def fake_query(_conn, sql: str, params=None):
+        if "SELECT DISTINCT MALKOD FROM (" in sql:
+            return [("R902745121",)]
+        if "GROUP BY URETIMNO" in sql:
+            return [
+                # 1. Fresh Bekleyen İş Emri (URETIMDURUM=0 within 45 days, no runs) -> KEEP
+                ("320-FRESH-WAIT", "R902745121", 1000.0, fresh_date, 0),
+                # 2. Stale unclosed October order with old run > 45 days ago -> FILTER OUT
+                ("320-STALE-OCT-RUN", "R902745121", 1000.0, stale_date, 1),
+                # 3. Stale unclosed October order with no runs at all -> FILTER OUT
+                ("320-STALE-OCT-EMPTY", "R902745121", 1000.0, stale_date, 0),
+                # 4. Historical October order that has recent stage activity within 45 days -> KEEP
+                ("320-OLD-BUT-ACTIVE", "R902745121", 1000.0, stale_date, 1),
+            ]
+        if "WITH LatestRuns AS" in sql:
+            return [
+                ("320-FRESH-WAIT", "IE-1", "010", 1000.0, 10, "010", "CNC TORNA", 0.0, 0.0, 0, None, "", "", None, None, None, 0.0),
+                ("320-STALE-OCT-RUN", "IE-2", "010", 1000.0, 10, "010", "CNC TORNA", 300.0, 0.0, 10, "249", "5-CITIZEN", "01-16-02-006", stale_run_dt, datetime(1900, 1, 1, 10, 0, 0), "V1", 0.0),
+                ("320-STALE-OCT-EMPTY", "IE-3", "010", 1000.0, 10, "010", "CNC TORNA", 0.0, 0.0, 0, None, "", "", None, None, None, 0.0),
+                ("320-OLD-BUT-ACTIVE", "IE-4", "010", 1000.0, 10, "010", "CNC TORNA", 900.0, 0.0, 20, "249", "5-CITIZEN", "01-16-02-006", stale_run_dt, datetime(1900, 1, 1, 10, 0, 0), "V1", 0.0),
+                ("320-OLD-BUT-ACTIVE", "IE-4B", "290", 1000.0, 50, "290", "GÖZ KONTROL", 400.0, 0.0, 10, "72", "GKM-1", "01-21-16-001", recent_run_dt, datetime(1900, 1, 1, 16, 30, 0), "V2", 0.0),
+            ]
+        return []
+
+    monkeypatch.setattr(collector, "_query", fake_query)
+    snap = collector.collect_piston_snapshot(None, collector_id="stale-filter-test", trigger_kind="manual")
+    parsed = CpmPistonSnapshotPayload.model_validate(snap)
+
+    wo_ids = [wo.uretimNo for wo in parsed.workOrders]
+    assert wo_ids == ["320-FRESH-WAIT", "320-OLD-BUT-ACTIVE"]
+    assert parsed.workOrders[0].currentStage == "not-started"
+    assert parsed.workOrders[0].orderStatus == 0
+
+
+def test_batch1_non_piston_machine_activities_on_piston_lathes(monkeypatch):
+    seen_non_piston_sql: list[str] = []
+    seen_non_piston_params: list[tuple] = []
+
+    def fake_query(_conn, sql: str, params=None):
+        if "SELECT DISTINCT MALKOD FROM (" in sql:
+            return [("R902745121",)]
+        if "FROM dbo.MAMKYN" in sql:
+            return [
+                ("R902745121", "010", "010", "249", "5-CITIZEN (Cincom)", "01-16-02-006", 42.0),
+                ("R902745121", "010", "010", "250", "6-CITIZEN (Cincom)", "01-16-02-007", 40.0),
+                # Downstream 040 machine must NOT be included in lathe codes
+                ("R902745121", "040", "040", "358", "TBT SL250-4 SELSA", "01-16-09-003", 51.0),
+            ]
+        if "WITH RankedNonPiston AS" in sql:
+            seen_non_piston_sql.append(sql)
+            seen_non_piston_params.append(params or ())
+            return [
+                # Latest non-Piston R&D run on 249
+                ("249", "5-CITIZEN (Cincom)", "ARGE-260015", "R999000111", datetime(2026, 12, 10), datetime(1900, 1, 1, 15, 20, 0)),
+                # Older non-Piston run on 249 must be superseded by latest
+                ("249", "5-CITIZEN (Cincom)", "ARGE-260010", "R999000100", datetime(2026, 12, 8), datetime(1900, 1, 1, 9, 0, 0)),
+                # A 320-* row must be excluded defensively in Python
+                ("250", "6-CITIZEN (Cincom)", "320-2601111", "R902745121", datetime(2026, 12, 10), datetime(1900, 1, 1, 16, 0, 0)),
+                # Valid non-Piston project order on 250
+                ("250", "6-CITIZEN (Cincom)", "230-2600444", "F.00V.C15.100", datetime(2026, 12, 9), datetime(1900, 1, 1, 11, 15, 0)),
+            ]
+        return []
+
+    monkeypatch.setattr(collector, "_query", fake_query)
+    snap = collector.collect_piston_snapshot(None, collector_id="non-piston-test", trigger_kind="manual")
+    parsed = CpmPistonSnapshotPayload.model_validate(snap)
+
+    assert len(seen_non_piston_sql) == 1
+    assert "NOT LIKE '320-%%'" in seen_non_piston_sql[0]
+    # Params: (cutoff_date, '249', '250') — excludes 040 resource '358'
+    assert set(seen_non_piston_params[0][1:]) == {"249", "250"}
+
+    activities = parsed.nonPistonMachineActivities
+    assert [(a.machineCode, a.uretimNo, a.product, a.lastRunAt) for a in activities] == [
+        ("249", "ARGE-260015", "R999000111", "2026-12-10T15:20:00+03:00"),
+        ("250", "230-2600444", "F.00V.C15.100", "2026-12-09T11:15:00+03:00"),
+    ]
+
+
+def test_batch1_downstream_urtrko_without_ismerkezkod_joins_urtrot_and_merges_shifts(monkeypatch):
+    seen_sql: list[str] = []
+
+    def fallback_query(_conn, sql: str, params=None):
+        if "TABLE_NAME='URTRKO'" in sql:
+            # No ISMERKEZKOD column on URTRKO -> must join dbo.URTROT via OPERASYONNO
+            return [("URETIMNO",), ("OPERASYONNO",), ("KAYNAKKOD",), ("OPMIKTAR",)]
+        if "FROM dbo.URTRKO o" in sql and "JOIN dbo.URTROT r" in sql:
+            seen_sql.append(sql)
+            return [
+                ("320-2600913", "290", "72", "GKM-1 TEKNOSKOP", "01-21-16-001", 240.0, 0.0, 1, datetime(2026, 12, 10), datetime(1900, 1, 1, 14, 0, 0)),
+                ("320-2600913", "290", "72", "GKM-1 TEKNOSKOP", "01-21-16-001", 681.0, 0.0, 1, datetime(2026, 12, 10), datetime(1900, 1, 1, 22, 30, 0)),
+            ]
+        return []
+
+    monkeypatch.setattr(collector, "_query", fallback_query)
+    outputs = collector._query_urtrko_downstream_machine_outputs(None, ["320-2600913"])
+    assert len(seen_sql) == 1
+    assert "r.OPERASYONNO=o.OPERASYONNO" in seen_sql[0]
+    gkm_outputs = outputs[("320-2600913", "290")]
+    assert len(gkm_outputs) == 1
+    assert gkm_outputs[0]["machineCode"] == "72"
+    assert gkm_outputs[0]["totalProducedQty"] == 921.0
+    assert gkm_outputs[0]["goodQty"] == 921.0
+    assert gkm_outputs[0]["runCount"] == 2
+    assert gkm_outputs[0]["lastRunAt"] == "2026-12-10T22:30:00+03:00"
+
+
+

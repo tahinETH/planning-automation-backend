@@ -153,46 +153,6 @@ class CpmProductStockRow(BaseModel):
         return _check_finite(v, allow_negative=False)
 
 
-class CpmWorkOrderStage(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-
-    isemriNo: str = Field(..., max_length=40)
-    version: str = Field("", max_length=32)
-    workCenterCode: str = Field(..., max_length=24)
-    workCenterName: str = Field("", max_length=120)
-    targetQty: float = Field(0.0)
-    producedQty: float = Field(0.0)
-    totalProducedQty: float | None = Field(default=None)
-    goodQty: float | None = Field(default=None)
-    scrapQty: float = Field(0.0)
-    opStatus: int = Field(0)
-    lastMachineCode: str | None = Field(default=None, max_length=32)
-    lastMachineName: str | None = Field(default=None, max_length=120)
-    lastErpCode: str | None = Field(default=None, max_length=40)
-    lastRunAt: str | None = Field(default=None, max_length=64)
-    lastShift: str | None = Field(default=None, max_length=32)
-
-    @field_validator("isemriNo", "workCenterCode")
-    @classmethod
-    def _val_codes(cls, v: str) -> str:
-        return _clean_code(v, 40)
-
-    @field_validator("version")
-    @classmethod
-    def _val_version(cls, v: str) -> str:
-        return _clean_code(v, 32, allow_empty=True)
-
-    @field_validator("targetQty", "producedQty", "scrapQty")
-    @classmethod
-    def _val_qty(cls, v: float) -> float:
-        return _check_finite(v, allow_negative=False)
-
-    @field_validator("totalProducedQty", "goodQty")
-    @classmethod
-    def _val_opt_qty(cls, v: float | None) -> float | None:
-        return None if v is None else _check_finite(v, allow_negative=False)
-
-
 class CpmWorkOrderMachineOutput(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
@@ -212,6 +172,47 @@ class CpmWorkOrderMachineOutput(BaseModel):
         return _clean_code(v, 32)
 
     @field_validator("producedQty", "scrapQty")
+    @classmethod
+    def _val_qty(cls, v: float) -> float:
+        return _check_finite(v, allow_negative=False)
+
+    @field_validator("totalProducedQty", "goodQty")
+    @classmethod
+    def _val_opt_qty(cls, v: float | None) -> float | None:
+        return None if v is None else _check_finite(v, allow_negative=False)
+
+
+class CpmWorkOrderStage(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    isemriNo: str = Field(..., max_length=40)
+    version: str = Field("", max_length=32)
+    workCenterCode: str = Field(..., max_length=24)
+    workCenterName: str = Field("", max_length=120)
+    targetQty: float = Field(0.0)
+    producedQty: float = Field(0.0)
+    totalProducedQty: float | None = Field(default=None)
+    goodQty: float | None = Field(default=None)
+    scrapQty: float = Field(0.0)
+    opStatus: int = Field(0)
+    lastMachineCode: str | None = Field(default=None, max_length=32)
+    lastMachineName: str | None = Field(default=None, max_length=120)
+    lastErpCode: str | None = Field(default=None, max_length=40)
+    lastRunAt: str | None = Field(default=None, max_length=64)
+    lastShift: str | None = Field(default=None, max_length=32)
+    machineOutputs: list[CpmWorkOrderMachineOutput] = Field(default_factory=list, max_length=16)
+
+    @field_validator("isemriNo", "workCenterCode")
+    @classmethod
+    def _val_codes(cls, v: str) -> str:
+        return _clean_code(v, 40)
+
+    @field_validator("version")
+    @classmethod
+    def _val_version(cls, v: str) -> str:
+        return _clean_code(v, 32, allow_empty=True)
+
+    @field_validator("targetQty", "producedQty", "scrapQty")
     @classmethod
     def _val_qty(cls, v: float) -> float:
         return _check_finite(v, allow_negative=False)
@@ -270,6 +271,8 @@ class CpmWorkOrderRow(BaseModel):
     turningLastRunAt: str | None = Field(default=None, max_length=64)
     fasonDispatchedQty: float = Field(0.0)
     fasonReturnedQty: float = Field(0.0)
+    warehouseTransferredQty: float = Field(0.0)
+    warehouseLastTransferAt: str | None = Field(default=None, max_length=64)
     turningMachineOutputs: list[CpmWorkOrderMachineOutput] = Field(default_factory=list, max_length=16)
     stages: list[CpmWorkOrderStage] = Field(default_factory=list, max_length=24)
 
@@ -278,7 +281,13 @@ class CpmWorkOrderRow(BaseModel):
     def _val_id(cls, v: str) -> str:
         return _clean_code(v, 40)
 
-    @field_validator("targetQty", "turningProducedQty", "fasonDispatchedQty", "fasonReturnedQty")
+    @field_validator(
+        "targetQty",
+        "turningProducedQty",
+        "fasonDispatchedQty",
+        "fasonReturnedQty",
+        "warehouseTransferredQty",
+    )
     @classmethod
     def _val_qty(cls, v: float) -> float:
         return _check_finite(v, allow_negative=False)
@@ -453,6 +462,31 @@ class CpmCallOffReleaseRow(BaseModel):
         return _check_finite(v, allow_negative=False)
 
 
+class CpmNonPistonMachineActivity(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    machineCode: str = Field(..., max_length=32)
+    machineName: str = Field("", max_length=120)
+    uretimNo: str = Field(..., max_length=40)
+    product: str = Field("", max_length=40)
+    lastRunAt: str | None = Field(default=None, max_length=64)
+
+    @field_validator("machineCode")
+    @classmethod
+    def _val_machine(cls, v: str) -> str:
+        return _clean_code(v, 32)
+
+    @field_validator("uretimNo")
+    @classmethod
+    def _val_wo(cls, v: str) -> str:
+        return _clean_code(v, 40)
+
+    @field_validator("product")
+    @classmethod
+    def _val_product(cls, v: str) -> str:
+        return _clean_code(v, 40, allow_empty=True)
+
+
 class CpmParametersSection(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
@@ -481,6 +515,7 @@ class CpmPistonSnapshotPayload(BaseModel):
     machineStoppages: list[CpmMachineStoppageRow] = Field(default_factory=list, max_length=500)
     shiftRoster: list[CpmShiftRosterRow] = Field(default_factory=list, max_length=500)
     callOffReleases: list[CpmCallOffReleaseRow] = Field(default_factory=list, max_length=1000)
+    nonPistonMachineActivities: list[CpmNonPistonMachineActivity] = Field(default_factory=list, max_length=200)
 
     @field_validator("startedAt", "capturedAt")
     @classmethod

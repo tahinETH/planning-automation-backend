@@ -37,16 +37,19 @@ DEFAULT_HEARTBEAT_SECONDS = 15
 DEFAULT_COLLECTOR_ID = "mac-vpn-collector"
 WORK_ORDER_LOOKBACK_DAYS = 45
 STOPPAGE_LOOKBACK_DAYS = 7
+NON_PISTON_ACTIVITY_LOOKBACK_DAYS = 7
 CALLOFF_LOOKBACK_DAYS = 14
 MAX_WORK_ORDERS = 1200
 MAX_ROUTE_STEPS = 4000
 MAX_MACHINE_STOPPAGES = 500
 MAX_SHIFT_ROSTER = 500
 MAX_CALLOFF_RELEASES = 1000
+MAX_NON_PISTON_ACTIVITIES = 200
 
 VALID_AREAS = ("torna", "cubuk-filtre")
 EXCLUDED_SCRAP_DEPOTS = frozenset({"ISK", "149"})
 PISTON_ROUTE_WORK_CENTERS = ("010", "040", "060", "160", "290")
+PISTON_DOWNSTREAM_MACHINE_WORK_CENTERS = ("040", "060", "290")
 STAGE_ORDER = {"010": 1, "040": 2, "060": 3, "160": 4, "290": 5}
 FILTER_STAGE_ORDER = {
     "011": 1,
@@ -562,6 +565,474 @@ def _query_urtrko_turning_machine_outputs(
     return outputs_by_wo
 
 
+def _parse_iso_dt_for_compare(value: str | None) -> datetime | None:
+    if not value:
+        return None
+    text = str(value).strip()
+    if not text:
+        return None
+    try:
+        parsed = datetime.fromisoformat(text.replace("Z", "+00:00"))
+    except ValueError:
+        if len(text) >= 10:
+            try:
+                d_val = date.fromisoformat(text[:10])
+                return datetime(d_val.year, d_val.month, d_val.day, tzinfo=ISTANBUL)
+            except ValueError:
+                return None
+        return None
+    if parsed.year < 2000:
+        return None
+    if parsed.tzinfo is None:
+        parsed = parsed.replace(tzinfo=ISTANBUL)
+    return parsed
+
+
+def _max_iso_timestamp(*values: str | None) -> str | None:
+    best_str: str | None = None
+    best_dt: datetime | None = None
+    for val in values:
+        if not val:
+            continue
+        parsed = _parse_iso_dt_for_compare(val)
+        if parsed is not None:
+            if best_dt is None or parsed > best_dt:
+                best_dt = parsed
+                best_str = val
+        elif best_str is None:
+            best_str = val
+    return best_str
+
+
+def _query_urtrko_downstream_machine_outputs(
+    conn,
+    wo_ids: list[str],
+    work_centers: tuple[str, ...] = PISTON_DOWNSTREAM_MACHINE_WORK_CENTERS,
+) -> dict[tuple[str, str], list[dict[str, Any]]]:
+    """Aggregate URTRKO + URTRKH downstream outputs per (URETIMNO, ISMERKEZKOD, KAYNAKKOD)."""
+    if not wo_ids or not work_centers:
+        return {}
+    outputs_by_wo_wc: dict[tuple[str, str], list[dict[str, Any]]] = defaultdict(list)
+    try:
+        col_rows = _query(
+            conn,
+            """
+            SELECT COLUMN_NAME
+            FROM INFORMATION_SCHEMA.COLUMNS WITH (NOLOCK)
+            WHERE TABLE_SCHEMA='dbo' AND TABLE_NAME='URTRKO'
+            """,
+        )
+        cols = {str(r[0]).strip().upper() for r in col_rows if r and r[0]}
+        qty_col = next((c for c in ("MIKTAR", "OPMIKTAR", "URETIMMIKTAR", "SAGLAMMIKTAR") if c in cols), None)
+        scrap_col = next((c for c in ("FIREMIKTAR", "OPFIREMIKTAR", "HURDAMIKTAR") if c in cols), None)
+        if not qty_col:
+            return {}
+        has_work_center = "ISMERKEZKOD" in cols
+        qty_expr = f"SUM(ISNULL(o.{qty_col}, 0))"
+        scrap_expr = f"SUM(ISNULL(o.{scrap_col}, 0))" if scrap_col else "0"
+        wc_ph = ",".join(["%s"] * len(work_centers))
+        wc_join = (
+            ""
+            if has_work_center
+            else "JOIN dbo.URTROT r WITH (NOLOCK) ON r.SIRKETNO=o.SIRKETNO AND r.EVRAKTIP=o.EVRAKTIP AND r.EVRAKNO=o.EVRAKNO AND r.OPERASYONNO=o.OPERASYONNO"
+        )
+        wc_col = "o.ISMERKEZKOD" if has_work_center else "r.ISMERKEZKOD"
+        allowed_wcs = set(work_centers)
+
+        merged: dict[tuple[str, str, str], dict[str, Any]] = {}
+        rkh_scrap_by_key: dict[tuple[str, str, str], float] = {}
+
+        for start in range(0, len(wo_ids), 250):
+            chunk = wo_ids[start : start + 250]
+            wph = ",".join(["%s"] * len(chunk))
+            try:
+                rkh_rows = _query(
+                    conn,
+                    f"""
+                    SELECT h.URETIMNO,
+                           LTRIM(RTRIM(h.ISMERKEZKOD)) AS ISMERKEZKOD,
+                           LTRIM(RTRIM(h.KAYNAKKOD)) AS KAYNAKKOD,
+                           SUM(ISNULL(h.MIKTAR, 0)) AS SCRAP_QTY
+                    FROM dbo.URTRKH h WITH (NOLOCK)
+                    WHERE h.SIRKETNO='17' AND h.EVRAKTIP=54
+                          AND h.URETIMNO IN ({wph})
+                          AND ISNULL(LTRIM(RTRIM(h.KAYNAKKOD)), '') <> ''
+                          AND LTRIM(RTRIM(h.ISMERKEZKOD)) IN ({wc_ph})
+                    GROUP BY h.URETIMNO, LTRIM(RTRIM(h.ISMERKEZKOD)), LTRIM(RTRIM(h.KAYNAKKOD))
+                    """,
+                    tuple(chunk) + tuple(work_centers),
+                )
+                for rkh_uo, rkh_wc, rkh_mc, rkh_qty in rkh_rows:
+                    key = (str(rkh_uo or "").strip(), str(rkh_wc or "").strip(), str(rkh_mc or "").strip()[:32])
+                    if key[0] and key[1] in allowed_wcs and key[2]:
+                        rkh_scrap_by_key[key] = round(
+                            rkh_scrap_by_key.get(key, 0.0) + max(0.0, _f(rkh_qty)),
+                            4,
+                        )
+            except Exception as rkh_exc:
+                logger.debug("URTRKH per-machine downstream scrap aggregation skipped: %s", rkh_exc)
+
+            rows = _query(
+                conn,
+                f"""
+                SELECT o.URETIMNO,
+                       LTRIM(RTRIM({wc_col})) AS ISMERKEZKOD,
+                       LTRIM(RTRIM(o.KAYNAKKOD)) AS KAYNAKKOD,
+                       ISNULL(u.KAYNAKAD, ''),
+                       ISNULL(u.LKOD1, ''),
+                       {qty_expr} AS PROD_QTY,
+                       {scrap_expr} AS SCRAP_QTY,
+                       COUNT(*) AS RUN_CNT,
+                       MAX(o.BITTARIH) AS MAX_BITTARIH,
+                       MAX(o.BITTARIHSAAT) AS MAX_BITTARIHSAAT
+                FROM dbo.URTRKO o WITH (NOLOCK)
+                {wc_join}
+                LEFT JOIN dbo.URTKYN u WITH (NOLOCK) ON u.SIRKETNO=o.SIRKETNO AND u.KAYNAKKOD=o.KAYNAKKOD
+                WHERE o.SIRKETNO='17' AND o.EVRAKTIP=54
+                      AND o.URETIMNO IN ({wph})
+                      AND ISNULL(LTRIM(RTRIM(o.KAYNAKKOD)), '') <> ''
+                      AND LTRIM(RTRIM({wc_col})) IN ({wc_ph})
+                GROUP BY o.URETIMNO, LTRIM(RTRIM({wc_col})), LTRIM(RTRIM(o.KAYNAKKOD)), u.KAYNAKAD, u.LKOD1
+                ORDER BY o.URETIMNO, LTRIM(RTRIM({wc_col})), LTRIM(RTRIM(o.KAYNAKKOD))
+                """,
+                tuple(chunk) + tuple(work_centers),
+            )
+            for row in rows:
+                if len(row) < 8:
+                    continue
+                uo = str(row[0] or "").strip()
+                wc = str(row[1] or "").strip()
+                mcode = str(row[2] or "").strip()[:32]
+                if not uo or wc not in allowed_wcs or not mcode:
+                    continue
+                mname = str(row[3] or "").strip()[:120]
+                erp_code = str(row[4] or "").strip()[:40]
+                total_qty = max(0.0, round(_f(row[5]), 4))
+                rko_scrap = max(0.0, round(_f(row[6]), 4))
+                run_cnt = max(0, int(row[7] or 0))
+                last_run = _normalize_iso_timestamp(
+                    row[8] if len(row) > 8 else None,
+                    row[9] if len(row) > 9 else None,
+                )
+                key = (uo, wc, mcode)
+                acc = merged.get(key)
+                if acc is None:
+                    merged[key] = {
+                        "machineCode": mcode,
+                        "machineName": mname,
+                        "erpCode": erp_code,
+                        "totalQty": total_qty,
+                        "rkoScrap": rko_scrap,
+                        "runCount": run_cnt,
+                        "lastRunAt": last_run,
+                    }
+                else:
+                    if not acc["machineName"] and mname:
+                        acc["machineName"] = mname
+                    if not acc["erpCode"] and erp_code:
+                        acc["erpCode"] = erp_code
+                    acc["totalQty"] = round(acc["totalQty"] + total_qty, 4)
+                    acc["rkoScrap"] = round(acc["rkoScrap"] + rko_scrap, 4)
+                    acc["runCount"] += run_cnt
+                    acc["lastRunAt"] = _max_iso_timestamp(acc["lastRunAt"], last_run)
+
+        for (uo, wc, mcode), acc in sorted(merged.items()):
+            rkh_scrap = rkh_scrap_by_key.get((uo, wc, mcode), 0.0)
+            scrap_qty = round(max(acc["rkoScrap"], rkh_scrap), 4)
+            total_qty = round(acc["totalQty"], 4)
+            good_qty = max(0.0, round(total_qty - scrap_qty, 4))
+            outputs_by_wo_wc[(uo, wc)].append(
+                {
+                    "machineCode": mcode,
+                    "machineName": acc["machineName"],
+                    "erpCode": acc["erpCode"],
+                    "producedQty": good_qty,
+                    "totalProducedQty": total_qty,
+                    "goodQty": good_qty,
+                    "scrapQty": scrap_qty,
+                    "runCount": acc["runCount"],
+                    "lastRunAt": acc["lastRunAt"],
+                }
+            )
+    except Exception as exc:
+        logger.debug("URTRKO per-machine downstream aggregation skipped: %s", exc)
+        return {}
+    return {k: v[:16] for k, v in outputs_by_wo_wc.items()}
+
+
+def _reconcile_stage_with_machine_outputs(
+    stage: dict[str, Any],
+    machine_outputs: list[dict[str, Any]],
+) -> None:
+    """Attach per-machine outputs to a downstream stage and prevent multi-shift/multi-machine undercounting."""
+    bounded = machine_outputs[:16]
+    stage["machineOutputs"] = bounded
+    if not bounded:
+        return
+
+    mo_total = round(sum(float(m.get("totalProducedQty") or 0.0) for m in bounded), 4)
+    mo_scrap = round(sum(float(m.get("scrapQty") or 0.0) for m in bounded), 4)
+    mo_good = round(sum(float(m.get("goodQty") or 0.0) for m in bounded), 4)
+    cur_total = float(stage.get("totalProducedQty") or 0.0)
+    cur_scrap = float(stage.get("scrapQty") or 0.0)
+    cur_good = float(stage.get("goodQty") or 0.0)
+
+    if mo_total > cur_total or mo_good > cur_good or mo_scrap > cur_scrap:
+        reconciled_total = round(max(cur_total, mo_total), 4)
+        reconciled_scrap = round(max(cur_scrap, mo_scrap), 4)
+        reconciled_good = max(0.0, round(reconciled_total - reconciled_scrap, 4))
+        stage["totalProducedQty"] = reconciled_total
+        stage["scrapQty"] = reconciled_scrap
+        stage["goodQty"] = reconciled_good
+        stage["producedQty"] = reconciled_good
+
+    best_run = _max_iso_timestamp(stage.get("lastRunAt"), *(m.get("lastRunAt") for m in bounded))
+    if best_run:
+        stage["lastRunAt"] = best_run
+    if not stage.get("lastMachineCode"):
+        latest_mo = max(
+            bounded,
+            key=lambda m: (
+                _parse_iso_dt_for_compare(m.get("lastRunAt")) or datetime.min.replace(tzinfo=ISTANBUL),
+                m.get("machineCode", ""),
+            ),
+        )
+        if latest_mo.get("machineCode"):
+            stage["lastMachineCode"] = latest_mo["machineCode"]
+            stage["lastMachineName"] = latest_mo.get("machineName") or stage.get("lastMachineName")
+            stage["lastErpCode"] = latest_mo.get("erpCode") or stage.get("lastErpCode")
+
+
+def _query_warehouse_145_transfers(
+    conn,
+    wo_ids: list[str],
+) -> dict[str, dict[str, Any]]:
+    """Sum incoming dbo.STKHAR transfers into depot 145 / 145H matched by work order traceability."""
+    if not wo_ids:
+        return {}
+    transfers_by_wo: dict[str, dict[str, Any]] = {}
+    try:
+        col_rows = _query(
+            conn,
+            """
+            SELECT COLUMN_NAME
+            FROM INFORMATION_SCHEMA.COLUMNS WITH (NOLOCK)
+            WHERE TABLE_SCHEMA='dbo' AND TABLE_NAME='STKHAR'
+            """,
+        )
+        cols = {str(r[0]).strip().upper() for r in col_rows if r and r[0]}
+        if not cols:
+            return {}
+
+        wo_cols = [c for c in ("URETIMNO", "IZLENEBILIRLIKNO", "PARTINO", "SERINO") if c in cols]
+        if not wo_cols:
+            return {}
+        if len(wo_cols) == 1:
+            wo_expr = f"LTRIM(RTRIM(ISNULL(h.{wo_cols[0]}, '')))"
+        else:
+            wo_expr = (
+                "COALESCE("
+                + ", ".join(f"NULLIF(LTRIM(RTRIM(ISNULL(h.{c}, ''))), '')" for c in wo_cols)
+                + ")"
+            )
+
+        has_depo = "DEPOKOD" in cols
+        has_hedef = "HEDEFDEPOKOD" in cols
+        if not has_depo and not has_hedef:
+            return {}
+
+        if "STOKGIRIS" in cols:
+            qty_col = "STOKGIRIS"
+            if has_depo:
+                depot_cond = "LTRIM(RTRIM(ISNULL(h.DEPOKOD, ''))) LIKE '145%%'"
+            else:
+                depot_cond = "LTRIM(RTRIM(ISNULL(h.HEDEFDEPOKOD, ''))) LIKE '145%%'"
+        else:
+            qty_col = next((c for c in ("MIKTAR", "GIRISMIKTAR", "STOKMIKTAR") if c in cols), None)
+            if not qty_col:
+                return {}
+            if has_hedef and has_depo:
+                depot_cond = (
+                    "(LTRIM(RTRIM(ISNULL(h.HEDEFDEPOKOD, ''))) LIKE '145%%' "
+                    "OR LTRIM(RTRIM(ISNULL(h.DEPOKOD, ''))) LIKE '145%%')"
+                )
+            elif has_hedef:
+                depot_cond = "LTRIM(RTRIM(ISNULL(h.HEDEFDEPOKOD, ''))) LIKE '145%%'"
+            else:
+                depot_cond = "LTRIM(RTRIM(ISNULL(h.DEPOKOD, ''))) LIKE '145%%'"
+
+        sirket_cond = "h.SIRKETNO='17' AND " if "SIRKETNO" in cols else ""
+        date_col = next((c for c in ("EVRAKTARIH", "TARIH", "ISLEMTARIH", "KAYITTARIH") if c in cols), None)
+        time_col = next((c for c in ("EVRAKSAAT", "SAAT", "ISLEMSAAT", "KAYITSAAT") if c in cols), None)
+        date_expr = f"MAX(h.{date_col})" if date_col else "NULL"
+        time_expr = f"MAX(h.{time_col})" if time_col else "NULL"
+
+        for start in range(0, len(wo_ids), 250):
+            chunk = wo_ids[start : start + 250]
+            wph = ",".join(["%s"] * len(chunk))
+            rows = _query(
+                conn,
+                f"""
+                SELECT {wo_expr} AS WO_ID,
+                       SUM(ISNULL(h.{qty_col}, 0)) AS TRANSFERRED_QTY,
+                       {date_expr} AS LAST_TRANSFER_DATE,
+                       {time_expr} AS LAST_TRANSFER_TIME
+                FROM dbo.STKHAR h WITH (NOLOCK)
+                WHERE {sirket_cond}{depot_cond}
+                      AND ISNULL(h.{qty_col}, 0) > 0
+                      AND {wo_expr} IN ({wph})
+                GROUP BY {wo_expr}
+                """,
+                tuple(chunk),
+            )
+            for row in rows:
+                if len(row) < 2:
+                    continue
+                uo = str(row[0] or "").strip()
+                if not uo:
+                    continue
+                qty = max(0.0, round(_f(row[1]), 4))
+                if qty <= 0.0:
+                    continue
+                last_at = _normalize_iso_timestamp(
+                    row[2] if len(row) > 2 else None,
+                    row[3] if len(row) > 3 else None,
+                )
+                existing = transfers_by_wo.get(uo)
+                if existing:
+                    existing["qty"] = round(existing["qty"] + qty, 4)
+                    existing["lastTransferAt"] = _max_iso_timestamp(existing["lastTransferAt"], last_at)
+                else:
+                    transfers_by_wo[uo] = {"qty": qty, "lastTransferAt": last_at}
+    except Exception as exc:
+        logger.debug("STKHAR warehouse 145 transfer query skipped: %s", exc)
+        return {}
+    return transfers_by_wo
+
+
+def _is_stale_unclosed_work_order(
+    *,
+    order_date: str,
+    order_status: int,
+    stages: list[dict[str, Any]],
+    turning_last_run_at: str | None,
+    cutoff_dt: datetime,
+    cutoff_date: str,
+) -> bool:
+    """Filter out historical unclosed orders older than cutoff without recent stage activity.
+
+    Fresh URETIMDURUM=0 ('Bekleyen İş Emirleri') created within the 45-day lookback window
+    (EVRAKTARIH >= cutoff_date) are always retained.
+    """
+    normalized_order_date = _normalize_iso_date(order_date)
+    if not normalized_order_date:
+        return False
+    if normalized_order_date >= cutoff_date:
+        return False
+
+    latest_activity: datetime | None = _parse_iso_dt_for_compare(turning_last_run_at)
+    for stage in stages:
+        stage_dt = _parse_iso_dt_for_compare(stage.get("lastRunAt"))
+        if stage_dt is not None and (latest_activity is None or stage_dt > latest_activity):
+            latest_activity = stage_dt
+        for mo in stage.get("machineOutputs") or ():
+            mo_dt = _parse_iso_dt_for_compare(mo.get("lastRunAt"))
+            if mo_dt is not None and (latest_activity is None or mo_dt > latest_activity):
+                latest_activity = mo_dt
+
+    if latest_activity is not None and latest_activity >= cutoff_dt:
+        return False
+    return True
+
+
+def _query_non_piston_machine_activities(
+    conn,
+    lathe_codes: list[str],
+    started_at: datetime,
+) -> list[dict[str, Any]]:
+    """Query recent (last 7 days) non-320 URTRKO runs on Piston 010 turning lathes."""
+    cleaned_codes = sorted({c.strip() for c in lathe_codes if c and c.strip()})
+    if not cleaned_codes:
+        return []
+    cutoff = (started_at - timedelta(days=NON_PISTON_ACTIVITY_LOOKBACK_DAYS)).strftime("%Y-%m-%d")
+    by_machine: dict[str, dict[str, Any]] = {}
+    try:
+        for start in range(0, len(cleaned_codes), 250):
+            chunk = cleaned_codes[start : start + 250]
+            lph = ",".join(["%s"] * len(chunk))
+            rows = _query(
+                conn,
+                f"""
+                WITH RankedNonPiston AS (
+                    SELECT LTRIM(RTRIM(ISNULL(o.KAYNAKKOD, ''))) AS KAYNAKKOD,
+                           ISNULL(u.KAYNAKAD, '') AS KAYNAKAD,
+                           LTRIM(RTRIM(ISNULL(o.URETIMNO, ''))) AS URETIMNO,
+                           LTRIM(RTRIM(ISNULL(k.MAMULKOD, ''))) AS MAMULKOD,
+                           o.BITTARIH,
+                           o.BITTARIHSAAT,
+                           ROW_NUMBER() OVER (
+                               PARTITION BY LTRIM(RTRIM(ISNULL(o.KAYNAKKOD, '')))
+                               ORDER BY o.BITTARIH DESC, o.BITTARIHSAAT DESC, o.ID DESC
+                           ) AS rn
+                    FROM dbo.URTRKO o WITH (NOLOCK)
+                    LEFT JOIN dbo.URTKYN u WITH (NOLOCK)
+                      ON u.SIRKETNO=o.SIRKETNO AND u.KAYNAKKOD=o.KAYNAKKOD
+                    LEFT JOIN dbo.URTKRT k WITH (NOLOCK)
+                      ON k.SIRKETNO=o.SIRKETNO AND k.EVRAKTIP=o.EVRAKTIP AND k.EVRAKNO=o.EVRAKNO
+                    WHERE o.SIRKETNO='17'
+                          AND o.BITTARIH >= %s
+                          AND LTRIM(RTRIM(ISNULL(o.KAYNAKKOD, ''))) IN ({lph})
+                          AND LTRIM(RTRIM(ISNULL(o.URETIMNO, ''))) <> ''
+                          AND LTRIM(RTRIM(ISNULL(o.URETIMNO, ''))) NOT LIKE '320-%%'
+                )
+                SELECT KAYNAKKOD, KAYNAKAD, URETIMNO, MAMULKOD, BITTARIH, BITTARIHSAAT
+                FROM RankedNonPiston
+                WHERE rn = 1
+                ORDER BY BITTARIH DESC, BITTARIHSAAT DESC, KAYNAKKOD ASC
+                """,
+                (cutoff,) + tuple(chunk),
+            )
+            for row in rows:
+                if len(row) < 3:
+                    continue
+                machine_code = str(row[0] or "").strip()[:32]
+                machine_name = str(row[1] or "").strip()[:120]
+                uretim_no = str(row[2] or "").strip()[:40]
+                if not machine_code or not uretim_no:
+                    continue
+                if uretim_no.upper().startswith("320-"):
+                    continue
+                product = str(row[3] or "").strip()[:40] if len(row) > 3 and row[3] is not None else ""
+                last_run_at = _normalize_iso_timestamp(
+                    row[4] if len(row) > 4 else None,
+                    row[5] if len(row) > 5 else None,
+                )
+                candidate = {
+                    "machineCode": machine_code,
+                    "machineName": machine_name,
+                    "uretimNo": uretim_no,
+                    "product": product,
+                    "lastRunAt": last_run_at,
+                }
+                existing = by_machine.get(machine_code)
+                if existing is None:
+                    by_machine[machine_code] = candidate
+                else:
+                    existing_dt = _parse_iso_dt_for_compare(existing["lastRunAt"])
+                    cand_dt = _parse_iso_dt_for_compare(last_run_at)
+                    if cand_dt is not None and (existing_dt is None or cand_dt > existing_dt):
+                        by_machine[machine_code] = candidate
+    except Exception as exc:
+        logger.debug("URTRKO non-piston machine activities query skipped: %s", exc)
+        return []
+    ordered = sorted(
+        by_machine.values(),
+        key=lambda item: (item["lastRunAt"] or "", item["machineCode"]),
+        reverse=True,
+    )
+    return ordered[:MAX_NON_PISTON_ACTIVITIES]
+
+
 def _normalize_iso_timestamp(date_val: Any, time_val: Any = None) -> str | None:
     if date_val is None and time_val is not None:
         return _normalize_iso_timestamp(time_val, None)
@@ -934,7 +1405,10 @@ def _collect_area_snapshot(
     raw_scope = "141+230" if is_filter else "141+320"
     area_label = "Çubuk Filtre" if is_filter else "Piston"
     started_at = datetime.now(ISTANBUL)
-    cutoff_date = (started_at - timedelta(days=WORK_ORDER_LOOKBACK_DAYS)).strftime("%Y-%m-%d")
+    cutoff_dt = (started_at - timedelta(days=WORK_ORDER_LOOKBACK_DAYS)).replace(
+        hour=0, minute=0, second=0, microsecond=0
+    )
+    cutoff_date = cutoff_dt.strftime("%Y-%m-%d")
 
     # 1. Discover all area products (SKOD9='320'|'230' OR active/recent 320-|230- work orders)
     prod_rows = _query(
@@ -1211,11 +1685,18 @@ def _collect_area_snapshot(
                         "lastErpCode": str(row[12]).strip() if row[12] else None,
                         "lastRunAt": _fmt_iso_local(run_dt),
                         "lastShift": str(row[15]).strip() if row[15] else None,
+                        "machineOutputs": [],
                     }
                 )
 
     turning_codes = _FILTER_TURNING_CODES if is_filter else ("010",)
     machine_outputs_by_wo = _query_urtrko_turning_machine_outputs(conn, wo_ids, turning_codes)
+    downstream_outputs_by_wo_wc = (
+        _query_urtrko_downstream_machine_outputs(conn, wo_ids, PISTON_DOWNSTREAM_MACHINE_WORK_CENTERS)
+        if not is_filter
+        else {}
+    )
+    warehouse_transfers_by_wo = _query_warehouse_145_transfers(conn, wo_ids)
 
     stage_order = FILTER_STAGE_ORDER if is_filter else STAGE_ORDER
     work_orders: list[dict[str, Any]] = []
@@ -1227,6 +1708,15 @@ def _collect_area_snapshot(
         )
         if not stages:
             continue
+        if not is_filter and downstream_outputs_by_wo_wc:
+            reconciled_wcs: set[str] = set()
+            for stage in stages:
+                wc = stage["workCenterCode"]
+                if wc in PISTON_DOWNSTREAM_MACHINE_WORK_CENTERS and wc not in reconciled_wcs:
+                    stage_machine_outputs = downstream_outputs_by_wo_wc.get((uo, wc), [])
+                    if stage_machine_outputs:
+                        _reconcile_stage_with_machine_outputs(stage, stage_machine_outputs)
+                        reconciled_wcs.add(wc)
         if is_filter:
             current_stage = _derive_filter_wo_stage(stages)
             turning_stages = [s for s in stages if s["workCenterCode"] in _FILTER_TURNING_CODES]
@@ -1240,9 +1730,23 @@ def _collect_area_snapshot(
             turning_stages = [s for s in stages if s["workCenterCode"] == "010"]
             turning = turning_stages[0] if turning_stages else None
             fason_dispatched_qty, fason_returned_qty = 0.0, 0.0
+        turning_last_run_at = _max_iso_timestamp(
+            turning["lastRunAt"] if turning else None,
+            *(mo.get("lastRunAt") for mo in machine_outputs_by_wo.get(uo, [])),
+        )
+        if _is_stale_unclosed_work_order(
+            order_date=meta["orderDate"],
+            order_status=meta["orderStatus"],
+            stages=stages,
+            turning_last_run_at=turning_last_run_at,
+            cutoff_dt=cutoff_dt,
+            cutoff_date=cutoff_date,
+        ):
+            continue
         turning_total_qty = round(sum(_stage_total_qty(s) for s in turning_stages), 4) if turning_stages else 0.0
         turning_scrap_qty = round(sum(float(s.get("scrapQty", 0.0)) for s in turning_stages), 4) if turning_stages else 0.0
         turning_good_qty = round(sum(_stage_good_qty(s) for s in turning_stages), 4) if turning_stages else 0.0
+        wh_transfer = warehouse_transfers_by_wo.get(uo)
         work_orders.append(
             {
                 **meta,
@@ -1254,9 +1758,11 @@ def _collect_area_snapshot(
                 "turningTotalProducedQty": turning_total_qty,
                 "turningGoodQty": turning_good_qty,
                 "turningScrapQty": turning_scrap_qty,
-                "turningLastRunAt": turning["lastRunAt"] if turning else None,
+                "turningLastRunAt": turning_last_run_at,
                 "fasonDispatchedQty": fason_dispatched_qty,
                 "fasonReturnedQty": fason_returned_qty,
+                "warehouseTransferredQty": wh_transfer["qty"] if wh_transfer else 0.0,
+                "warehouseLastTransferAt": wh_transfer["lastTransferAt"] if wh_transfer else None,
                 "turningMachineOutputs": machine_outputs_by_wo.get(uo, []),
                 "stages": stages,
             }
@@ -1301,17 +1807,45 @@ def _collect_area_snapshot(
                 "active": True,
             }
 
-    # 7. Piston shop-floor & parameter extensions (MAMROT, URTRKD, PZTVRL, PZTSOH)
+    # 7. Piston shop-floor & parameter extensions (MAMROT, URTRKD, PZTVRL, PZTSOH, non-Piston lathe activity)
     if not is_filter:
         route_steps = _query_piston_route_steps(conn, products)
         machine_stoppages = _query_piston_machine_stoppages(conn, started_at)
         shift_roster = _query_piston_shift_roster(conn, started_at)
         call_off_releases = _query_piston_call_off_releases(conn, products, started_at)
+        piston_lathe_codes = sorted(
+            {
+                ct["resourceCode"]
+                for ct in cycle_times
+                if ct.get("workCenterCode") == "010" and ct.get("resourceCode")
+            }
+            | {
+                wo["turningMachineCode"]
+                for wo in work_orders
+                if wo.get("turningMachineCode")
+            }
+            | {
+                mo["machineCode"]
+                for wo in work_orders
+                for mo in (wo.get("turningMachineOutputs") or ())
+                if mo.get("machineCode")
+            }
+            | {
+                stage["lastMachineCode"]
+                for stage_list in stages_by_wo.values()
+                for stage in stage_list
+                if stage.get("workCenterCode") == "010" and stage.get("lastMachineCode")
+            }
+        )
+        non_piston_machine_activities = _query_non_piston_machine_activities(
+            conn, piston_lathe_codes, started_at
+        )
     else:
         route_steps = []
         machine_stoppages = []
         shift_roster = []
         call_off_releases = []
+        non_piston_machine_activities = []
 
     finished_at = datetime.now(ISTANBUL)
     return {
@@ -1336,6 +1870,7 @@ def _collect_area_snapshot(
         "machineStoppages": machine_stoppages,
         "shiftRoster": shift_roster,
         "callOffReleases": call_off_releases,
+        "nonPistonMachineActivities": non_piston_machine_activities,
     }
 
 

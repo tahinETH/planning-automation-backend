@@ -783,18 +783,20 @@ def save_planning_state(
             if incoming_setup is not None and incoming_setup != previous_setup:
                 raise ValueError('Başlangıç sayımı bir kez uygulanır. Normal stok işlemlerini kullanın.')
             seed = {**seed, 'filterInitialStockSetup': previous_setup}
+        previous_monthly=(current['seed'].get('monthlyCustomerDemand') or {}) if current else {}
+        next_monthly=seed.get('monthlyCustomerDemand') or {}
+        manual_delivery_mode = bool(next_monthly.get('manualDeliveryMode'))
+        excluded_baseline_keys = {'handovers', 'snapshotDate', 'shipmentsThrough'} if manual_delivery_mode else {'handovers'}
         if current and current['seed'].get('filterMonthlyDeliveryBaselines'):
             prior_baselines=current['seed']['filterMonthlyDeliveryBaselines']
             incoming_baselines=seed.get('filterMonthlyDeliveryBaselines',prior_baselines)
             seed={**seed,'filterMonthlyDeliveryBaselines':incoming_baselines}
             for prior in prior_baselines:
                 incoming=next((item for item in incoming_baselines if item.get('year')==prior['year']),None) if isinstance(incoming_baselines,list) else None
-                if incoming is None or {k:v for k,v in incoming.items() if k!='handovers'}!={k:v for k,v in prior.items() if k!='handovers'}:
+                if incoming is None or {k:v for k,v in incoming.items() if k not in excluded_baseline_keys}!={k:v for k,v in prior.items() if k not in excluded_baseline_keys}:
                     raise ValueError('Kayıtlı teslimat kesimi korunmalıdır.')
-        previous_monthly=(current['seed'].get('monthlyCustomerDemand') or {}) if current else {}
-        next_monthly=seed.get('monthlyCustomerDemand') or {}
         if previous_monthly.get('year')==next_monthly.get('year') and previous_monthly.get('deliveryBaseline'):
-            if {k:v for k,v in (next_monthly.get('deliveryBaseline') or {}).items() if k!='handovers'}!={k:v for k,v in previous_monthly['deliveryBaseline'].items() if k!='handovers'}:
+            if {k:v for k,v in (next_monthly.get('deliveryBaseline') or {}).items() if k not in excluded_baseline_keys}!={k:v for k,v in previous_monthly['deliveryBaseline'].items() if k not in excluded_baseline_keys}:
                 raise ValueError('Kayıtlı teslimat kesimi korunmalıdır. Aylık ihtiyacı güncel kayıttan düzenleyin.')
         validate_stock_planning(seed)
         if "flowSettings" in seed:

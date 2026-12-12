@@ -7,6 +7,29 @@ from zoneinfo import ZoneInfo
 from .filter_monthly_import import RULES, DIRECT, label_key, MAX
 from .order_import import FILTER_DAILY_PRODUCTS
 
+
+def _valid_monthly_ym(month, year):
+    return isinstance(month, str) and bool(re.fullmatch(r'\d{4}-(0[1-9]|1[0-2])', month)) and int(month[:4]) in (year, year + 1)
+
+
+def _month_range(start_date, end_date, year):
+    if start_date > end_date or start_date < f'{year}-01-01' or end_date > f'{year + 1}-12-31':
+        return None
+    sy, sm = int(start_date[:4]), int(start_date[5:7])
+    ey, em = int(end_date[:4]), int(end_date[5:7])
+    count = (ey - sy) * 12 + (em - sm) + 1
+    if not 1 <= count <= 12:
+        return None
+    months = []
+    y, m = sy, sm
+    for _ in range(count):
+        months.append(f'{y}-{m:02d}')
+        m += 1
+        if m > 12:
+            m = 1
+            y += 1
+    return months
+
 def validate_filter_initial_stock_setup(seed):
     audit=seed.get('filterInitialStockSetup')
     if audit is None: return
@@ -52,7 +75,7 @@ def validate_filter_delivery_baseline(baseline,known):
         if not isinstance(handovers,list) or len(handovers)>720: fail()
         keys=set()
         for row in handovers:
-            if not isinstance(row,dict) or row.get('product') not in known or not isinstance(row.get('month'),str) or not re.fullmatch(str(baseline['year'])+r'-(0[1-9]|1[0-2])',row['month']) or not integer(row.get('quantity')): fail()
+            if not isinstance(row,dict) or row.get('product') not in known or not _valid_monthly_ym(row.get('month'), baseline['year']) or not integer(row.get('quantity')): fail()
             key=(row['product'],row['month'])
             if key in keys: fail()
             keys.add(key)
@@ -84,7 +107,12 @@ def validate_filter_monthly_state(seed):
     if seed.get('productionArea') != 'cubuk-filtre' or not isinstance(data,dict) or data.get('format') != 'filter-monthly' or seed.get('dailyCustomerDemand') or seed.get('customerDemand'): fail()
     year=data.get('year'); days=data.get('workingDays')
     if type(year) is not int or not 2000<=year<=2100 or not isinstance(days,list) or len(days)!=12 or any(type(n) not in (int,float) or not math.isfinite(n) or not 0<=n<=31 or n*2%1 for n in days): fail()
-    if not all(valid_date(data.get(k)) for k in ('startDate','endDate','snapshotDate')) or data['startDate']>data['endDate'] or any(data[k][:4]!=str(year) for k in ('startDate','endDate')): fail()
+    if not all(valid_date(data.get(k)) for k in ('startDate','endDate','snapshotDate')): fail()
+    active_months = _month_range(data['startDate'], data['endDate'], year)
+    if active_months is None: fail()
+    manual_delivery = data.get('manualDeliveryMode')
+    if manual_delivery is not None and type(manual_delivery) is not bool: fail()
+    manual_delivery = bool(manual_delivery)
     imported=instant(data.get('importedAt')); metadata=seed.get('orderImport') or {}
     if not isinstance(metadata,dict): fail()
     if data['snapshotDate']>imported.astimezone(ZoneInfo('Europe/Istanbul')).date().isoformat(): fail()
@@ -100,7 +128,7 @@ def validate_filter_monthly_state(seed):
         if not isinstance(baseline_handovers,list) or len(baseline_handovers)>720: fail()
         baseline_keys=set()
         for h in baseline_handovers:
-            if not isinstance(h,dict) or not isinstance(h.get('product'),str) or not isinstance(h.get('month'),str) or not re.fullmatch(str(year)+r'-(0[1-9]|1[0-2])',h['month']) or not integer(h.get('quantity')): fail()
+            if not isinstance(h,dict) or not isinstance(h.get('product'),str) or not _valid_monthly_ym(h.get('month'), year) or not integer(h.get('quantity')): fail()
             key=(h['product'],h['month'])
             if key in baseline_keys: fail()
             baseline_keys.add(key)
@@ -156,11 +184,13 @@ def validate_filter_monthly_state(seed):
         validate_filter_monthly_state({**seed,'monthlyCustomerDemand':original_data})
     handovers=data.get('handovers'); exceptions=data.get('exceptions')
     if not isinstance(handovers,list) or len(handovers)>720 or not isinstance(exceptions,list) or len(exceptions)>1000: fail()
+    start_month, end_month = data['startDate'][:7], data['endDate'][:7]
     hseen={}
     for row in handovers:
-        if not isinstance(row,dict) or not isinstance(row.get('product'),str) or row.get('product') not in seen or not isinstance(row.get('month'),str) or not re.fullmatch(str(year)+r'-(0[1-9]|1[0-2])',row['month']) or not integer(row.get('quantity')): fail()
+        if not isinstance(row,dict) or not isinstance(row.get('product'),str) or row.get('product') not in seen or not _valid_monthly_ym(row.get('month'), year) or not integer(row.get('quantity')): fail()
         key=(row['product'],row['month'])
-        if key in hseen or row['quantity']>0 and row['month']>data['snapshotDate'][:7]: fail()
+        future_disallowed = row['quantity']>0 and row['month']>data['snapshotDate'][:7] and not (manual_delivery and start_month<=row['month']<=end_month)
+        if key in hseen or future_disallowed: fail()
         hseen[key]=row['quantity']
     eseen=set(); allocated={}
     for row in exceptions:
@@ -170,9 +200,11 @@ def validate_filter_monthly_state(seed):
         eseen.add(key); month_key=(row['product'],row['date'][:7])
         allocated[month_key]=allocated.get(month_key,0)+row['quantity']
     for row in rows:
-        for m,ordered in enumerate(row['quantities']):
-            month=f'{year}-{m+1:02d}'; key=(row['product'],month)
-            if ordered>0 and data['startDate'][:7]<=month<=data['endDate'][:7] and month<=data['snapshotDate'][:7] and key not in hseen: fail()
+        for month in active_months:
+            m = int(month[5:7]) - 1
+            ordered = row['quantities'][m]
+            key = (row['product'], month)
+            if ordered>0 and month<=data['snapshotDate'][:7] and key not in hseen: fail()
             if allocated.get(key,0)>max(0,ordered-hseen.get(key,0)): fail()
     opening=data.get('openingStock')
     if opening is not None:
