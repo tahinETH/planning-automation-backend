@@ -11882,7 +11882,7 @@ function resolveCpmPrecedence(params) {
   if (Number.isFinite(prevCpmMs) && cpmMs < prevCpmMs) {
     return { shouldAdopt: false, nextValue: currentValue, nextProvenance: currentProvenance };
   }
-  if (currentValue === incomingCpmValue && currentProvenance?.source === "cpm-auto" && currentProvenance?.cpmCapturedAt === incomingCpmAt) {
+  if (currentValue === incomingCpmValue && currentProvenance?.source === "cpm-auto") {
     return { shouldAdopt: false, nextValue: currentValue, nextProvenance: currentProvenance };
   }
   if (currentProvenance === void 0 && currentValue !== null && currentValue !== void 0 && currentValue !== incomingCpmValue) {
@@ -16407,6 +16407,15 @@ var PISTON_PROCESS_CODE_ALIASES = {
     ISTASYON2: "B-01-S2"
   },
   gkm: {
+    "70": "V-01",
+    "71": "V-02",
+    "72": "V-03",
+    "90": "V-04",
+    "91": "V-05",
+    "92": "V-06",
+    "93": "V-07",
+    "94": "V-08",
+    "95": "V-09",
     V1: "V-01",
     V01: "V-01",
     V2: "V-02",
@@ -17373,12 +17382,17 @@ function detectCpmDownstreamMachineSync(seed, result, snapshot, nowSerial = fact
     const hasOpenMatchingLot = matchingLots.some(
       (lot) => isLotEligibleForDirectCompletion(lot, stage.process) || lot.stage === "on-hold" && lot.nextProcess === stage.process
     );
+    const alreadyCompletedQtyForProcess = matchingLots.reduce(
+      (sum, lot) => sum + lot.completedSteps.filter((step) => step.process === stage.process).reduce((stepSum, step) => stepSum + step.quantity, 0),
+      0
+    );
+    const alreadyCompletedInApp = alreadyCompletedQtyForProcess > 0 && stage.goodQty <= alreadyCompletedQtyForProcess;
     const hasMachineHint = Boolean(
       stage.lastMachineCode || stage.lastMachineName || stage.lastErpCode || stage.actualMachineCodes.length > 0
     );
     const stageIsCurrentInCpm = CURRENT_STAGE_FOR_PROCESS[stage.process].has(stage.currentStage);
     const recentEnough = isTelemetryRecentEnough(capturedMs, stage.lastRunAt, stage.orderDate);
-    if (hasOpenMatchingLot || hasMachineHint && stageIsCurrentInCpm && recentEnough) {
+    if (hasOpenMatchingLot || !alreadyCompletedInApp && hasMachineHint && stageIsCurrentInCpm && recentEnough) {
       const telemetryRow = {
         resourceId: resource.id,
         resourceName: resource.name,
@@ -17401,11 +17415,7 @@ function detectCpmDownstreamMachineSync(seed, result, snapshot, nowSerial = fact
       telemetry.push(telemetryRow);
     }
     if (onHold || unclassified) continue;
-    const alreadyCompletedQtyForProcess = matchingLots.reduce(
-      (sum, lot) => sum + lot.completedSteps.filter((step) => step.process === stage.process).reduce((stepSum, step) => stepSum + step.quantity, 0),
-      0
-    );
-    if (alreadyCompletedQtyForProcess > 0 && stage.goodQty <= alreadyCompletedQtyForProcess) {
+    if (alreadyCompletedInApp) {
       continue;
     }
     if (directCandidateLot) {
