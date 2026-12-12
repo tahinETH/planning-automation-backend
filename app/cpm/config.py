@@ -36,6 +36,7 @@ class CpmConfig:
     collector_token: str = field(repr=False)
     refresh_interval_seconds: int
     store_path: Path
+    auto_sync_enabled: bool = True
     alert_telegram_bot_token: str = field(default="", repr=False)
     alert_telegram_chat_id: str = ""
     alert_cooldown_seconds: int = DEFAULT_ALERT_COOLDOWN_SECONDS
@@ -77,6 +78,7 @@ def load_config() -> CpmConfig:
             MAX_REFRESH_INTERVAL_SECONDS,
         ),
         store_path=store_path,
+        auto_sync_enabled=_bool_env("CPM_SERVER_AUTO_SYNC", True),
         alert_telegram_bot_token=os.getenv("CPM_ALERT_TELEGRAM_BOT_TOKEN", "").strip(),
         alert_telegram_chat_id=os.getenv("CPM_ALERT_TELEGRAM_CHAT_ID", "").strip(),
         alert_cooldown_seconds=_int_env(
@@ -153,6 +155,7 @@ def validate_cpm_pilot_command(area: str, command: dict) -> None:
         "syncCpmWipLots",
         "importCpmOrphanWipLots",
         "resolveCpmExcessWipLots",
+        "syncCpmRawMaterials",
     }
     if kind not in guarded_kinds:
         return
@@ -167,6 +170,8 @@ def validate_cpm_pilot_command(area: str, command: dict) -> None:
         "resolveCpmExcessWipLots",
     }
     if mode in {"phase-1-strict", "strict"}:
+        if kind == "syncCpmRawMaterials":
+            return
         if kind in strict_blocked_kinds:
             raise ValueError(
                 "Faz 1 CPM pilot kapsamında Yarı mamül / proses otomatik ilerletmesi sıkı modda kapalıdır."

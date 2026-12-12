@@ -461,9 +461,10 @@ def test_payload_validation_rejects_mismatched_raw_material_total_and_duplicate_
     assert client.post("/api/cpm/collector/ingest", json=dup_prod, headers=collector_headers).status_code == 422
 
 
-def test_cpm_ingest_leaves_operational_planning_database_unchanged_and_rejects_aliasing(cpm_env):
+def test_cpm_ingest_leaves_operational_planning_database_unchanged_and_rejects_aliasing(cpm_env, monkeypatch):
     from app.config import settings
 
+    monkeypatch.setenv("CPM_SERVER_AUTO_SYNC", "false")
     with pytest.raises(CpmError):
         validate_store_path(settings.database_path)
 
@@ -708,3 +709,183 @@ def test_batch1_schema_extensions_validate_and_round_trip(cpm_env):
     ]
     assert client.post("/api/cpm/collector/ingest", json=bad_stage, headers=collector_headers).status_code == 422
 
+
+def test_collector_status_prefers_online_connected_collector_over_disconnected_peer(cpm_env):
+    """A healthy LAN collector must not be overridden by a newer heartbeat from a VPN-down peer."""
+    from datetime import datetime, timedelta, timezone
+    from app.cpm.config import load_config
+    from app.cpm.store import open_store
+
+    client = TestClient(app)
+    token_hdr = {"X-CPM-Collector-Token": "test-collector-secret-token"}
+
+    # 1. Healthy LAN collector posts heartbeat (vpnConnected=True)
+    res_lan = client.post(
+        "/api/cpm/collector/heartbeat",
+        json={
+            "collectorId": "selsa-lan-collector",
+            "area": "torna",
+            "vpnConnected": True,
+            "intervalSeconds": 900,
+            "nextScheduledAt": "2026-12-10T15:15:00+03:00",
+            "lastError": None,
+        },
+        headers=token_hdr,
+    )
+    assert res_lan.status_code == 200
+
+    # 2. Secondary VPN-down collector posts a NEWER heartbeat (vpnConnected=False)
+    res_pi = client.post(
+        "/api/cpm/collector/heartbeat",
+        json={
+            "collectorId": "chino-pi-collector",
+            "area": "torna",
+            "vpnConnected": False,
+            "intervalSeconds": 900,
+            "nextScheduledAt": "2026-12-10T15:15:00+03:00",
+            "lastError": "SELSA VPN tüneli kapalı.",
+        },
+        headers=token_hdr,
+    )
+    assert res_pi.status_code == 200
+
+    # Status must prefer the online connected LAN collector, NOT the disconnected Pi
+    status = client.get("/api/cpm/status", headers=_auth_headers()).json()
+    assert status["collector"]["online"] is True
+    assert status["collector"]["vpnConnected"] is True
+    assert status["collector"]["collectorId"] == "selsa-lan-collector"
+    assert status["collector"]["lastError"] is None
+
+    # On-demand refresh must succeed (not fail with vpn-disconnected)
+    refresh = client.post("/api/cpm/refresh-request", headers=_auth_headers())
+    assert refresh.status_code == 200, refresh.text
+    assert refresh.json()["status"] == "pending"
+    assert refresh.json()["vpnConnected"] is True
+
+    # 3. Even 180s into a multi-area SQL pull (< 240s online window), LAN collector stays online
+    stale_180s = (datetime.now(timezone.utc) - timedelta(seconds=180)).isoformat()
+    with open_store(load_config()) as conn:
+        conn.execute(
+            "UPDATE cpm_collector_heartbeats SET last_seen_at = ? WHERE collector_id = 'selsa-lan-collector' AND area = 'torna'",
+            (stale_180s,),
+        )
+    status_mid_pull = client.get("/api/cpm/status", headers=_auth_headers()).json()
+    assert status_mid_pull["collector"]["online"] is True
+    assert status_mid_pull["collector"]["vpnConnected"] is True
+    assert status_mid_pull["collector"]["collectorId"] == "selsa-lan-collector"
+
+    # 4. Ingesting a snapshot refreshes the existing daemon heartbeat timestamp
+    payload = _sample_piston_payload()
+    payload["collectorId"] = "selsa-lan-collector"
+    ingest = client.post("/api/cpm/collector/ingest", json=payload, headers=token_hdr)
+    assert ingest.status_code == 200, ingest.text
+    status_after_ingest = client.get("/api/cpm/status", headers=_auth_headers()).json()
+    assert status_after_ingest["collector"]["lastSeenAt"] > stale_180s
+
+
+def test_cpm_ingest_server_auto_sync_is_atomic_and_idempotent(cpm_env, monkeypatch, tmp_path):
+    from dataclasses import replace
+    from app import config as app_config, database, main, production_area as area_module
+    from app.cpm import auto_sync as cpm_auto_sync, config as cpm_config
+
+    isolated_db = tmp_path / "auto-sync-app.sqlite"
+    isolated_settings = replace(
+        app_config.settings,
+        database_path=isolated_db,
+        upload_dir=tmp_path / "uploads",
+    )
+    for mod in (app_config, database, main, area_module, cpm_config, cpm_auto_sync):
+        monkeypatch.setattr(mod, "settings", isolated_settings)
+
+    monkeypatch.setenv("CPM_PILOT_MODE", "phase-1")
+    database.init_database()
+    fixture_seed = json.loads((Path(__file__).parent / "fixtures" / "collaboration.json").read_text())["seed"]
+    fixture_seed["rawMaterialSettings"] = {"scrapPercent": 2, "stockDate": "", "stocks": []}
+    fixture_seed["planNeedsRecalculation"] = False
+    opening = database.save_planning_state(
+        fixture_seed,
+        mode="planning",
+        actor_id="test-admin",
+        actor_name="Test Yöneticisi",
+        can_manage_settings=True,
+        flow_settings_version=1,
+        route_placement_version=1,
+        production_split_version=1,
+        process_wait_settings_version=1,
+        stock_planning_version=1,
+        monthly_planning_version=1,
+    )
+    before_revision = opening["updatedAt"]
+
+    client = TestClient(app)
+    token_hdr = {"X-CPM-Collector-Token": "test-collector-secret-token"}
+    payload = _sample_piston_payload()
+    payload["workOrders"] = []
+    payload["productStocks"] = []
+
+    ingest_res = client.post("/api/cpm/collector/ingest", json=payload, headers=token_hdr)
+    assert ingest_res.status_code == 200, ingest_res.text
+    ingest_body = ingest_res.json()
+    assert ingest_body["autoSync"]["status"] == "applied"
+    assert "raw-materials" in ingest_body["autoSync"]["appliedSteps"]
+    applied_revision = ingest_body["autoSync"]["worldRevision"]
+    assert applied_revision and applied_revision != before_revision
+
+    status_body = client.get("/api/cpm/status", headers=_auth_headers()).json()
+    assert status_body["serverAutoSync"] is True
+    assert status_body["lastAutoSync"]["status"] == "applied"
+    assert status_body["lastAutoSync"]["snapshotId"] == ingest_body["snapshotId"]
+    assert status_body["lastAutoSync"]["worldRevision"] == applied_revision
+
+    state_res = client.get("/api/planning-state", headers=_auth_headers())
+    assert state_res.status_code == 200
+    state_body = state_res.json()
+    assert state_body["updatedAt"] == applied_revision
+    stocks = {row["materialCode"]: row for row in state_body["seed"]["rawMaterialSettings"]["stocks"]}
+    assert stocks["Z170004"]["kg"] == 6644.93
+    assert stocks["Z170004"]["provenance"]["source"] == "cpm-auto"
+
+    with database.connection() as db:
+        cmd_row = db.execute(
+            "SELECT kind, actor_id, base_revision, result_revision FROM production_commands WHERE result_revision=?",
+            (applied_revision,),
+        ).fetchone()
+        assert cmd_row is not None
+        assert cmd_row["kind"] == "cpmServerAutoSync"
+        assert cmd_row["actor_id"] == "system:cpm-auto-sync"
+        assert cmd_row["base_revision"] == before_revision
+
+    collab_status = client.get(
+        "/api/collaboration/status",
+        params={"baseWorldRevision": before_revision},
+        headers=_auth_headers(),
+    )
+    assert collab_status.status_code == 200
+    assert collab_status.json()["planChanged"] is False
+
+    replay_res = client.post("/api/cpm/collector/ingest", json=payload, headers=token_hdr)
+    assert replay_res.status_code == 200
+    replay_body = replay_res.json()
+    assert replay_body["deduplicated"] is True
+    assert replay_body["autoSync"]["status"] == "skipped"
+    assert replay_body["autoSync"]["reason"] == "already-synced"
+    assert client.get("/api/planning-state", headers=_auth_headers()).json()["updatedAt"] == applied_revision
+
+    # Guard checks for manual syncCpmRawMaterials command
+    op_cmd = client.post(
+        "/api/production/commands",
+        headers=_auth_headers(role="operator", area="torna"),
+        json={"requestId": "req-raw-op-1", "expectedBasis": "0" * 64, "command": {"kind": "syncCpmRawMaterials", "args": []}},
+    )
+    assert op_cmd.status_code == 403
+
+    filter_cmd = client.post(
+        "/api/production/commands",
+        headers=_auth_headers(role="admin", area="cubuk-filtre"),
+        json={"requestId": "req-raw-filter-1", "expectedBasis": "0" * 64, "command": {"kind": "syncCpmRawMaterials", "args": []}},
+    )
+    assert filter_cmd.status_code == 422
+
+    validate_cpm_pilot_command("torna", {"kind": "syncCpmRawMaterials", "args": []})
+    monkeypatch.setenv("CPM_PILOT_MODE", "phase-1-strict")
+    validate_cpm_pilot_command("torna", {"kind": "syncCpmRawMaterials", "args": []})

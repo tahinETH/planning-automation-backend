@@ -23,8 +23,9 @@ from .models import (
 
 REFRESH_DEDUPE_SECONDS = 120
 REFRESH_EXPIRE_SECONDS = 300
-COLLECTOR_ONLINE_SECONDS = 90
+COLLECTOR_ONLINE_SECONDS = 240  # Covers full multi-area SQL pulls without false offline flaps
 MAX_RETAINED_SNAPSHOTS = 96  # ~24 hours at 15-min cadence
+MAX_RETAINED_SYNC_RUNS = 200
 
 
 def _now_utc() -> datetime:
@@ -152,6 +153,20 @@ def _init_schema(conn: sqlite3.Connection) -> None:
             last_error TEXT,
             PRIMARY KEY (collector_id, area)
         );
+
+        CREATE TABLE IF NOT EXISTS cpm_sync_runs (
+            id TEXT PRIMARY KEY,
+            area TEXT NOT NULL,
+            snapshot_id TEXT,
+            base_world_revision TEXT,
+            result_world_revision TEXT,
+            status TEXT NOT NULL,
+            applied_steps_json TEXT NOT NULL,
+            error_message TEXT,
+            synced_at TEXT NOT NULL
+        );
+        CREATE INDEX IF NOT EXISTS idx_cpm_sync_runs_area_time
+            ON cpm_sync_runs(area, synced_at DESC);
         """
     )
     hb_cols = conn.execute("PRAGMA table_info(cpm_collector_heartbeats)").fetchall()
@@ -312,6 +327,16 @@ def ingest_snapshot(config: CpmConfig, payload: CpmPistonSnapshotPayload) -> dic
                 """,
                 (now_str, snapshot_id, payload.area),
             )
+
+        # Refresh existing daemon heartbeat timestamp when a snapshot upload succeeds.
+        conn.execute(
+            """
+            UPDATE cpm_collector_heartbeats
+            SET last_seen_at = ?, vpn_connected = 1, last_error = NULL
+            WHERE collector_id = ? AND area = ?
+            """,
+            (now_str, payload.collectorId, payload.area),
+        )
 
         notify_cpm_recovered(config, conn, payload.area, captured_at=payload.capturedAt)
 
@@ -528,16 +553,16 @@ def record_heartbeat(config: CpmConfig, hb: CpmCollectorHeartbeatPayload) -> dic
 
 
 def _collector_status(conn: sqlite3.Connection, area: str, now: datetime) -> dict[str, Any]:
-    row = conn.execute(
+    rows = conn.execute(
         """
         SELECT collector_id, last_seen_at, vpn_connected, interval_seconds, next_scheduled_at, last_error
         FROM cpm_collector_heartbeats
         WHERE area = ?
-        ORDER BY last_seen_at DESC LIMIT 1
+        ORDER BY last_seen_at DESC
         """,
         (area,),
-    ).fetchone()
-    if row is None:
+    ).fetchall()
+    if not rows:
         return {
             "online": False,
             "vpnConnected": False,
@@ -547,16 +572,133 @@ def _collector_status(conn: sqlite3.Connection, area: str, now: datetime) -> dic
             "nextScheduledAt": None,
             "lastError": None,
         }
-    seen_dt = _parse_iso(row["last_seen_at"])
-    online = bool(seen_dt and (now - seen_dt).total_seconds() <= COLLECTOR_ONLINE_SECONDS)
+
+    # Prefer an online collector with an active SQL/LAN/VPN connection so a stale or
+    # VPN-disconnected secondary collector cannot hijack status or block on-demand refresh.
+    chosen = None
+    chosen_online = False
+    for row in rows:
+        seen_dt = _parse_iso(row["last_seen_at"])
+        online = bool(seen_dt and (now - seen_dt).total_seconds() <= COLLECTOR_ONLINE_SECONDS)
+        if online and bool(row["vpn_connected"]):
+            chosen = row
+            chosen_online = True
+            break
+    if chosen is None:
+        for row in rows:
+            seen_dt = _parse_iso(row["last_seen_at"])
+            online = bool(seen_dt and (now - seen_dt).total_seconds() <= COLLECTOR_ONLINE_SECONDS)
+            if online:
+                chosen = row
+                chosen_online = True
+                break
+    if chosen is None:
+        chosen = rows[0]
+        chosen_online = False
+
     return {
-        "online": online,
-        "vpnConnected": bool(row["vpn_connected"]) and online,
-        "collectorId": row["collector_id"],
-        "lastSeenAt": row["last_seen_at"],
-        "intervalSeconds": row["interval_seconds"],
-        "nextScheduledAt": row["next_scheduled_at"],
-        "lastError": row["last_error"],
+        "online": chosen_online,
+        "vpnConnected": bool(chosen["vpn_connected"]) and chosen_online,
+        "collectorId": chosen["collector_id"],
+        "lastSeenAt": chosen["last_seen_at"],
+        "intervalSeconds": chosen["interval_seconds"],
+        "nextScheduledAt": chosen["next_scheduled_at"],
+        "lastError": chosen["last_error"],
+    }
+
+
+def _last_auto_sync_run(conn: sqlite3.Connection, area: str) -> dict[str, Any] | None:
+    row = conn.execute(
+        """
+        SELECT snapshot_id, status, applied_steps_json, result_world_revision, synced_at, error_message
+        FROM cpm_sync_runs
+        WHERE area = ?
+        ORDER BY synced_at DESC LIMIT 1
+        """,
+        (area,),
+    ).fetchone()
+    if row is None:
+        return None
+    return {
+        "snapshotId": row["snapshot_id"],
+        "status": row["status"],
+        "appliedSteps": json.loads(row["applied_steps_json"] or "[]"),
+        "worldRevision": row["result_world_revision"],
+        "syncedAt": row["synced_at"],
+        "errorMessage": row["error_message"],
+    }
+
+
+def has_completed_auto_sync(
+    config: CpmConfig,
+    area: str,
+    snapshot_id: str,
+    current_world_revision: str,
+) -> bool:
+    if not snapshot_id or not current_world_revision:
+        return False
+    with open_store(config) as conn:
+        row = conn.execute(
+            """
+            SELECT 1 FROM cpm_sync_runs
+            WHERE area = ? AND snapshot_id = ? AND status IN ('applied', 'noop') AND result_world_revision = ?
+            LIMIT 1
+            """,
+            (area, snapshot_id, current_world_revision),
+        ).fetchone()
+        return row is not None
+
+
+def record_auto_sync_run(
+    config: CpmConfig,
+    area: str,
+    *,
+    snapshot_id: str | None,
+    base_world_revision: str | None,
+    result_world_revision: str | None,
+    status: str,
+    applied_steps: list[str],
+    error_message: str | None = None,
+) -> dict[str, Any]:
+    synced_at = _now_iso()
+    run_id = str(uuid.uuid4())
+    with open_store(config) as conn:
+        conn.execute(
+            """
+            INSERT INTO cpm_sync_runs (
+                id, area, snapshot_id, base_world_revision, result_world_revision,
+                status, applied_steps_json, error_message, synced_at
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+            """,
+            (
+                run_id,
+                area,
+                snapshot_id,
+                base_world_revision,
+                result_world_revision,
+                status,
+                json.dumps(list(applied_steps), ensure_ascii=False),
+                error_message,
+                synced_at,
+            ),
+        )
+        conn.execute(
+            """
+            DELETE FROM cpm_sync_runs
+            WHERE area = ? AND id NOT IN (
+                SELECT id FROM cpm_sync_runs WHERE area = ? ORDER BY synced_at DESC LIMIT ?
+            )
+            """,
+            (area, area, MAX_RETAINED_SYNC_RUNS),
+        )
+    return {
+        "id": run_id,
+        "snapshotId": snapshot_id,
+        "status": status,
+        "appliedSteps": list(applied_steps),
+        "worldRevision": result_world_revision,
+        "syncedAt": synced_at,
+        "errorMessage": error_message,
     }
 
 
@@ -581,6 +723,8 @@ def get_status(config: CpmConfig, area: str) -> dict[str, Any]:
                 "nextScheduledAt": None,
                 "lastError": None,
             },
+            "serverAutoSync": False,
+            "lastAutoSync": None,
         }
 
     with open_store(config) as conn:
@@ -613,6 +757,7 @@ def get_status(config: CpmConfig, area: str) -> dict[str, Any]:
             (area,),
         ).fetchone()
         collector = _collector_status(conn, area, now)
+        last_auto_sync = _last_auto_sync_run(conn, area)
 
     last_snapshot = None
     if snap is not None:
@@ -671,6 +816,8 @@ def get_status(config: CpmConfig, area: str) -> dict[str, Any]:
         "lastAttempt": last_attempt,
         "activeRequest": active_request,
         "collector": collector,
+        "serverAutoSync": bool(config.auto_sync_enabled),
+        "lastAutoSync": last_auto_sync,
     }
 
 

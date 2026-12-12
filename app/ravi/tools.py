@@ -79,7 +79,7 @@ def inspect_state(snapshot: dict | None, args: Inspect) -> dict:
                 "orderQuantity": sum(max(0, item.get("quantity", 0)) for item in seed.get("orders", [])),
                 "orderSource": bounded({key: demand.get(key) for key in ("sourceFile", "snapshotDate", "importedAt", "activeScope", "calculationModel", "baselineDueDate")}),
                 "orderImport": bounded(seed.get("orderImport")), "activePlanRun": bounded(seed.get("activePlanRun")),
-                "monthlyOrderSource": bounded({key: (seed.get("monthlyCustomerDemand") or {}).get(key) for key in ("fileName", "sheetName", "sourceKind", "year", "startDate", "endDate", "snapshotDate", "importedAt", "deliveryBaseline", "stockReconciliation")}),
+                "monthlyOrderSource": bounded({key: (seed.get("monthlyCustomerDemand") or {}).get(key) for key in ("fileName", "sheetName", "sourceKind", "year", "months", "startDate", "endDate", "snapshotDate", "importedAt", "deliveryBaseline", "stockReconciliation")}),
                 "initialStockSetup": bounded(seed.get("filterInitialStockSetup") or (seed.get("monthlyCustomerDemand") or {}).get("stockReconciliation")),
                 "filterQualityShifts": seed.get("filterQualityShifts", 1) if seed.get("productionArea") == "cubuk-filtre" else None,
                 "filterWaitShifts": seed.get("filterWaitShifts", 1) if seed.get("productionArea") == "cubuk-filtre" else None, "dailyOrderSource": bounded({key: (seed.get("dailyCustomerDemand") or {}).get(key) for key in ("fileName", "snapshotDate", "endDate", "importedAt")}), "processWaitSettings": bounded(seed.get("processWaitSettings")), "setupSettings": bounded(seed.get("setupSettings")), "flowSettings": bounded(seed.get("flowSettings")),  "note": "Hesaplanmış frontend sonucu değildir; quantities adet, plan tarihleri Excel serial gün olabilir."}
@@ -159,7 +159,7 @@ def inspect_state(snapshot: dict | None, args: Inspect) -> dict:
                               "note": "İçe aktarılmış Balance (confirmed) değerleri; dosya canlı açılmadı. Kullanıcı düzeltmeleri ayrıca overrides koleksiyonundadır."}
     if args.collection == "monthly_demand":
         data = seed.get("monthlyCustomerDemand") or {}
-        meta["userSource"] = bounded({key: data.get(key) for key in ("fileName", "sheetName", "sourceKind", "year", "snapshotDate", "startDate", "endDate", "deliveryBaseline", "handovers", "exceptions")})
+        meta["userSource"] = bounded({key: data.get(key) for key in ("fileName", "sheetName", "sourceKind", "year", "months", "snapshotDate", "startDate", "endDate", "deliveryBaseline", "handovers", "exceptions")})
         meta["calculationNote"] = "Kaydedilmiş aylık kaynak ve formül sonuçlarıdır; canlı Excel erişimi veya yeniden hesaplanan plan değildir. Güncel kaynak adetleri inputs, ilk kaynak değerleri originalInputs içindedir. Manuel girişte Excel hücre adresi yoktur. Tamamlanan devirler handovers içindedir. Fiziksel stok ayrı process_stock / wip koleksiyonundadır."
     if args.collection == "daily_demand":
         meta["workbookSource"] = bounded({key: (seed.get("dailyCustomerDemand") or {}).get(key) for key in ("fileName", "sheetName", "snapshotDate", "endDate", "importedAt")})
