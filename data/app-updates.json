@@ -1,5 +1,35 @@
 [
   {
+    "id": "2026-12-12-cubuk-filtre-uretim-ihtiyac-ve-manuel-teslimat",
+    "title": "Çubuk Filtre: Üretim İhtiyaç, 2026→2027 yıl geçişi ve manuel teslimat girişi",
+    "bullets": [
+      "Siparişler ekranındaki aylık ihtiyaç akışı Üretim İhtiyaç adıyla güncellendi; yeni bir Excel şablonu yüklendiğinde artık taze dosya değerleri varsayılan olarak gelir (istenirse Önceki kayıtlı düzeltmeleri uygula seçilebilir).",
+      "Aralık 2026 → Ocak 2027 gibi iki yıla yayılan şablonlar yıl geçişiyle tek seferde okunur, Günlük dağılım üretilir ve Planı oluştur ile kesintisiz planlanır.",
+      "Teslimatları Manuel Gir anahtarı eklendi (varsayılan açık): Teslimat kesim tarihi ve tüm görünür aylardaki Tamamlanan teslimat değerleri doğrudan düzenlenebilir, Kalan ihtiyaç anlık güncellenir."
+    ],
+    "created_at": "2026-12-12T11:15:03Z"
+  },
+  {
+    "id": "2026-12-12-torna-cpm-korumalari-ve-acik-is-emirleri",
+    "title": "Torna CPM korumaları, tek tıkla açık iş emri yükleme ve bildirim merkezi",
+    "bullets": [
+      "Pasif tezgahlarda (Planlamada aktif kapalı) eski arşivli işlerin geri gelmesi ve mevcut üretimin üzerine yazılması engellendi; pasif tezgahta güncel CPM üretimi algılanırsa Tezgahı aktife al uyarısı gösterilir.",
+      "Piston dışı veya proje işi çalışan tezgahlarda ilerleme sıfır tutulur, kalan adet iş emriyle tutarlı gösterilir, Tezgahı pasife al seçeneği sunulur ve iş bitince sıradaki şarj yanlışlıkla üretime çekilmez.",
+      "Ortak plan üzerinde tek tıkla CPM’den Açık İş Emirlerini Yükle ve İş Emri Olmayanlar Özeti eklendi; Torna kuyruğuna canlı arama ve üst çubuğa tüm tezgahları kapsayan CPM Bildirimleri & Durumlar çekmecesi getirildi."
+    ],
+    "created_at": "2026-12-12T11:15:02Z"
+  },
+  {
+    "id": "2026-12-12-sonraki-proses-esitleme-iskarta-ve-145h-teslimat",
+    "title": "Sonraki proses eşitleme, birleşik ıskarta geçmişi ve 145H ambar teslimatı",
+    "bullets": [
+      "Delme, Çapak Alma ve GKM aşamalarında şarj planlanandan farklı istasyonda üretildiyse önceki istasyon otomatik boşaltılır, üretim fiili istasyonun geçmişine işlenir ve ≥ %97 tamamlamada hayalet bakiye bırakılmaz.",
+      "GKM çoklu tezgah havuzu (ör. birden fazla istasyonda birlikte üretim) ve pasif GKM tezgahlarının aktif havuza eşlenmesi eklendi; sonraki proses kuyruklarına canlı arama kutusu getirildi.",
+      "Üretim geçmişi penceresinde aynı şarja ait uygun üretim ve kırmızı Iskarta rozeti tek satırda birleştirildi; 145H Ürün Hazırlık ambarına ≥ %70 transfer olan şarjlar otomatik teslim edilerek Üretim arşivi → Teslim edilenler listesine işlenir."
+    ],
+    "created_at": "2026-12-12T11:15:01Z"
+  },
+  {
     "id": "2026-12-11-cpm-otomatik-esitleme-ve-ortak-veri-duzeltmesi",
     "title": "CPM otomatik eşitlemesi merkezi hale getirildi ve ortak veri çakışma döngüsü giderildi",
     "bullets": [
