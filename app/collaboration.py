@@ -77,9 +77,8 @@ def _active_publication(db, scope):
 
 
 def planning_only(seed: dict) -> dict:
-    value = json.loads(json.dumps(seed))
-    for field in FACTS:
-        value[field] = []
+    # Exclude live ledgers before copying the private proposal.
+    value = json.loads(json.dumps({**seed, **{field: [] for field in FACTS}}))
     for machine in value.get("machines", []):
         baseline = machine.get("operationalAvailableStart", machine.get("availableStart", 0))
         machine["currentJob"] = dict(workOrder="", product="", quantity=0, originalQuantity=0,
@@ -87,20 +86,23 @@ def planning_only(seed: dict) -> dict:
     return value
 
 
-def _record(db, scenario_id: str, user: CurrentUser, write=False):
-    row = db.execute("""SELECT s.*,o.owner_id,o.owner_name,o.revision,o.updated_at,
+def _record(db, scenario_id: str, user: CurrentUser, write=False, *, metadata_only=False):
+    columns = "s.id,s.name,s.created_at,s.notes" if metadata_only else "s.*"
+    row = db.execute(f"""SELECT {columns},o.owner_id,o.owner_name,o.revision,o.updated_at,
         o.source_id,o.source_revision,o.shared,o.world_revision FROM scenarios s LEFT JOIN scenario_owners o
         ON o.scenario_id=s.id WHERE s.id=?""", (scenario_id,)).fetchone()
     if not row or (row["owner_id"] and row["owner_id"] != user.id and not row["shared"]):
         raise HTTPException(404, "Plan bulunamadı.")
     if write and row["owner_id"] != user.id:
         raise HTTPException(403, "Bu planı değiştiremezsiniz. Bana kopyala ile kişisel kopya oluşturun.")
-    return {"id": row["id"], "name": row["name"], "createdAt": row["created_at"], "notes": row["notes"],
-        "seed": json.loads(row["inputs_json"]), "result": json.loads(row["result_json"]),
+    record = {"id": row["id"], "name": row["name"], "createdAt": row["created_at"], "notes": row["notes"],
         "ownerId": row["owner_id"], "ownerName": row["owner_name"], "revision": row["revision"] or 0,
         "updatedAt": row["updated_at"] or row["created_at"], "shared": bool(row["shared"]),
         "worldRevision": row["world_revision"] or "", "sourceId": row["source_id"], "sourceRevision": row["source_revision"],
         "canEdit": row["owner_id"] == user.id, "legacy": row["owner_id"] is None}
+    if not metadata_only:
+        record.update(seed=json.loads(row["inputs_json"]), result=json.loads(row["result_json"]))
+    return record
 
 
 def get_scenario(scenario_id, user):
@@ -310,6 +312,7 @@ def run_domain(request):
             timeout=RUNTIME_TIMEOUT,
             max_old_space_mb=512,
             ensure_ascii=True,
+            bounded_stdout=True,
         )
     except NodeRuntimeError as error:
         if error.code == "manifest":
@@ -372,7 +375,7 @@ def patch_scenario(scenario_id, value, user):
         with connection() as db:
             db.execute("BEGIN IMMEDIATE")
             receipt = db.execute("SELECT 1 FROM scenario_requests WHERE actor_id=? AND request_id=?", (user.id, value["requestId"])).fetchone()
-            latest = _receipt_scenario(db, scenario_id, user)["scenario"] if receipt else _record(db, scenario_id, user, write=True)
+            latest = _receipt_scenario(db, scenario_id, user)["scenario"] if receipt else _record(db, scenario_id, user, write=True, metadata_only=True)
             repeated = replay(db, latest)
             if repeated:
                 return repeated
@@ -382,7 +385,9 @@ def patch_scenario(scenario_id, value, user):
                 raise HTTPException(409, "Ortak üretim kaydı bulunamadı.")
             if row["updated_at"] != world["updatedAt"]:
                 continue
-            saved = _save(db, {**latest, **normalized, "worldRevision": world["updatedAt"]}, user, latest, reset_action=value.get("resetAction"))
+            # The second read verified ownership and the immutable scenario revision.
+            # Use its original seed for the reset check without decoding both snapshots again.
+            saved = _save(db, {**latest, **normalized, "worldRevision": world["updatedAt"]}, user, current, reset_action=value.get("resetAction"))
             db.execute("INSERT INTO scenario_requests VALUES(?,?,?,?,?)", (user.id, value["requestId"], request_hash, scenario_id, saved["revision"]))
         break
     else:
@@ -527,30 +532,71 @@ def _only_plan_neutral_since(db, start, end):
     return False
 
 
+def _override_change_count(before, after):
+    """Compare entire rows within a batch. Keep duplicates and numeric equality."""
+    def batch(row):
+        # Legacy rows without an ID still use full equality.
+        key = row.get("batchId") if isinstance(row, dict) else None
+        return key if isinstance(key, str) else None
+
+    def missing(rows, other):
+        by_batch = {}
+        for row in other:
+            by_batch.setdefault(batch(row), []).append(row)
+        return sum(row not in by_batch.get(batch(row), ()) for row in rows)
+
+    if before == after:
+        return 0
+    return missing(before, after) + missing(after, before)
+
+
 def publication_preview(scenario_id, value, user):
     if not user.can_publish_plan:
         raise HTTPException(403, "Ortak planı yalnız yönetici veya operatör yayınlayabilir.")
+
+    def check_revisions(db, draft, world_revision, scope):
+        active = db.execute("SELECT publication_id FROM active_plans WHERE scope=?", (scope,)).fetchone()
+        previous_id = active[0] if active else None
+        if (draft["revision"] != value["revision"] or world_revision != value["worldRevision"]
+                or previous_id != value.get("previousId")):
+            raise HTTPException(409, "Plan veya üretim kaydı değişti. Önizlemeyi yenileyin.")
+        return previous_id
+
     with connection() as db:
-        db.execute("BEGIN IMMEDIATE")
+        db.execute("BEGIN")
         scenario = _record(db, scenario_id, user)
         current = _world(db)
         scope = current["seed"].get("productionArea", "torna")
-        active = db.execute("SELECT publication_id FROM active_plans WHERE scope=?", (scope,)).fetchone()
-        previous_id = active[0] if active else None
-        if (scenario["revision"] != value["revision"] or current["updatedAt"] != value["worldRevision"] or previous_id != value.get("previousId")):
-            raise HTTPException(409, "Plan veya üretim kaydı değişti. Önizlemeyi yenileyin.")
-        if scenario.get("worldRevision") != current["updatedAt"] and not _only_plan_neutral_since(db, scenario.get("worldRevision"), current["updatedAt"]):
+        previous_id = check_revisions(db, scenario, current["updatedAt"], scope)
+        if not _only_plan_neutral_since(db, scenario["worldRevision"], current["updatedAt"]):
             raise HTTPException(409, "Ortak üretim taslaktan sonra değişti. Kişisel taslak kartından Bu sırayla yeniden hesapla kullanın.")
-        accepted = run_domain({"action": "publish", "seed": current["seed"], "draft": scenario["seed"]})
-        preview_id = str(uuid.uuid4())
-        db.execute("INSERT INTO publication_previews VALUES(?,?,?,?,?,?,?,?)", (preview_id, user.id, scenario_id, scenario["revision"], current["updatedAt"], previous_id, now_iso(), json.dumps(accepted)))
-        before = {row["id"]: row for row in current["seed"].get("manualBatches", [])}
-        after = {row["id"]: row for row in accepted["seed"].get("manualBatches", [])}
-        changes = [{"id": key, "before": before.get(key), "after": after.get(key)} for key in dict.fromkeys([*before, *after]) if before.get(key) != after.get(key)]
-        return {"previewId": preview_id, "scenarioId": scenario_id, "revision": scenario["revision"], "name": scenario["name"],
-                "worldRevision": current["updatedAt"], "previousId": previous_id, "changes": changes,
-                "processOverrideChanges": sum(1 for row in accepted["seed"].get("processOperationOverrides", []) if row not in current["seed"].get("processOperationOverrides", [])) + sum(1 for row in current["seed"].get("processOperationOverrides", []) if row not in accepted["seed"].get("processOperationOverrides", [])),
-                "batchCount": len(after), "quantity": sum(row.get("quantity", 0) for row in after.values())}
+
+    # Release the read snapshot too. The domain engine and JSON encoding can
+    # take much longer than the insert, especially for monthly Filter plans.
+    accepted = run_domain({"action": "publish", "seed": current["seed"], "draft": scenario["seed"]})
+    encoded = json.dumps(accepted, separators=(",", ":"))
+    preview_id = str(uuid.uuid4())
+    before = {row["id"]: row for row in current["seed"].get("manualBatches", [])}
+    after = {row["id"]: row for row in accepted["seed"].get("manualBatches", [])}
+    changes = [{"id": key, "before": before.get(key), "after": after.get(key)} for key in dict.fromkeys([*before, *after]) if before.get(key) != after.get(key)]
+    response = {
+        "previewId": preview_id, "scenarioId": scenario_id, "revision": scenario["revision"],
+        "name": scenario["name"], "worldRevision": current["updatedAt"], "previousId": previous_id,
+        "changes": changes, "batchCount": len(after), "quantity": sum(row.get("quantity", 0) for row in after.values()),
+        "processOverrideChanges": _override_change_count(
+            current["seed"].get("processOperationOverrides", []), accepted["seed"].get("processOperationOverrides", [])),
+    }
+
+    with connection() as db:
+        db.execute("BEGIN IMMEDIATE")
+        latest = _record(db, scenario_id, user, metadata_only=True)
+        world = db.execute("SELECT updated_at FROM planning_state WHERE state_key='default'").fetchone()
+        if not world:
+            raise HTTPException(409, "Ortak üretim kaydı bulunamadı.")
+        check_revisions(db, latest, world["updated_at"], scope)
+        db.execute("INSERT INTO publication_previews VALUES(?,?,?,?,?,?,?,?)",
+                   (preview_id, user.id, scenario_id, scenario["revision"], current["updatedAt"], previous_id, now_iso(), encoded))
+    return response
 
 
 def publish_scenario(scenario_id, value, user):
@@ -564,7 +610,7 @@ def publish_scenario(scenario_id, value, user):
         if committed:
             return {"publicationId": committed["id"], "current": current, "replayed": True,
                     "activePublication": _active_publication(db, current["seed"].get("productionArea", "torna"))}
-        scenario = _record(db, scenario_id, user)
+        scenario = _record(db, scenario_id, user, metadata_only=True)
         preview = db.execute("SELECT * FROM publication_previews WHERE id=? AND actor_id=? AND scenario_id=?", (value.get("previewId"), user.id, scenario_id)).fetchone()
         if not preview:
             raise HTTPException(409, "Yayınlamadan önce plan önizlemesini inceleyin.")

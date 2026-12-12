@@ -4118,7 +4118,9 @@ function processProductGroup(product) {
 }
 function resourceSupportsProcessProduct(resource, product) {
   if (resource.eligibleProductGroups === void 0) return true;
-  const group = processProductGroup(product).toLocaleLowerCase("tr-TR");
+  const rawGroup = processProductGroup(product);
+  if (rawGroup === rawGroup.trim() && resource.eligibleProductGroups[0] === rawGroup) return true;
+  const group = rawGroup.toLocaleLowerCase("tr-TR");
   return resource.eligibleProductGroups.some((item) => item.trim().toLocaleLowerCase("tr-TR") === group);
 }
 function processLabel(process2) {
@@ -5297,10 +5299,11 @@ function curve(seed, resource, start, end, setupHours, quantity, capacityAt) {
   const windows = [];
   let setup = setupHours, hours = 0;
   if (end - start > 36600 || end <= start || quantity <= 0) return void 0;
+  const shiftHours = getSetupSettings(seed).shiftHours;
   for (let day = Math.floor(start); day <= Math.floor(end); day += 1) {
     const shifts = (capacityAt ? capacityAt(day) : machineDayCapacity(seed, resource, day)).shifts;
     let left = Math.max(start, day);
-    const right = Math.min(end, day + shifts * getSetupSettings(seed).shiftHours / 24);
+    const right = Math.min(end, day + shifts * shiftHours / 24);
     const skipped = Math.min(setup, Math.max(0, right - left) * 24);
     setup -= skipped;
     left += skipped / 24;
@@ -5326,11 +5329,17 @@ function produced(curve2, time) {
   return Math.min(curve2.quantity, segment.before + Math.max(0, time - segment.start) * segment.rate);
 }
 function noStarvation(supply, demand) {
-  const times = [...supply.segments, ...demand.segments].flatMap((item) => [item.start, item.end]);
-  for (const time of times) {
-    if (time < demand.start - 1e-10 || time > demand.end + 1e-10) continue;
+  if (demand.start - 1e-10 >= supply.end && supply.quantity >= demand.quantity) return true;
+  const covered = (time) => {
+    if (time < demand.start - 1e-10 || time > demand.end + 1e-10) return true;
     const needed = Math.min(demand.quantity, produced(demand, time) + Math.min(1, demand.quantity));
-    if (produced(supply, time) + 1e-5 < needed) return false;
+    return !(produced(supply, time) + 1e-5 < needed);
+  };
+  for (const segment of supply.segments) {
+    if (!covered(segment.start) || !covered(segment.end)) return false;
+  }
+  for (const segment of demand.segments) {
+    if (!covered(segment.start) || !covered(segment.end)) return false;
   }
   for (const segment of demand.segments) {
     const time = segment.start + (demand.quantity - Math.min(1, demand.quantity) - segment.before) / segment.rate;
@@ -5892,10 +5901,14 @@ function setupSourceForOperation(operation) {
     setupKey: operation.setupKey
   };
 }
-function processPlacementOverride(seed, batchId, product, process2, allowInheritance = true) {
-  const identities = processPlacementIdentities(seed, batchId, allowInheritance);
+function findPlacement(seed, batchId, product, process2, allowInheritance, byBatch) {
+  if (!seed.processOperationOverrides?.length || byBatch?.size === 0) return void 0;
   const machine = seed.machines?.find((item) => `current:${item.id}` === batchId);
-  return identities.flatMap((id) => seed.processOperationOverrides?.filter((item) => item.batchId === id && item.process === process2 && (!item.sourceProduct || item.sourceProduct === product) && (!item.sourceCurrentJobKey || machine && currentJobRouteIdentity(machine) === item.sourceCurrentJobKey)) ?? [])[0];
+  for (const id of processPlacementIdentities(seed, batchId, allowInheritance)) {
+    const rows = byBatch ? byBatch.get(id) : seed.processOperationOverrides;
+    const match = rows?.find((item) => item.batchId === id && item.process === process2 && (!item.sourceProduct || item.sourceProduct === product) && (!item.sourceCurrentJobKey || machine && currentJobRouteIdentity(machine) === item.sourceCurrentJobKey));
+    if (match) return match;
+  }
 }
 var inputDateSerial2 = (value) => value ? (Date.parse(`${value}T00:00:00Z`) - Date.UTC(1899, 11, 30)) / 864e5 : 0;
 function wipPlanStartFloor(seed) {
@@ -6060,10 +6073,18 @@ function scheduleStage(seed, master, process2, sources, operationsByKey, warning
     }
     return ids;
   };
+  const overridesByBatch = /* @__PURE__ */ new Map();
+  for (const row of seed.processOperationOverrides ?? []) {
+    if (row.process !== process2) continue;
+    const rows = overridesByBatch.get(row.batchId);
+    if (rows) rows.push(row);
+    else overridesByBatch.set(row.batchId, [row]);
+  }
   const overrideCache = /* @__PURE__ */ new Map();
   const placementOverride = (batchId, product, allowInheritance = true) => {
+    if (!overridesByBatch.size) return void 0;
     const key = JSON.stringify([batchId, product, allowInheritance]);
-    if (!overrideCache.has(key)) overrideCache.set(key, processPlacementOverride(seed, batchId, product, process2, allowInheritance));
+    if (!overrideCache.has(key)) overrideCache.set(key, findPlacement(seed, batchId, product, process2, allowInheritance, overridesByBatch));
     return overrideCache.get(key);
   };
   const machineFreeTimes = /* @__PURE__ */ new Map();
@@ -6106,7 +6127,7 @@ function scheduleStage(seed, master, process2, sources, operationsByKey, warning
     const predecessor = operationsByKey.get(`${source.id}:${predecessorProcess}`);
     const firstRemaining = process2 === source.nextProcess;
     const interrupted = activeLotInterruptions(seed, source.lot).length > 0;
-    const explicitPlacement = seed.processOperationOverrides?.some((item) => item.batchId === source.id && item.process === process2 && item.routeMode !== "automatic");
+    const explicitPlacement = overridesByBatch.get(source.id)?.some((item) => item.routeMode !== "automatic");
     const running = seed.processCurrentJobs?.some((item) => item.batchId === source.id && item.process === process2);
     if (seed.productionInterruptions?.some((item) => isProductionInterruption(item) && !item.completedAt && item.chargeId === source.id && item.process === source.nextProcess) && !firstRemaining) return [];
     if (interrupted && !running && !explicitPlacement && !(includeInterruptedCandidates && firstRemaining)) return [];
@@ -20691,7 +20712,10 @@ function officialInputValue(seed, field) {
 function changesOfficialInputs(next, current) {
   const stable2 = (value) => JSON.stringify(value ?? null, (_key, item) => item && typeof item === "object" && !Array.isArray(item) ? Object.fromEntries(Object.entries(item).sort(([a], [b]) => a < b ? -1 : a > b ? 1 : 0)) : item);
   const canonicalNext = migratePlanningSeed(next), canonicalCurrent = migratePlanningSeed(current);
-  return officialInputFields.some((field) => stable2(officialInputValue(canonicalNext, field)) !== stable2(officialInputValue(canonicalCurrent, field)));
+  return officialInputFields.some((field) => {
+    const left = officialInputValue(canonicalNext, field), right = officialInputValue(canonicalCurrent, field);
+    return JSON.stringify(left) !== JSON.stringify(right) && stable2(left) !== stable2(right);
+  });
 }
 function copy(value) {
   return JSON.parse(JSON.stringify(value));
@@ -20713,10 +20737,11 @@ function emptyCurrentJob(machine) {
 function scenarioPlanningSeed(seed) {
   if (seed.initialProcessPlanComplete !== void 0 && typeof seed.initialProcessPlanComplete !== "boolean") throw new Error("\u0130lk plan durumu ge\xE7ersiz.");
   if (seed.plannedThroughProcess !== void 0 && !productionProcessOrder(seed).includes(seed.plannedThroughProcess)) throw new Error("Kay\u0131tl\u0131 planlama prosesi bu \xFCretim alan\u0131na ait de\u011Fil.");
-  const scenario = copy(seed);
+  const scenario = { ...seed };
   delete scenario.filterInitialStockSetup;
   delete scenario.filterMonthlyDeliveryBaselines;
   if (scenario.monthlyCustomerDemand) {
+    scenario.monthlyCustomerDemand = { ...scenario.monthlyCustomerDemand };
     delete scenario.monthlyCustomerDemand.stockReconciliation;
     delete scenario.monthlyCustomerDemand.deliveryBaseline;
   }
@@ -20729,7 +20754,7 @@ function scenarioPlanningSeed(seed) {
   scenario.planningEvents = [];
   scenario.processCurrentJobs = [];
   scenario.machines = scenario.machines.map((machine) => ({ ...machine, currentJob: emptyCurrentJob(machine) }));
-  return scenario;
+  return copy(scenario);
 }
 function mergeRemainderLocks(liveSeed, proposals, reset = false) {
   return withInterruptedBatches(liveSeed, proposals.filter((batch) => !hasProtectedProductionRemainder(liveSeed, batch.id, batch.interruptionId))).map((batch) => {
@@ -20919,6 +20944,14 @@ function stable(value) {
   return value;
 }
 var hash = (value) => (0, import_node_crypto.createHash)("sha256").update(JSON.stringify(stable(value))).digest("hex");
+function writeResponse(value) {
+  const json = JSON.stringify(value);
+  if (Buffer.byteLength(json, "utf8") > 32 * 1024 * 1024) {
+    process.exitCode = 1;
+    return;
+  }
+  process.stdout.write(json);
+}
 var planNeutralCommands = [
   "saveJourneyNote",
   "setMachineQueueLock",
@@ -20981,7 +21014,7 @@ try {
     const command = request.command;
     if (!productionCommandNames.includes(command.kind) || !Array.isArray(command.args) || command.args.length > 8) throw Error("\xDCretim komutu ge\xE7ersiz.");
     if (hash(productionCommandBasis(seed, command)) !== request.expectedBasis && (seed.productionArea === "cubuk-filtre" || hash(legacyProductionCommandBasis(seed, command)) !== request.expectedBasis)) {
-      process.stdout.write(JSON.stringify({ error: "\u0130lgili \xFCretim kayd\u0131 de\u011Fi\u015Fti. G\xFCncel kay\u0131tla i\u015Flemi yeniden inceleyin.", conflict: true }));
+      writeResponse({ error: "\u0130lgili \xFCretim kayd\u0131 de\u011Fi\u015Fti. G\xFCncel kay\u0131tla i\u015Flemi yeniden inceleyin.", conflict: true });
       process.exit(0);
     }
     const result = scenarioResultFromBatches(seed, seed.manualBatches ?? []);
@@ -21149,7 +21182,7 @@ try {
       };
     }
   } else throw Error("\u0130\u015Flem ge\xE7ersiz.");
-  process.stdout.write(JSON.stringify(response));
+  writeResponse(response);
 } catch (error) {
-  process.stdout.write(JSON.stringify({ error: error instanceof Error ? error.message : "\u0130\u015Flem do\u011Frulanamad\u0131." }));
+  writeResponse({ error: error instanceof Error ? error.message : "\u0130\u015Flem do\u011Frulanamad\u0131." });
 }

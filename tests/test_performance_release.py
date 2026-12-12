@@ -601,3 +601,91 @@ def test_perf_n05_compact_publication_reply_keeps_history_in_database(factory, m
         assert json.loads(history["seed_json"]) == db.planning_state()["seed"]
         assert conn.execute("SELECT COUNT(*) FROM published_plans WHERE id=?", (result.json()["publicationId"],)).fetchone()[0] == 1
     app.dependency_overrides.pop(current_user, None)
+
+
+@pytest.mark.parametrize("change", ["independent", "revision", "world", "active", "revoke"])
+def test_preview_allows_concurrent_writes_and_rechecks_access_and_revisions(monkeypatch, change):
+    revision = db.planning_state()["updatedAt"]
+    draft = collab.save_scenario({**scenario(), "worldRevision": revision}, A)
+    if change == "revoke":
+        draft = collab.share_scenario(draft["id"], draft["revision"], True, A)
+    reviewer = CurrentUser("reviewer", "Reviewer", "reviewer@example.test", "admin")
+
+    def calculate(request):
+        # A second connection must be able to write while the engine is running.
+        with db.connection() as other:
+            other.execute("PRAGMA busy_timeout = 0")
+            other.execute("BEGIN IMMEDIATE")
+            if change == "revision":
+                other.execute("UPDATE scenario_owners SET revision=revision+1")
+            elif change == "world":
+                other.execute("UPDATE planning_state SET updated_at='new-world'")
+            elif change == "active":
+                other.execute("INSERT INTO active_plans VALUES('torna','new-publication')")
+            elif change == "revoke":
+                other.execute("UPDATE scenario_owners SET shared=0")
+        return {"seed": request["seed"], "result": {}, "engineHash": "test"}
+
+    monkeypatch.setattr(collab, "run_domain", calculate)
+    args = (draft["id"], dict(revision=draft["revision"], worldRevision=revision, previousId=None),
+            reviewer if change == "revoke" else A)
+    if change == "independent":
+        assert collab.publication_preview(*args)["batchCount"] == 0
+    else:
+        with pytest.raises(HTTPException) as rejected:
+            collab.publication_preview(*args)
+        assert rejected.value.status_code == (404 if change == "revoke" else 409)
+    with db.connection() as conn:
+        assert conn.execute("SELECT COUNT(*) FROM publication_previews").fetchone()[0] == int(change == "independent")
+        assert conn.execute("SELECT COUNT(*) FROM published_plans").fetchone()[0] == 0
+
+
+def test_preview_compares_complete_overrides_and_counts_each_changed_row():
+    original = {"batchId": "a", "process": "gtm", "requestedStart": 12}
+    changed = {**original, "requestedStart": 13}
+    same = {**original, "process": "milling"}
+    legacy = {"process": "milling"}
+    before = [original, same, legacy]
+    after = [legacy, {**same, "requestedStart": 12.0}, changed, changed]
+    assert collab._override_change_count(before, after) == 3
+    assert collab._override_change_count(before, list(reversed(before))) == 0
+
+
+def test_shared_seed_is_decoded_once_per_load_or_save(monkeypatch):
+    from app.planning_delta import state_hash
+
+    reads = []
+    decode = db._loads
+
+    def count(value):
+        record = decode(value)
+        if isinstance(record, dict) and "machines" in record:
+            reads.append(record)
+        return record
+
+    monkeypatch.setattr(db, "_loads", count)
+    current = db.planning_state()
+    assert reads == [current["seed"]]
+    assert state_hash(reads[0]) == current["stateHash"]
+    reads.clear()
+    saved = db.save_planning_state(current["seed"], current["updatedAt"], can_manage_settings=True)
+    assert reads == [current["seed"]]
+    assert state_hash(saved["seed"]) == saved["stateHash"]
+
+
+@pytest.mark.parametrize("failure", ["timeout", "oversize", "invalid-json"])
+def test_domain_pipe_rejects_invalid_or_incomplete_results(monkeypatch, failure):
+    import subprocess
+
+    def execute(command, **options):
+        assert options["timeout"] == 20 and options["check"]
+        assert options["stdout"] == subprocess.PIPE
+        if failure == "timeout":
+            raise subprocess.TimeoutExpired(command, options["timeout"])
+        data = b'{"seed":{},"result":{}}'.ljust(32 * 1024 * 1024 + 1) if failure == "oversize" else b'{"seed":'
+        return subprocess.CompletedProcess(command, 0, stdout=data)
+
+    monkeypatch.setattr(subprocess, "run", execute)
+    with pytest.raises(HTTPException) as error:
+        collab.run_domain({"action": "draft", "seed": {}})
+    assert error.value.status_code == 503

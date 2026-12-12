@@ -38,6 +38,7 @@ def run_node_runtime(
     timeout: int,
     max_old_space_mb: int = 512,
     ensure_ascii: bool = False,
+    bounded_stdout: bool = False,
 ) -> tuple[Any, str]:
     """Execute a verified Node runtime bundle with strict env, size, and timeout limits."""
     engine = verify_runtime_manifest(runtime_path)
@@ -50,21 +51,20 @@ def run_node_runtime(
     # Fixed executable/entrypoint; never invoke a shell or inherit Node injection options.
     env = {key: value for key, value in os.environ.items() if key in {"PATH", "SYSTEMROOT"}}
     env["TZ"] = "Europe/Istanbul"
+    command = [os.environ.get("DELIVERY_NODE_BINARY", "node"), f"--max-old-space-size={max_old_space_mb}", str(runtime_path)]
     try:
-        with tempfile.TemporaryFile() as output, tempfile.TemporaryFile() as errors:
-            subprocess.run(
-                [os.environ.get("DELIVERY_NODE_BINARY", "node"), f"--max-old-space-size={max_old_space_mb}", str(runtime_path)],
-                input=data,
-                stdout=output,
-                stderr=errors,
-                timeout=timeout,
-                check=True,
-                env=env,
-            )
-            if output.tell() > max_output:
-                raise NodeRuntimeError("output_limit", "Runtime output exceeds size limit.", 503)
-            output.seek(0)
-            parsed = json.loads(output.read(max_output + 1))
+        if bounded_stdout:
+            # Only the verified collaboration bundle checks byte length before writing.
+            raw = subprocess.run(command, input=data, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+                                 timeout=timeout, check=True, env=env).stdout
+        else:
+            with tempfile.TemporaryFile() as output, tempfile.TemporaryFile() as errors:
+                subprocess.run(command, input=data, stdout=output, stderr=errors, timeout=timeout, check=True, env=env)
+                output.seek(0)
+                raw = output.read(max_output + 1)
+        if len(raw) > max_output:
+            raise NodeRuntimeError("output_limit", "Runtime output exceeds size limit.", 503)
+        parsed = json.loads(raw)
     except NodeRuntimeError:
         raise
     except (OSError, subprocess.SubprocessError, ValueError) as error:

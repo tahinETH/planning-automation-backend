@@ -424,12 +424,13 @@ def planning_state() -> dict[str, Any] | None:
     if row is None:
         return None
     from .handover import generation
+    seed = _loads(row["seed_json"])
     return {
         "generation": generation(),
-        "seed": _loads(row["seed_json"]),
+        "seed": seed,
         "updatedAt": row["updated_at"],
         "updatedBy": {"id": row["updated_by_id"], "name": row["updated_by_name"]},
-        "stateHash": state_hash(_loads(row["seed_json"])),
+        "stateHash": state_hash(seed),
         "patchVersion": 1,
     }
 
@@ -693,9 +694,10 @@ def save_planning_state(
             db.execute("BEGIN IMMEDIATE")
         timestamp = now_iso()
         row = db.execute("SELECT seed_json, updated_at, updated_by_id, updated_by_name FROM planning_state WHERE state_key='default'").fetchone()
-        current = None if row is None else {"seed": _loads(row["seed_json"]), "updatedAt": row["updated_at"],
+        current_seed = _loads(row["seed_json"]) if row else None
+        current = None if row is None else {"seed": current_seed, "updatedAt": row["updated_at"],
             "updatedBy": {"id": row["updated_by_id"], "name": row["updated_by_name"]},
-            "stateHash": state_hash(_loads(row["seed_json"])), "patchVersion": 1}
+            "stateHash": state_hash(current_seed), "patchVersion": 1}
         audit = _planning_audit.get()
         audit["currentRevision"] = current["updatedAt"] if current else ""
         audit["changes"] = _audit_changes(current["seed"] if current else None, seed)
