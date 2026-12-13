@@ -517,7 +517,7 @@ def test_fb_template04_endpoint_accepts_reference_date():
     token = production_area.set('cubuk-filtre')
     try:
         response = main.get_filter_monthly_template(year=2026, reference_date='2026-12-10', _=None)
-        assert response.headers['Content-Disposition'] == 'attachment; filename="siparis-sablonu-2026-2027.xlsx"'
+        assert response.headers['Content-Disposition'] == 'attachment; filename="hazir-uretim-sablonu.xlsx"'
         parsed = parse_order_xlsx(response.body, allow_filter_monthly=True)
         assert parsed['months'][0] == '2026-12' and parsed['months'][1] == '2027-01'
         with pytest.raises(HTTPException) as err:

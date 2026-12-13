@@ -690,3 +690,45 @@ def test_cf_ms30_cross_year_monthly_state_validates_and_preserves_2026_baseline(
             database.save_planning_state(strict_change, saved_manual['updatedAt'], **kwargs)
     finally:
         production_area.reset(token)
+
+
+def test_cf_ms31_personal_draft_without_delivery_baseline_allows_earlier_same_day_cutoff_and_rejects_invalid():
+    from app.filter_monthly_state import validate_filter_monthly_state
+
+    seed = monthly_seed()
+    data = seed['monthlyCustomerDemand']
+    data['snapshotDate'] = '2026-10-19'
+    data['importedAt'] = '2026-10-19T10:30:00Z'
+    seed['orderImport']['importedAt'] = data['importedAt']
+    # Earlier baseline cutoff on the same Istanbul date (2026-10-19) when deliveryBaseline is stripped in a personal draft.
+    seed['orderImport']['shipmentsThrough'] = '2026-10-19T08:00:00Z'
+    validate_filter_monthly_state(seed)
+
+    # Exact min(importedAt, snapshotDate 23:59:59.999+03:00) also validates cleanly.
+    exact = deepcopy(seed)
+    exact['orderImport']['shipmentsThrough'] = '2026-10-19T10:30:00Z'
+    validate_filter_monthly_state(exact)
+
+    # Cutoff after importedAt must reject.
+    too_late = deepcopy(seed)
+    too_late['orderImport']['shipmentsThrough'] = '2026-10-19T11:00:00Z'
+    with pytest.raises(ValueError):
+        validate_filter_monthly_state(too_late)
+
+    # Cutoff on a different Istanbul date than snapshotDate must reject.
+    wrong_day = deepcopy(seed)
+    wrong_day['orderImport']['shipmentsThrough'] = '2026-10-18T20:59:59.999Z'
+    with pytest.raises(ValueError):
+        validate_filter_monthly_state(wrong_day)
+
+    # When deliveryBaseline IS present, strict equality with baseline expected cutoff still applies.
+    with_baseline = deepcopy(seed)
+    with_baseline['monthlyCustomerDemand']['deliveryBaseline'] = {
+        'year': 2026,
+        'snapshotDate': '2026-10-19',
+        'importedAt': '2026-10-19T09:00:00Z',
+        'shipmentsThrough': '2026-10-19T08:00:00Z',
+        'handovers': deepcopy(data['handovers']),
+    }
+    with pytest.raises(ValueError):
+        validate_filter_monthly_state(with_baseline)

@@ -171,27 +171,134 @@ def test_cf_b5_old_feedback_comments_attachments_and_updates_are_shared_once(tmp
         for area in ("torna", "cubuk-filtre"):
             responses = client.get("/api/app-updates", headers=headers(area)).json()
             assert {row["id"] for row in responses} == {"torna-news", "filter-news"}
-            feedback = client.get("/api/feedbacks", headers=headers(area)).json()
-            assert feedback[0]["comments"][0]["body"] == "Eski yorum"
-            assert client.get(feedback[0]["attachments"][0]["url"], headers=headers(area)).content == b"test"
-        edited = client.patch("/api/feedbacks/filter-feedback", headers=headers("cubuk-filtre"), json={"body": "Ortak kayıt"})
+        # Legacy cubuk-filtre feedback migrates cleanly into cubuk-filtre only, keeping comments and attachments intact.
+        assert client.get("/api/feedbacks", headers=headers("torna")).json() == []
+        cf_feedback = client.get("/api/feedbacks", headers=headers("cubuk-filtre")).json()
+        assert len(cf_feedback) == 1
+        assert cf_feedback[0]["id"] == "filter-feedback"
+        assert cf_feedback[0]["production_area"] == "cubuk-filtre"
+        assert cf_feedback[0]["comments"][0]["body"] == "Eski yorum"
+        assert client.get(cf_feedback[0]["attachments"][0]["url"], headers=headers("cubuk-filtre")).content == b"test"
+        assert client.get(cf_feedback[0]["attachments"][0]["url"], headers=headers("torna")).status_code == 404
+        assert client.patch("/api/feedbacks/filter-feedback", headers=headers("torna"), json={"body": "Yanlış alan"}).status_code == 404
+        edited = client.patch("/api/feedbacks/filter-feedback", headers=headers("cubuk-filtre"), json={"body": "ÇF güncel kayıt"})
         assert edited.status_code == 200
-        assert client.get("/api/feedbacks", headers=headers()).json()[0]["body"] == "Ortak kayıt"
+        assert client.get("/api/feedbacks", headers=headers("cubuk-filtre")).json()[0]["body"] == "ÇF güncel kayıt"
         assert client.delete("/api/app-updates/filter-news", headers=headers()).status_code == 200
-        new = client.post("/api/feedbacks", headers=headers("cubuk-filtre"), json={"body": "Yeni ortak kayıt", "priority": 2})
-        assert new.status_code == 201
+        new_cf = client.post("/api/feedbacks", headers=headers("cubuk-filtre"), json={"body": "Yeni ÇF kaydı", "priority": 2})
+        assert new_cf.status_code == 201
+        assert new_cf.json()["production_area"] == "cubuk-filtre"
+        new_torna = client.post("/api/feedbacks", headers=headers("torna"), json={"body": "Yeni Piston kaydı", "priority": 1})
+        assert new_torna.status_code == 201
+        assert new_torna.json()["production_area"] == "torna"
         with database.connection(shared=True) as db:
             assert request_receipts.replay(db, "old-author", "feedback", "prior-request", {"body": "Eski geri bildirim"}) == {"id": "filter-feedback"}
 
     with TestClient(app) as client:
         assert [row["id"] for row in client.get("/api/app-updates", headers=headers()).json()] == ["torna-news"]
-        assert len(client.get("/api/feedbacks", headers=headers()).json()) == 2
+        assert [row["body"] for row in client.get("/api/feedbacks", headers=headers("torna")).json()] == ["Yeni Piston kaydı"]
+        assert len(client.get("/api/feedbacks", headers=headers("cubuk-filtre")).json()) == 2
         token = production_area.set("cubuk-filtre")
         try:
             with database.connection() as db:
                 assert database.feedback_record(db, "filter-feedback")["body"] == "Eski geri bildirim"
         finally:
             production_area.reset(token)
+
+
+def test_fb11_feedback_area_isolation_and_historical_backfill_migration(tmp_path, monkeypatch):
+    import sqlite3
+
+    monkeypatch.setitem(settings.__dict__, "database_path", tmp_path / "staging.sqlite")
+    monkeypatch.setitem(settings.__dict__, "upload_dir", tmp_path / "uploads")
+    stamp = "2026-12-12T10:00:00Z"
+
+    # Simulate an existing pre-migration shared DB (no production_area column, shared-feedback-and-updates-v1 already applied)
+    # and a legacy cubuk-filtre DB containing an older feedback ID.
+    cf_path = database.area_database_path(settings.database_path, "cubuk-filtre")
+    cf_path.parent.mkdir(parents=True, exist_ok=True)
+    with sqlite3.connect(cf_path) as cf_db:
+        cf_db.execute("""
+            CREATE TABLE feedbacks (
+              id TEXT PRIMARY KEY, author_id TEXT NOT NULL, author_name TEXT NOT NULL,
+              page_path TEXT NOT NULL DEFAULT '', body TEXT NOT NULL,
+              status TEXT NOT NULL DEFAULT 'active', priority INTEGER NOT NULL DEFAULT 2,
+              created_at TEXT NOT NULL, updated_at TEXT NOT NULL, resolved_at TEXT, canceled_at TEXT
+            )
+        """)
+        cf_db.execute(
+            "INSERT INTO feedbacks(id,author_id,author_name,body,created_at,updated_at) VALUES(?,?,?,?,?,?)",
+            ("legacy-cf-db-id", "u1", "Op", "Eski DB kaydı", stamp, stamp),
+        )
+        cf_db.commit()
+
+    with sqlite3.connect(settings.database_path) as shared_db:
+        shared_db.executescript("""
+            CREATE TABLE platform_migrations (id TEXT PRIMARY KEY);
+            INSERT INTO platform_migrations(id) VALUES ('shared-feedback-and-updates-v1');
+            CREATE TABLE feedbacks (
+              id TEXT PRIMARY KEY, author_id TEXT NOT NULL, author_name TEXT NOT NULL,
+              page_path TEXT NOT NULL DEFAULT '', body TEXT NOT NULL,
+              status TEXT NOT NULL DEFAULT 'active', priority INTEGER NOT NULL DEFAULT 2,
+              created_at TEXT NOT NULL, updated_at TEXT NOT NULL, resolved_at TEXT, canceled_at TEXT
+            );
+        """)
+        rows = [
+            ("piston-1", "u1", "Op", "Piston tezgah sırası", stamp, stamp),
+            ("legacy-cf-db-id", "u1", "Op", "Eski DB kaydı", stamp, stamp),
+            ("cf-newline", "u1", "Op", "ÇF\nKaynak satırları", stamp, stamp),
+            ("cf-space", "u1", "Op", "ÇF şablon adı", stamp, stamp),
+            ("cf-full", "u1", "Op", "Çubuk Filtre taslak hatası", stamp, stamp),
+            ("4567c996-d4c3-4f70-82c4-2e42df13480c", "u1", "Op", "Tarihsel kayıt", stamp, stamp),
+        ]
+        shared_db.executemany(
+            "INSERT INTO feedbacks(id,author_id,author_name,body,created_at,updated_at) VALUES(?,?,?,?,?,?)",
+            rows,
+        )
+        shared_db.commit()
+
+    with TestClient(app) as client:
+        torna_ids = {row["id"] for row in client.get("/api/feedbacks", headers=headers("torna")).json()}
+        cf_ids = {row["id"] for row in client.get("/api/feedbacks", headers=headers("cubuk-filtre")).json()}
+        assert torna_ids == {"piston-1"}
+        assert cf_ids == {
+            "legacy-cf-db-id",
+            "cf-newline",
+            "cf-space",
+            "cf-full",
+            "4567c996-d4c3-4f70-82c4-2e42df13480c",
+        }
+
+        # Cross-area comments and attachments are strictly isolated.
+        added_comment = client.post("/api/feedbacks/piston-1/comments", headers=headers("torna"), json={"body": "Piston yorumu"})
+        assert added_comment.status_code == 201
+        comment_id = added_comment.json()["comments"][0]["id"]
+        assert client.post("/api/feedbacks/piston-1/comments", headers=headers("cubuk-filtre"), json={"body": "Yasak"}).status_code == 404
+        assert client.patch(f"/api/comments/{comment_id}", headers=headers("cubuk-filtre"), json={"body": "Yasak"}).status_code == 404
+
+        uploaded = client.post(
+            "/api/feedbacks/piston-1/attachments",
+            headers=headers("torna"),
+            files=[("files", ("not.txt", b"hello", "text/plain"))],
+        )
+        assert uploaded.status_code == 201
+        att_id = uploaded.json()["attachments"][0]["id"]
+        assert client.post(
+            "/api/feedbacks/piston-1/attachments",
+            headers=headers("cubuk-filtre"),
+            files=[("files", ("bad.txt", b"x", "text/plain"))],
+        ).status_code == 404
+        assert client.get(f"/api/attachments/{att_id}/content", headers=headers("cubuk-filtre")).status_code == 404
+        assert client.delete(f"/api/attachments/{att_id}", headers=headers("cubuk-filtre")).status_code == 404
+        assert client.get(f"/api/attachments/{att_id}/content", headers=headers("torna")).content == b"hello"
+        assert client.delete(f"/api/attachments/{att_id}", headers=headers("torna")).status_code == 200
+
+        # Idempotency: a new Piston feedback starting with 'ÇF ' after migration stays in torna across init_database().
+        post_mig = client.post("/api/feedbacks", headers=headers("torna"), json={"body": "ÇF referansı olan Piston notu"})
+        assert post_mig.status_code == 201
+        database.init_database()
+        assert post_mig.json()["id"] in {row["id"] for row in client.get("/api/feedbacks", headers=headers("torna")).json()}
+        assert post_mig.json()["id"] not in {row["id"] for row in client.get("/api/feedbacks", headers=headers("cubuk-filtre")).json()}
 
 
 @pytest.mark.parametrize("assigned,other", [("torna", "cubuk-filtre"), ("cubuk-filtre", "torna")])

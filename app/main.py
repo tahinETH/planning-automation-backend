@@ -67,7 +67,7 @@ app.add_middleware(CORSMiddleware, allow_origins=list(settings.cors_origins), al
 
 def require_feedback(db, feedback_id: str) -> dict[str, Any]:
     record = feedback_record(db, feedback_id)
-    if record is None:
+    if record is None or record.get("production_area") != production_area.get():
         raise HTTPException(status_code=404, detail="Geri bildirim bulunamadı")
     return record
 
@@ -231,8 +231,7 @@ def get_filter_monthly_template(
         content = build_filter_monthly_template(year, reference_date=ref_date)
     except OrderImportError as error:
         raise HTTPException(status_code=422, detail=str(error)) from error
-    suffix = f"{ref_date.year}-{ref_date.year + 1}" if ref_date and ref_date.month > 1 else str(year)
-    return Response(content, media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", headers={"Content-Disposition": f'attachment; filename="siparis-sablonu-{suffix}.xlsx"'})
+    return Response(content, media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", headers={"Content-Disposition": 'attachment; filename="hazir-uretim-sablonu.xlsx"'})
 
 
 @app.get("/api/order-imports/history")
@@ -722,15 +721,18 @@ def get_feedbacks(_: CurrentUser = Depends(current_user)):
 @app.post("/api/feedbacks", status_code=201)
 def create_feedback(payload: FeedbackCreate, user: CurrentUser = Depends(require_area_writer)):
     from . import request_receipts
+    area = production_area.get()
     feedback_id, timestamp = str(uuid.uuid4()), now_iso()
-    identity = payload.model_dump(exclude={"requestId"})
+    identity = {**payload.model_dump(exclude={"requestId"}), "production_area": area}
     with connection(shared=True) as db:
         db.execute("BEGIN IMMEDIATE")
         receipt = request_receipts.replay(db, user.id, "feedback", payload.requestId, identity)
         if receipt:
             return require_feedback(db, receipt["id"])
-        db.execute("INSERT INTO feedbacks(id,author_id,author_name,page_path,body,status,priority,created_at,updated_at) VALUES(?,?,?,?,?,'active',?,?,?)",
-                   (feedback_id, user.id, user.name, payload.page_path, payload.body.strip(), payload.priority, timestamp, timestamp))
+        db.execute(
+            "INSERT INTO feedbacks(id,author_id,author_name,page_path,body,status,priority,production_area,created_at,updated_at) VALUES(?,?,?,?,?,'active',?,?,?,?)",
+            (feedback_id, user.id, user.name, payload.page_path, payload.body.strip(), payload.priority, area, timestamp, timestamp),
+        )
         request_receipts.record(db, user.id, "feedback", payload.requestId, identity, {"id": feedback_id})
         return feedback_record(db, feedback_id)
 
@@ -767,6 +769,7 @@ def update_comment(comment_id: str, payload: CommentUpdate, _: CurrentUser = Dep
         row = db.execute("SELECT feedback_id FROM feedback_comments WHERE id=?", (comment_id,)).fetchone()
         if row is None:
             raise HTTPException(status_code=404, detail="Yorum bulunamadı")
+        require_feedback(db, row["feedback_id"])
         timestamp = now_iso()
         db.execute("UPDATE feedback_comments SET body=?,updated_at=? WHERE id=?", (payload.body.strip(), timestamp, comment_id))
         db.execute("UPDATE feedbacks SET updated_at=? WHERE id=?", (timestamp, row["feedback_id"]))
@@ -840,8 +843,11 @@ async def upload_attachments(feedback_id: str, files: list[UploadFile] = File(..
 def attachment_content(attachment_id: str, _: CurrentUser = Depends(current_user)):
     with connection(shared=True) as db:
         row = db.execute("SELECT * FROM feedback_attachments WHERE id=?", (attachment_id,)).fetchone()
-    if row is None:
-        raise HTTPException(status_code=404, detail="Dosya bulunamadı")
+        if row is None:
+            raise HTTPException(status_code=404, detail="Dosya bulunamadı")
+        feedback = feedback_record(db, row["feedback_id"])
+        if feedback is None or feedback.get("production_area") != production_area.get():
+            raise HTTPException(status_code=404, detail="Dosya bulunamadı")
     path = settings.upload_dir / row["storage_key"]
     if not path.exists():
         raise HTTPException(status_code=404, detail="Dosya bulunamadı")
@@ -854,6 +860,7 @@ def delete_attachment(attachment_id: str, _: CurrentUser = Depends(require_area_
         row = db.execute("SELECT feedback_id,storage_key FROM feedback_attachments WHERE id=?", (attachment_id,)).fetchone()
         if row is None:
             raise HTTPException(status_code=404, detail="Dosya bulunamadı")
+        require_feedback(db, row["feedback_id"])
         db.execute("DELETE FROM feedback_attachments WHERE id=?", (attachment_id,))
         db.execute("UPDATE feedbacks SET updated_at=? WHERE id=?", (now_iso(), row["feedback_id"]))
     (settings.upload_dir / row["storage_key"]).unlink(missing_ok=True)

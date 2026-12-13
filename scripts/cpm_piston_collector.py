@@ -841,25 +841,27 @@ def _query_warehouse_145_transfers(
         if not has_depo and not has_hedef:
             return {}
 
-        if "STOKGIRIS" in cols:
-            qty_col = "STOKGIRIS"
-            if has_depo:
-                depot_cond = "LTRIM(RTRIM(ISNULL(h.DEPOKOD, ''))) LIKE '145%%'"
-            else:
-                depot_cond = "LTRIM(RTRIM(ISNULL(h.HEDEFDEPOKOD, ''))) LIKE '145%%'"
+        if has_hedef and has_depo:
+            depot_cond = (
+                "(LTRIM(RTRIM(ISNULL(h.HEDEFDEPOKOD, ''))) LIKE '145%%' "
+                "OR LTRIM(RTRIM(ISNULL(h.DEPOKOD, ''))) LIKE '145%%')"
+            )
+        elif has_hedef:
+            depot_cond = "LTRIM(RTRIM(ISNULL(h.HEDEFDEPOKOD, ''))) LIKE '145%%'"
         else:
-            qty_col = next((c for c in ("MIKTAR", "GIRISMIKTAR", "STOKMIKTAR") if c in cols), None)
-            if not qty_col:
-                return {}
-            if has_hedef and has_depo:
-                depot_cond = (
-                    "(LTRIM(RTRIM(ISNULL(h.HEDEFDEPOKOD, ''))) LIKE '145%%' "
-                    "OR LTRIM(RTRIM(ISNULL(h.DEPOKOD, ''))) LIKE '145%%')"
-                )
-            elif has_hedef:
-                depot_cond = "LTRIM(RTRIM(ISNULL(h.HEDEFDEPOKOD, ''))) LIKE '145%%'"
-            else:
-                depot_cond = "LTRIM(RTRIM(ISNULL(h.DEPOKOD, ''))) LIKE '145%%'"
+            depot_cond = "LTRIM(RTRIM(ISNULL(h.DEPOKOD, ''))) LIKE '145%%'"
+
+        qty_cols = [
+            c
+            for c in ("KULLANILANMIKTAR", "MIKTAR", "STOKGIRIS", "STOKCIKIS", "GIRISMIKTAR", "STOKMIKTAR")
+            if c in cols
+        ]
+        if not qty_cols:
+            return {}
+        if len(qty_cols) == 1:
+            qty_expr = f"ISNULL(h.{qty_cols[0]}, 0)"
+        else:
+            qty_expr = "COALESCE(" + ", ".join(f"NULLIF(h.{c}, 0)" for c in qty_cols) + ", 0)"
 
         sirket_cond = "h.SIRKETNO='17' AND " if "SIRKETNO" in cols else ""
         date_col = next((c for c in ("EVRAKTARIH", "TARIH", "ISLEMTARIH", "KAYITTARIH") if c in cols), None)
@@ -874,12 +876,12 @@ def _query_warehouse_145_transfers(
                 conn,
                 f"""
                 SELECT {wo_expr} AS WO_ID,
-                       SUM(ISNULL(h.{qty_col}, 0)) AS TRANSFERRED_QTY,
+                       SUM({qty_expr}) AS TRANSFERRED_QTY,
                        {date_expr} AS LAST_TRANSFER_DATE,
                        {time_expr} AS LAST_TRANSFER_TIME
                 FROM dbo.STKHAR h WITH (NOLOCK)
                 WHERE {sirket_cond}{depot_cond}
-                      AND ISNULL(h.{qty_col}, 0) > 0
+                      AND ({qty_expr}) > 0
                       AND {wo_expr} IN ({wph})
                 GROUP BY {wo_expr}
                 """,

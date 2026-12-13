@@ -1,5 +1,18 @@
 [
   {
+    "id": "2026-12-13-planlama-tezgahlar-ve-cubuk-filtre-iyilestirmeleri",
+    "title": "Tezgahlar, Şarj Yolculuğu, Çubuk Filtre ve Geri Bildirimler ekranlarında iyileştirmeler",
+    "bullets": [
+      "Şarj Yolculuğu sol şarj listesinde ürün tip numaralarının tamamı kesilmeden görünür hale getirildi; Tezgahlar ekranındaki Üretim geçmişi penceresinde ise her kaydın başlama ve bitiş tarihi saat bilgisiyle birlikte gösterilir.",
+      "Pasif tezgahlarda eski tamamlanmış işlerin tekrar mevcut iş olarak görünmesi veya yarı mamüle girmesi engellendi; çalışmayan veya pasif tezgahlarda Mevcut iş yok bilgisi gösterilir ve İş Emri Eşleşme listesinde geçmişte üretilmiş eski iş emirleri önerilmez.",
+      "CPM Bildirimleri & Durumlar ve İş Emri Olmayanlar Özeti pencerelerinde CPM’den Açık İş Emirlerini Yükle düğmesi her zaman kullanılabilir hale getirildi; özet tablosunda aynı ürünün planlandığı tüm tezgahlar ve toplam sipariş ihtiyacı birlikte gösterilir.",
+      "Delme tezgahlarında (D-01, D-02) henüz başlamamış bekleyen işlerin yerine sahada fiilen çalışan güncel şarj otomatik olarak mevcut üretime alınır; tezgahta yarıda bırakılıp sonraki şarja geçilen işler Yarım kaldı etiketiyle ayırt edilir ve 145H ambarına devredilen ürünler otomatik teslim edilir.",
+      "Çubuk Filtre Üretim İhtiyaç ekranında Kaynak siparişleri düzenle sekmesi ilk sırada doğrudan açık gelir ve tabloda yalnızca Çubuk Filtre’de üretilen tipler yer alır; hazır şablon Hazır üretim şablonu adıyla indirilir ve Ortak plandan Kişisel taslağa geçiş kesintisiz çalışır.",
+      "Geri Bildirimler penceresi üretim alanına göre ayrıldı: Piston ekranında yalnızca Piston geri bildirimleri, Çubuk Filtre ekranında ise yalnızca Çubuk Filtre geri bildirimleri listelenir."
+    ],
+    "created_at": "2026-12-13T22:45:00Z"
+  },
+  {
     "id": "2026-12-12-taslak-ve-yayin-onizlemesi",
     "title": "Taslak kaydı ve yayın önizlemesi",
     "bullets": [

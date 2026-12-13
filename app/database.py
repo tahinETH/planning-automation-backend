@@ -208,6 +208,7 @@ def init_database() -> None:
               page_path TEXT NOT NULL DEFAULT '', body TEXT NOT NULL,
               status TEXT NOT NULL DEFAULT 'active' CHECK(status IN ('active','resolved','canceled')),
               priority INTEGER NOT NULL DEFAULT 2 CHECK(priority IN (1,2,3)),
+              production_area TEXT NOT NULL DEFAULT 'torna',
               created_at TEXT NOT NULL, updated_at TEXT NOT NULL, resolved_at TEXT, canceled_at TEXT
             );
             CREATE TABLE IF NOT EXISTS feedback_comments (
@@ -253,6 +254,10 @@ def init_database() -> None:
         columns = {row["name"] for row in db.execute("PRAGMA table_info(feedbacks)").fetchall()}
         if "priority" not in columns:
             db.execute("ALTER TABLE feedbacks ADD COLUMN priority INTEGER NOT NULL DEFAULT 2")
+        if "production_area" not in columns:
+            db.execute("ALTER TABLE feedbacks ADD COLUMN production_area TEXT NOT NULL DEFAULT 'torna'")
+            _backfill_feedback_production_area(db)
+        db.execute("CREATE INDEX IF NOT EXISTS feedbacks_area_updated_idx ON feedbacks(production_area, updated_at DESC)")
         attachment_sql = db.execute("SELECT sql FROM sqlite_master WHERE type='table' AND name='feedback_attachments'").fetchone()
         if attachment_sql and "'document'" not in (attachment_sql["sql"] or ""):
             db.executescript(
@@ -1134,6 +1139,61 @@ def app_update_record(db: sqlite3.Connection, update_id: str) -> dict[str, Any] 
     }
 
 
+_HISTORICAL_CF_FEEDBACK_IDS = (
+    "4567c996-d4c3-4f70-82c4-2e42df13480c",
+    "aa2e18d9-8402-4c66-a50d-ef7dd338334f",
+    "930149b0-fc14-4518-8856-b5ac280b08ee",
+    "49decbb0-3048-40d5-ba6f-74fce93925eb",
+    "4c89eefb-aba1-45a7-8c71-d0ff5fdbf07d",
+    "af114ca8-0d32-437a-bff8-0bfd54e58ffd",
+    "b13e8088-f0c0-4441-b316-1ebb6000a754",
+    "d9632286-64cc-48bc-8053-84fde387847e",
+    "e6234fd3-9e41-4522-bd18-e37e4c2f211a",
+)
+
+
+def _backfill_feedback_production_area(db: sqlite3.Connection) -> None:
+    """Mark historical and ÇF-prefixed feedbacks as belonging to cubuk-filtre."""
+    legacy = area_database_path(settings.database_path, "cubuk-filtre")
+    legacy_ids: list[str] = []
+    if legacy.exists():
+        legacy_db = sqlite3.connect(legacy.resolve().as_uri() + "?mode=ro", uri=True)
+        try:
+            has_table = legacy_db.execute(
+                "SELECT 1 FROM sqlite_master WHERE type='table' AND name='feedbacks'"
+            ).fetchone()
+            if has_table:
+                legacy_ids = [row[0] for row in legacy_db.execute("SELECT id FROM feedbacks").fetchall()]
+        finally:
+            legacy_db.close()
+    cf_ids = sorted(set(_HISTORICAL_CF_FEEDBACK_IDS) | set(legacy_ids))
+    placeholders = ",".join("?" for _ in cf_ids)
+    db.execute(
+        f"""
+        UPDATE feedbacks
+        SET production_area = 'cubuk-filtre'
+        WHERE id IN ({placeholders})
+           OR substr(body, 1, 3) = 'ÇF' || char(10)
+           OR substr(body, 1, 4) = 'ÇF' || char(13) || char(10)
+           OR substr(body, 1, 3) = 'ÇF '
+           OR substr(body, 1, 12) = 'Çubuk Filtre'
+        """,
+        cf_ids,
+    )
+
+
+def migrate_feedback_production_area() -> None:
+    """Backfill production_area='cubuk-filtre' for legacy Çubuk Filtre feedbacks once."""
+    with connection(shared=True) as db:
+        db.execute("BEGIN IMMEDIATE")
+        db.execute("CREATE TABLE IF NOT EXISTS platform_migrations (id TEXT PRIMARY KEY)")
+        migration = "feedback-production-area-v1"
+        if db.execute("SELECT 1 FROM platform_migrations WHERE id=?", (migration,)).fetchone():
+            return
+        _backfill_feedback_production_area(db)
+        db.execute("INSERT INTO platform_migrations (id) VALUES (?)", (migration,))
+
+
 def merge_filter_platform_records() -> None:
     """Copy legacy area-wide platform records once, leaving the source intact."""
     legacy = area_database_path(settings.database_path, "cubuk-filtre")
@@ -1142,38 +1202,41 @@ def merge_filter_platform_records() -> None:
         db.execute("CREATE TABLE IF NOT EXISTS platform_migrations (id TEXT PRIMARY KEY)")
         migration = "shared-feedback-and-updates-v1"
         if db.execute("SELECT 1 FROM platform_migrations WHERE id=?", (migration,)).fetchone():
-            return
-        db.execute("ATTACH DATABASE ? AS legacy_platform", (legacy.resolve().as_uri() + "?mode=ro",))
-        db.execute("""
-            INSERT INTO app_updates (id, title, bullets_json, created_at, seen_at)
-            SELECT id, title, bullets_json, created_at, seen_at FROM legacy_platform.app_updates WHERE 1
-            ON CONFLICT(id) DO UPDATE SET seen_at=COALESCE(app_updates.seen_at, excluded.seen_at)
-        """)
-        db.execute("""
-            INSERT INTO feedbacks (id, author_id, author_name, page_path, body, status, priority, created_at, updated_at, resolved_at, canceled_at)
-            SELECT id, author_id, author_name, page_path, body, status, priority, created_at, updated_at, resolved_at, canceled_at
-            FROM legacy_platform.feedbacks WHERE 1
-            ON CONFLICT(id) DO UPDATE SET body=excluded.body, status=excluded.status, priority=excluded.priority,
-                updated_at=excluded.updated_at, resolved_at=excluded.resolved_at, canceled_at=excluded.canceled_at
-            WHERE excluded.updated_at > feedbacks.updated_at
-        """)
-        db.execute("""
-            INSERT INTO feedback_comments (id, feedback_id, author_id, author_name, body, created_at, updated_at)
-            SELECT id, feedback_id, author_id, author_name, body, created_at, updated_at FROM legacy_platform.feedback_comments WHERE 1
-            ON CONFLICT(id) DO UPDATE SET body=excluded.body, updated_at=excluded.updated_at
-            WHERE excluded.updated_at > feedback_comments.updated_at
-        """)
-        db.execute("""
-            INSERT INTO feedback_attachments (id, feedback_id, author_id, kind, original_name, content_type, size, storage_key, created_at)
-            SELECT id, feedback_id, author_id, kind, original_name, content_type, size, storage_key, created_at
-            FROM legacy_platform.feedback_attachments WHERE 1 ON CONFLICT(id) DO NOTHING
-        """)
-        db.execute("""
-            INSERT INTO operation_requests (actor_id, kind, request_id, request_hash, result_json)
-            SELECT actor_id, kind, request_id, request_hash, result_json FROM legacy_platform.operation_requests
-            WHERE kind IN ('feedback', 'attachments') ON CONFLICT(actor_id, kind, request_id) DO NOTHING
-        """)
-        db.execute("INSERT INTO platform_migrations (id) VALUES (?)", (migration,))
+            pass
+        else:
+            db.execute("ATTACH DATABASE ? AS legacy_platform", (legacy.resolve().as_uri() + "?mode=ro",))
+            db.execute("""
+                INSERT INTO app_updates (id, title, bullets_json, created_at, seen_at)
+                SELECT id, title, bullets_json, created_at, seen_at FROM legacy_platform.app_updates WHERE 1
+                ON CONFLICT(id) DO UPDATE SET seen_at=COALESCE(app_updates.seen_at, excluded.seen_at)
+            """)
+            db.execute("""
+                INSERT INTO feedbacks (id, author_id, author_name, page_path, body, status, priority, production_area, created_at, updated_at, resolved_at, canceled_at)
+                SELECT id, author_id, author_name, page_path, body, status, priority, 'cubuk-filtre', created_at, updated_at, resolved_at, canceled_at
+                FROM legacy_platform.feedbacks WHERE 1
+                ON CONFLICT(id) DO UPDATE SET body=excluded.body, status=excluded.status, priority=excluded.priority,
+                    production_area=excluded.production_area,
+                    updated_at=excluded.updated_at, resolved_at=excluded.resolved_at, canceled_at=excluded.canceled_at
+                WHERE excluded.updated_at > feedbacks.updated_at
+            """)
+            db.execute("""
+                INSERT INTO feedback_comments (id, feedback_id, author_id, author_name, body, created_at, updated_at)
+                SELECT id, feedback_id, author_id, author_name, body, created_at, updated_at FROM legacy_platform.feedback_comments WHERE 1
+                ON CONFLICT(id) DO UPDATE SET body=excluded.body, updated_at=excluded.updated_at
+                WHERE excluded.updated_at > feedback_comments.updated_at
+            """)
+            db.execute("""
+                INSERT INTO feedback_attachments (id, feedback_id, author_id, kind, original_name, content_type, size, storage_key, created_at)
+                SELECT id, feedback_id, author_id, kind, original_name, content_type, size, storage_key, created_at
+                FROM legacy_platform.feedback_attachments WHERE 1 ON CONFLICT(id) DO NOTHING
+            """)
+            db.execute("""
+                INSERT INTO operation_requests (actor_id, kind, request_id, request_hash, result_json)
+                SELECT actor_id, kind, request_id, request_hash, result_json FROM legacy_platform.operation_requests
+                WHERE kind IN ('feedback', 'attachments') ON CONFLICT(actor_id, kind, request_id) DO NOTHING
+            """)
+            db.execute("INSERT INTO platform_migrations (id) VALUES (?)", (migration,))
+    migrate_feedback_production_area()
 
 
 def all_app_updates() -> list[dict[str, Any]]:
@@ -1331,6 +1394,13 @@ def feedback_record(db: sqlite3.Connection, feedback_id: str) -> dict[str, Any] 
 
 
 def all_feedback() -> list[dict[str, Any]]:
+    area = production_area.get()
     with connection(shared=True) as db:
-        ids = [row["id"] for row in db.execute("SELECT id FROM feedbacks ORDER BY updated_at DESC").fetchall()]
+        ids = [
+            row["id"]
+            for row in db.execute(
+                "SELECT id FROM feedbacks WHERE production_area=? ORDER BY updated_at DESC",
+                (area,),
+            ).fetchall()
+        ]
         return [record for feedback_id in ids if (record := feedback_record(db, feedback_id)) is not None]

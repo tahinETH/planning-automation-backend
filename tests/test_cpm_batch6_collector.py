@@ -723,4 +723,44 @@ def test_batch1_downstream_urtrko_without_ismerkezkod_joins_urtrot_and_merges_sh
     assert gkm_outputs[0]["lastRunAt"] == "2026-12-10T22:30:00+03:00"
 
 
+def test_warehouse_145_checks_both_hedefdepo_and_depo_even_with_stokgiris(monkeypatch):
+    seen_sql: list[str] = []
+
+    def dual_depot_query(_conn, sql: str, params=None):
+        if "TABLE_NAME='STKHAR'" in sql:
+            return [
+                ("SIRKETNO",),
+                ("DEPOKOD",),
+                ("HEDEFDEPOKOD",),
+                ("STOKGIRIS",),
+                ("STOKCIKIS",),
+                ("MIKTAR",),
+                ("KULLANILANMIKTAR",),
+                ("URETIMNO",),
+                ("EVRAKTARIH",),
+                ("EVRAKSAAT",),
+            ]
+        if "FROM dbo.STKHAR h" in sql:
+            seen_sql.append(sql)
+            return [("320-2600913", 1839.0, date(2026, 12, 12), datetime(1900, 1, 1, 16, 45, 0))]
+        return []
+
+    monkeypatch.setattr(collector, "_query", dual_depot_query)
+    res = collector._query_warehouse_145_transfers(None, ["320-2600913"])
+    assert len(seen_sql) == 1
+    assert "HEDEFDEPOKOD" in seen_sql[0]
+    assert "DEPOKOD" in seen_sql[0]
+    assert "COALESCE(" in seen_sql[0]
+    assert "KULLANILANMIKTAR" in seen_sql[0]
+    assert "MIKTAR" in seen_sql[0]
+    assert "STOKGIRIS" in seen_sql[0]
+    assert res == {
+        "320-2600913": {
+            "qty": 1839.0,
+            "lastTransferAt": "2026-12-12T16:45:00+03:00",
+        }
+    }
+
+
+
 

@@ -177,7 +177,10 @@ def validate_filter_monthly_state(seed):
             if key in baseline_keys: fail()
             baseline_keys.add(key)
     expected=min(baseline_imported,datetime.combine(date.fromisoformat(baseline_snapshot),time(23,59,59,999000),tzinfo=ZoneInfo('Europe/Istanbul')))
-    if instant(metadata.get('importedAt')) != imported or cutoff != expected: fail()
+    if instant(metadata.get('importedAt')) != imported: fail()
+    if baseline is None:
+        if cutoff > expected or cutoff.astimezone(ZoneInfo('Europe/Istanbul')).date().isoformat() != baseline_snapshot: fail()
+    elif cutoff != expected: fail()
     rows=data.get('rows'); known={p.get('product') for p in seed.get('products',[])}
     if not isinstance(rows,list) or not 0<len(rows)<=60: fail()
     seen=set()
