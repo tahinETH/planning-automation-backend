@@ -216,6 +216,9 @@ def test_collect_piston_snapshot_normalizes_batch6_tables_and_ingests(cpm_env, m
     assert len(loaded["machineStoppages"]) == 2
     assert len(loaded["shiftRoster"]) == 3
     assert len(loaded["callOffReleases"]) == 2
+    # Legacy snapshots must keep their original field set for replay deduplication.
+    assert "warehouse145hStatus" not in loaded["workOrders"][0]
+    assert "operationScrapQty" not in loaded["workOrders"][0]["stages"][0]
 
 
 def test_collect_piston_snapshot_empty_and_bounded_safety(monkeypatch):
@@ -785,3 +788,127 @@ def test_warehouse_145_only_counts_inbound_movements_and_keeps_date_and_time_tog
     monkeypatch.setattr(collector, "_query", query)
     rows = collector._query_warehouse_145_transfers(None, ["out", "out2", "receipt", "internal"])
     assert rows == {"receipt": {"qty": 700, "lastTransferAt": "2026-12-12T09:00:00+03:00"}}
+
+def test_main_lan_capture_round_trip(cpm_env, monkeypatch, tmp_path):
+    """Separate document evidence and both original scrap totals from delivery."""
+    import gzip
+    import json
+    import sqlite3
+
+    # The December examples use anonymized charge IDs. The source report
+    # has 13 different rows, across four days, with 20,537 pieces in total.
+    cases = [(10, 981), (10, 2008), (10, 416), (10, 513), (10, 1920),
+             (11, 986), (11, 1951), (11, 1985), (11, 2067), (12, 1969),
+             (12, 1812), (12, 1880), (14, 2049)]
+    orders = {f"320-{i}": (day, qty) for i, (day, qty) in enumerate(cases)}
+    db = sqlite3.connect(":memory:")
+    db.execute("""CREATE TABLE STKHAR(SIRKETNO,EVRAKTIP,EVRAKNO,SATIRNO,EVRAKTARIH,IZLENEBILIRLIKNO,
+               MALKOD,HEDEFDEPOKOD,DEPOKOD,MIKTAR,IPTAL)""")
+    lines = [("17", "T", wo, 1, f"2026-12-{day}", wo, "P", "145H", "196", qty, 0)
+             for wo, (day, qty) in orders.items()]
+    db.executemany("INSERT INTO STKHAR VALUES(?,?,?,?,?,?,?,?,?,?,?)", lines + lines[:1] + [
+        ("17", "T", "F", 1, "2026-12-10", "320-10", "P", "145", "320", 14, 0),
+        ("17", "T", "G", 1, "2026-12-10", "320-10", "P", "196", "145H", 18, 0),
+        ("18", "T", "H", 1, "2026-12-10", "320-10", "P", "145H", "196", 7, 0),
+        ("17", "T", "I", 1, "2026-12-10", "320-10", "OTHER", "145H", "196", 9, 0),
+    ])
+    for table in ("URTRKO", "URTRKH"):
+        db.execute(f"CREATE TABLE {table}(SIRKETNO,EVRAKTIP,URETIMNO,EVRAKNO,OPERASYONNO,ID,KAYNAKKOD,MIKTAR)")
+    db.executemany("INSERT INTO URTRKO VALUES(?,?,?,?,?,?,?,?)",
+                   [("17", 54, "320-10", "T1", 10, i, "M", 150 if i < 13 else 148) for i in range(1, 14)])
+    db.executemany("INSERT INTO URTRKH VALUES(?,?,?,?,?,?,?,?)",
+                   [("17", 54, "320-10", "T1", 10, i, "M", q) for i, q in enumerate((23, 1))])
+    monkeypatch.setattr(collector, "__file__", str(tmp_path / "collector.py"))
+    (tmp_path / "cpm_review_orders.txt").write_text("320-10\n")
+
+    def query(_conn, sql, params=None):
+        if "SELECT DISTINCT MALKOD FROM (" in sql:
+            return [("P",)]
+        if "GROUP BY URETIMNO" in sql:
+            return [(wo, "P", 1950, date.today(), 1) for wo in orders]
+        if "WITH LatestRuns AS" in sql:
+            # The two inputs here are illustrative. Either can be the larger.
+            return [(wo, no, wc, 1950, op, wc, "test", total, fire, 10, "M", "test", "",
+                     datetime.now(), None, "V", detail) for wo in orders
+                    for no, wc, op, total, fire, detail in
+                    [("T1", "010", 10, 1948, 23, 24), ("D1", "040", 20, 1844, 0, None)]]
+        if "INFORMATION_SCHEMA" in sql:
+            if "TABLE_NAME=%s" in sql:
+                name = params[0]
+            elif "TABLE_NAME='STKHAR'" in sql:
+                name = "STKHAR"
+            else:
+                return []
+            assert name in {"STKHAR", "URTRKO", "URTRKH"}
+            return [(r[1],) for r in db.execute(f"PRAGMA table_info({name})")]
+        if "FROM dbo.STKHAR h" in sql or ("FROM dbo.URTR" in sql and "o.URETIMNO, o.EVRAKNO" in sql):
+            return db.execute(sql.replace("dbo.", "").replace("%s", "?"), params).fetchall()
+        return []
+
+    monkeypatch.setattr(collector, "_query", query)
+    snap = collector.collect_piston_snapshot(None, collector_id="selsa-lan-collector", trigger_kind="manual")
+    client = TestClient(app)
+    headers = {"X-CPM-Collector-Token": "batch6-collector-token", "Content-Encoding": "gzip"}
+
+    def ingest(data):
+        return client.post("/api/cpm/collector/ingest", content=gzip.compress(json.dumps(data).encode()), headers=headers)
+
+    result = ingest(snap)
+    assert result.status_code == 200, result.text[:300]
+    assert ingest(snap).json()["snapshotId"] == result.json()["snapshotId"]
+    loaded = client.get("/api/cpm/latest", headers=_auth_headers()).json()["snapshot"]
+    by = {x["uretimNo"]: x for x in loaded["workOrders"]}
+    assert set(by) == set(orders)
+    assert all(x["warehouse145hStatus"] == "read" and x["warehouseTransferredQty"] == 0 for x in by.values())
+    docs = [d for x in by.values() for d in x["warehouse145hDocuments"]]
+    assert len(docs) == 13 and sum(d["quantity"] for d in docs) == 20537
+    assert {d["trace"]: (int(d["documentAt"][-2:]), d["quantity"]) for d in docs} == orders
+    record = by["320-10"]
+    assert sorted(m["quantity"] for m in record["otherStockMovements"]) == [14, 18]
+    turning, drilling = record["stages"]
+    assert (turning["operationScrapQty"], turning["detailScrapQty"], turning["scrapQty"]) == (23, 24, 24)
+    assert (drilling["operationScrapQty"], drilling.get("detailScrapQty")) == (0, None)
+    assert len(turning["operationRuns"]) == 13
+    assert sum(r["quantity"] for r in turning["operationRuns"]) == 1948
+    assert [r["quantity"] for r in turning["scrapEntries"]] == [23, 1]
+    assert turning["goodQty"] - drilling["operationTotalQty"] == 80
+    assert by["320-0"]["stages"][0].get("operationRuns") is None
+    line = snap["workOrders"][0]["warehouse145hDocuments"][0]
+    for field, val in (("trace", "other"), ("product", "other"), ("destination", "145"),
+                       ("source", "145H"), ("documentAt", "2026-02-31")):
+        original = line[field]
+        line[field] = val
+        assert ingest(snap).status_code == 422
+        line[field] = original
+    snap["workOrders"][0]["warehouse145hDocuments"].append(line)
+    assert ingest(snap).status_code == 422
+    assert client.get("/api/cpm/latest", headers=_auth_headers()).json()["snapshot"]["snapshotId"] == loaded["snapshotId"]
+
+
+def test_document_read_distinguishes_absence_conflict_and_partial_lines(monkeypatch):
+    order = {"uretimNo": "320-1", "product": "P"}
+    columns = "SIRKETNO EVRAKTIP EVRAKNO ID EVRAKTARIH IZLENEBILIRLIKNO MALKOD HEDEFDEPOKOD DEPOKOD MIKTAR"
+    rows = []
+
+    def query(_, sql, params=None):
+        if "INFORMATION_SCHEMA" in sql:
+            return [(name,) for name in columns.split()]
+        return rows
+
+    monkeypatch.setattr(collector, "_query", query)
+    def read():
+        row = dict(order)
+        collector._read_stock_evidence(None, [row], set())
+        return row
+
+    assert read()["warehouse145hDocuments"] == []
+    rows.extend([("320-1", "P", "T", "A", i, f"2026-12-{day}", qty, "145H", "196", flag)
+                 for i, day, qty, flag in [(1, 12, 1812, 0), (2, 14, 12, 0), (3, 14, -5, 1)]])
+    assert [(x["documentAt"], x["quantity"], x["cancellationCode"]) for x in read()["warehouse145hDocuments"]] == [
+        ("2026-12-12", 1812, "0"), ("2026-12-14", 12, "0"), ("2026-12-14", -5, "1")]
+    rows.append(("320-1", "P", "T", "A", 1, "2026-12-12", 1900, "145H", "196", 0))
+    assert read()["warehouse145hStatus"] == "review" and "warehouse145hDocuments" not in read()
+    columns = "MIKTAR"
+    assert read()["warehouse145hStatus"] == "schema-mismatch"
+    monkeypatch.setattr(collector, "_query", lambda *args: 1 / 0)
+    assert read()["warehouse145hStatus"] == "unavailable"

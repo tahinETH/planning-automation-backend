@@ -120,10 +120,14 @@ def _load_dotenv_file(path: Path) -> dict[str, str]:
 
 
 def _resolve_runtime_paths(cert_path_arg: str | None, openssl_conf_arg: str | None) -> tuple[Path, Path, Path]:
-    workspace_root = Path(__file__).resolve().parents[3]
+    # The IT service can install this script in a shallow Windows or Linux path.
+    script_dir = Path(__file__).resolve().parent
+    workspace_root = script_dir.parent.parent.parent
     fallback_runtime = workspace_root / "work" / "staging-cpm-data-20261115" / "runtime"
     if not fallback_runtime.is_dir():
-        fallback_runtime = Path("/Users/furkangok/Developer/planning-automation/work/staging-cpm-data-20261115/runtime")
+        fallback_runtime = script_dir / "runtime"
+    if not fallback_runtime.is_dir() and sys.platform == "darwin":
+        fallback_runtime = Path.home() / "Developer/planning-automation/work/staging-cpm-data-20261115/runtime"
 
     cert_path = Path(cert_path_arg or os.getenv("CPM_SQL_CERT_FILE") or (fallback_runtime / "sql-server-observed-cert.pem")).resolve()
     openssl_conf = Path(openssl_conf_arg or os.getenv("CPM_OPENSSL_CONF") or (fallback_runtime / "openssl-cpm-test.cnf")).resolve()
@@ -803,6 +807,160 @@ def _reconcile_stage_with_machine_outputs(
             stage["lastErpCode"] = latest_mo.get("erpCode") or stage.get("lastErpCode")
 
 
+def _trace_text(value: Any) -> str:
+    return str(value).strip() if value is not None else ""
+
+
+def _read_stock_evidence(conn, orders: list[dict[str, Any]], detail: set[str]) -> None:
+    """Read exact work-order traces. Never infer a receipt from shared stock."""
+    index = {order["uretimNo"]: order for order in orders}
+    for order in orders:
+        order["warehouse145hStatus"] = "unavailable"
+    if not index:
+        return
+    try:
+        columns = {str(r[0]).strip().upper() for r in _query(conn, """
+            SELECT COLUMN_NAME FROM INFORMATION_SCHEMA.COLUMNS
+            WHERE TABLE_SCHEMA='dbo' AND TABLE_NAME='STKHAR'
+        """)}
+        required = {"SIRKETNO", "EVRAKTIP", "EVRAKNO", "EVRAKTARIH", "IZLENEBILIRLIKNO",
+                    "MALKOD", "HEDEFDEPOKOD", "DEPOKOD", "MIKTAR"}
+        line = next((col for col in ("SATIRNO", "SIRANO", "ID") if col in columns), None)
+        if not line or not required.issubset(columns):
+            missing = sorted(required - columns) + ([] if line else ["SATIRNO/SIRANO/ID"])
+            logger.warning("145H: STKHAR eksik alanlar %s", ", ".join(missing))
+            for order in orders:
+                order["warehouse145hStatus"] = "schema-mismatch"
+            return
+        # Only fixed identifiers enter SQL. Use parameters for all order IDs.
+        cancellation = next(("h." + col for col in ("IPTAL", "IPTALDURUM") if col in columns), "NULL")
+        lines: dict[str, dict[str, Any]] = {}
+        failed: set[str] = set()
+        receipts = {wo: [] for wo in index}
+        movements = {wo: [] for wo in detail}
+        keys = list(index)
+        for start in range(0, len(keys), 250):
+            chunk = keys[start:start + 250]
+            marks = ",".join(["%s"] * len(chunk))
+            extra = [wo for wo in chunk if wo in detail]
+            additional = ""
+            if extra:
+                additional = " OR h.IZLENEBILIRLIKNO IN (" + ",".join(["%s"] * len(extra)) + ")"
+            # Include other movements for reviewed charges. A return from 145H
+            # is never an inbound receipt. Keep raw signs and cancellation codes.
+            rows = _query(conn, f"""
+                SELECT h.IZLENEBILIRLIKNO, h.MALKOD, h.EVRAKTIP, h.EVRAKNO, h.{line},
+                       h.EVRAKTARIH, h.MIKTAR, h.HEDEFDEPOKOD, h.DEPOKOD, {cancellation}
+                FROM dbo.STKHAR h
+                WHERE h.SIRKETNO='17' AND h.IZLENEBILIRLIKNO IN ({marks})
+                  AND (h.HEDEFDEPOKOD='145H'{additional})
+            """, tuple(chunk + extra))
+            for trace, product, kind, number, seq, day, qty, dest, source, cancel in rows:
+                wo, code, kind, number, seq, dest, source = map(
+                    _trace_text, (trace, product, kind, number, seq, dest, source)
+                )
+                if wo not in chunk or code.upper() != index[wo]["product"].strip().upper():
+                    continue
+                inbound = dest == "145H" and source != "145H"
+                if not inbound and wo not in detail:
+                    continue
+                stamp = _normalize_iso_date(day)
+                identity = json.dumps([kind, number, seq], separators=(",", ":"), ensure_ascii=False)
+                if (not all((kind, number, seq, stamp)) or len(identity) > 160 or
+                        max(len(dest), len(source), len(_trace_text(cancel))) > 40 or
+                        qty is None or not _f(qty).is_integer() or abs(qty) > 1_000_000_000 or
+                        (inbound and (not source or not qty))):
+                    failed.add(wo)
+                    continue
+                row = dict(lineId=identity, trace=wo, product=code, source=source, destination=dest,
+                           documentAt=stamp, quantity=int(qty),
+                           cancellationCode=None if cancel is None else _trace_text(cancel))
+                prior = lines.get(identity)
+                if prior is not None:
+                    if prior != row:
+                        failed.update((wo, prior["trace"]))
+                    continue
+                lines[identity] = row
+                if inbound:
+                    receipts[wo].append(row)
+                elif wo in detail:
+                    movements[wo].append(row)
+        for wo, order in index.items():
+            if wo in failed or len(receipts[wo]) > 64:
+                order["warehouse145hStatus"] = "review"
+                continue
+            order["warehouse145hStatus"] = "read"
+            order["warehouse145hDocuments"] = sorted(receipts[wo], key=lambda x: (x["documentAt"], x["lineId"]))
+            if wo in detail and len(movements[wo]) <= 128:
+                order["otherStockMovements"] = sorted(movements[wo], key=lambda x: (x["documentAt"], x["lineId"]))
+    except Exception as exc:
+        logger.warning("145H STKHAR okuması başarısız (%s)", type(exc).__name__)
+
+
+def _read_operation_evidence(conn, orders: list[dict[str, Any]], detail: set[str]) -> None:
+    """Collect a bounded set of original Torna and Delme runs and scrap rows."""
+    if not detail:
+        return
+    keys = sorted(detail)
+    marks = ",".join(["%s"] * len(keys))
+    for table, field in (("URTRKO", "operationRuns"), ("URTRKH", "scrapEntries")):
+        try:
+            cols = {str(r[0]).strip().upper() for r in _query(conn, """
+                SELECT COLUMN_NAME FROM INFORMATION_SCHEMA.COLUMNS
+                WHERE TABLE_SCHEMA='dbo' AND TABLE_NAME=%s
+            """, (table,))}
+            options = ("MIKTAR",) if table == "URTRKH" else ("MIKTAR", "OPMIKTAR", "URETIMMIKTAR", "SAGLAMMIKTAR")
+            amount = next((c for c in options if c in cols), None)
+            if not amount:
+                continue
+            row_id = "o.ID" if "ID" in cols else "NULL"
+            machine = "o.KAYNAKKOD" if "KAYNAKKOD" in cols else "NULL"
+            fire = next(("o." + c for c in ("FIREMIKTAR", "OPFIREMIKTAR", "HURDAMIKTAR") if c in cols), "NULL")
+            ended = "o.BITTARIH" if "BITTARIH" in cols else "NULL"
+            rows = _query(conn, f"""
+                SELECT o.URETIMNO, o.EVRAKNO, o.OPERASYONNO, {row_id}, {machine},
+                       o.{amount}, {fire}, {ended}
+                FROM dbo.{table} o
+                WHERE o.SIRKETNO='17' AND o.EVRAKTIP=54 AND o.URETIMNO IN ({marks})
+                ORDER BY o.URETIMNO, o.EVRAKNO, o.OPERASYONNO, {row_id if row_id != "NULL" else "o." + amount}
+            """, tuple(keys))
+            grouped = defaultdict(list)
+            for wo, no, op, ident, resource, qty, scrap, day in rows:
+                group = grouped[(_trace_text(wo), _trace_text(no), _trace_text(op))]
+                if len(group) <= 128:
+                    group.append(dict(rowId=_trace_text(ident), machineCode=_trace_text(resource),
+                                      quantity=_f(qty) if qty is not None else None,
+                                      scrapQty=_f(scrap) if scrap is not None else None,
+                                      day=_normalize_iso_date(day)))
+            for order in orders:
+                if order["uretimNo"] not in detail:
+                    continue
+                for stage in order["stages"]:
+                    if stage["workCenterCode"] not in ("010", "040"):
+                        continue
+                    group = grouped[(order["uretimNo"], stage["isemriNo"], stage["operationNo"])]
+                    if len(group) <= 128:
+                        stage[field] = group
+        except Exception as exc:
+            logger.warning("%s detay okuması başarısız (%s)", table, type(exc).__name__)
+
+
+def _review_orders(orders: list[dict[str, Any]]) -> set[str]:
+    """An optional, local IT list requests detail for up to 20 existing charges."""
+    path = Path(__file__).with_name("cpm_review_orders.txt")
+    try:
+        if not path.is_file() or path.stat().st_size > 1024:
+            return set()
+        keys = {line.strip() for line in path.read_text(encoding="utf-8-sig").splitlines() if line.strip()}
+        if len(keys) > 20 or any(not re.fullmatch(r"320-[0-9]{1,32}", key) for key in keys):
+            logger.warning("CPM detay listesi geçersiz.")
+            return set()
+        return keys.intersection(order["uretimNo"] for order in orders)
+    except (OSError, UnicodeError):
+        logger.warning("CPM detay listesi okunamadı.")
+        return set()
+
+
 def _query_warehouse_145_transfers(
     conn,
     wo_ids: list[str],
@@ -1400,6 +1558,7 @@ def _collect_area_snapshot(
     request_id: str | None = None,
 ) -> dict[str, Any]:
     is_filter = area == "cubuk-filtre"
+    capture = not is_filter and collector_id == "selsa-lan-collector"
     skod9 = "230" if is_filter else "320"
     wo_prefix = "230-" if is_filter else "320-"
     raw_scope = "141+230" if is_filter else "141+320"
@@ -1627,17 +1786,17 @@ def _collect_area_snapshot(
                     WHERE SIRKETNO='17' AND EVRAKTIP=54 AND URETIMNO IN ({wph})
                 ),
                 StageScrap AS (
-                    SELECT EVRAKNO, OPERASYONNO, SUM(ISNULL(MIKTAR, 0)) AS SCRAP_QTY
-                    FROM dbo.URTRKH WITH (NOLOCK)
+                    SELECT EVRAKNO, OPERASYONNO, SUM(MIKTAR) AS SCRAP_QTY
+                    FROM dbo.URTRKH
                     WHERE SIRKETNO='17' AND EVRAKTIP=54 AND URETIMNO IN ({wph})
                     GROUP BY EVRAKNO, OPERASYONNO
                 )
                 SELECT k.URETIMNO, k.EVRAKNO, ISNULL(k.VERSIYONNO, ''), k.MIKTAR,
                        r.OPERASYONNO, ISNULL(r.ISMERKEZKOD, ''), ISNULL(r.ACIKLAMA, ''),
-                       ISNULL(r.OPMIKTAR, 0), ISNULL(r.OPFIREMIKTAR, 0), ISNULL(r.OPDURUM, 0),
+                       r.OPMIKTAR, r.OPFIREMIKTAR, ISNULL(r.OPDURUM, 0),
                        lr.KAYNAKKOD, ISNULL(u.KAYNAKAD, ''), ISNULL(u.LKOD1, ''),
                        lr.BITTARIH, lr.BITTARIHSAAT, lr.VARDIYAKOD,
-                       ISNULL(ss.SCRAP_QTY, 0) AS RKH_SCRAP_QTY
+                       ss.SCRAP_QTY AS RKH_SCRAP_QTY
                 FROM dbo.URTKRT k WITH (NOLOCK)
                 JOIN dbo.URTROT r WITH (NOLOCK)
                   ON r.SIRKETNO=k.SIRKETNO AND r.EVRAKTIP=k.EVRAKTIP AND r.EVRAKNO=k.EVRAKNO
@@ -1671,6 +1830,12 @@ def _collect_area_snapshot(
                 stages_by_wo[uo].append(
                     {
                         "isemriNo": str(row[1]).strip(),
+                        **({
+                            "operationNo": _trace_text(row[4]),
+                            "operationTotalQty": _f(row[7]) if row[7] is not None else None,
+                            "operationScrapQty": _f(row[8]) if row[8] is not None else None,
+                            "detailScrapQty": _f(row[16]) if len(row) > 16 and row[16] is not None else None,
+                        } if capture else {}),
                         "version": str(row[2]).strip(),
                         "workCenterCode": wc,
                         "workCenterName": str(row[6]).strip(),
@@ -1696,7 +1861,8 @@ def _collect_area_snapshot(
         if not is_filter
         else {}
     )
-    warehouse_transfers_by_wo = _query_warehouse_145_transfers(conn, wo_ids)
+    # Never feed unverified lines to the legacy automatic delivery path.
+    warehouse_transfers_by_wo = {} if capture else _query_warehouse_145_transfers(conn, wo_ids)
 
     stage_order = FILTER_STAGE_ORDER if is_filter else STAGE_ORDER
     work_orders: list[dict[str, Any]] = []
@@ -1767,6 +1933,11 @@ def _collect_area_snapshot(
                 "stages": stages,
             }
         )
+
+    if capture:
+        detail = _review_orders(work_orders)
+        _read_stock_evidence(conn, work_orders, detail)
+        _read_operation_evidence(conn, work_orders, detail)
 
     # 6. Cycle times (MAMKYN.NKOD1) & resources (URTKYN)
     cycle_rows = _query(
@@ -2113,7 +2284,10 @@ def main() -> int:
     parser.add_argument("--api-url", default=os.getenv("CPM_API_URL", "").rstrip("/"), help="Target API base URL ending with /api")
     parser.add_argument("--collector-id", default=os.getenv("CPM_COLLECTOR_ID", DEFAULT_COLLECTOR_ID))
     parser.add_argument("--areas", default=os.getenv("CPM_COLLECTOR_AREAS", "torna,cubuk-filtre"), help="Comma-separated areas: torna,cubuk-filtre")
-    parser.add_argument("--env-file", default=os.getenv("CPM_ENV_FILE", "/Users/furkangok/Developer/planning-automation/backend/.env"))
+    env_default = Path(__file__).resolve().with_name(".env")
+    if sys.platform == "darwin" and not env_default.is_file():
+        env_default = Path.home() / "Developer/planning-automation/backend/.env"
+    parser.add_argument("--env-file", default=os.getenv("CPM_ENV_FILE", str(env_default)))
     parser.add_argument("--sql-server", default=os.getenv("CPM_SQL_SERVER", DEFAULT_SQL_SERVER))
     parser.add_argument("--sql-port", type=int, default=int(os.getenv("CPM_SQL_PORT", str(DEFAULT_SQL_PORT))))
     parser.add_argument("--sql-database", default=os.getenv("CPM_SQL_DATABASE", DEFAULT_SQL_DATABASE))

@@ -182,9 +182,60 @@ class CpmWorkOrderMachineOutput(BaseModel):
         return None if v is None else _check_finite(v, allow_negative=False)
 
 
+class CpmRunEvidence(BaseModel):
+    model_config = ConfigDict(extra="forbid", allow_inf_nan=False)
+    rowId: str = Field(max_length=64)
+    machineCode: str = Field(max_length=40)
+    quantity: float | None
+    scrapQty: float | None
+    day: str | None = Field(default=None, max_length=10)
+
+
+class CpmStockMovement(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    lineId: str = Field(min_length=1, max_length=160)
+    trace: str = Field(min_length=1, max_length=40)
+    product: str = Field(min_length=1, max_length=40)
+    source: str = Field(max_length=40)
+    destination: str = Field(max_length=40)
+    documentAt: str = Field(min_length=10, max_length=10)
+    quantity: int = Field(strict=True, ge=-1_000_000_000, le=1_000_000_000)
+    cancellationCode: str | None = Field(default=None, max_length=40)
+
+    @field_validator("documentAt")
+    @classmethod
+    def _date(cls, value: str) -> str:
+        if datetime.strptime(value, "%Y-%m-%d").date().isoformat() != value:
+            raise ValueError("Evrak tarihi geçersiz.")
+        return value
+
+    @field_validator("lineId")
+    @classmethod
+    def _identity(cls, value: str) -> str:
+        if not value.strip():
+            raise ValueError("Evrak satırı eksik.")
+        return value.strip()
+
+
+class CpmWarehouseDocument(CpmStockMovement):
+    destination: Literal["145H"]
+
+    @model_validator(mode="after")
+    def _line(self):
+        if not self.source.strip() or self.source.strip().upper() == "145H" or not self.quantity:
+            raise ValueError("145H evrak satırı veya miktarı geçersiz.")
+        return self
+
+
 class CpmWorkOrderStage(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
+    operationNo: str | None = Field(default=None, max_length=40, exclude_if=lambda value: value is None)
+    operationTotalQty: float | None = Field(default=None, allow_inf_nan=False, exclude_if=lambda value: value is None)
+    operationScrapQty: float | None = Field(default=None, allow_inf_nan=False, exclude_if=lambda value: value is None)
+    detailScrapQty: float | None = Field(default=None, allow_inf_nan=False, exclude_if=lambda value: value is None)
+    operationRuns: list[CpmRunEvidence] | None = Field(default=None, max_length=128, exclude_if=lambda value: value is None)
+    scrapEntries: list[CpmRunEvidence] | None = Field(default=None, max_length=128, exclude_if=lambda value: value is None)
     isemriNo: str = Field(..., max_length=40)
     version: str = Field("", max_length=32)
     workCenterCode: str = Field(..., max_length=24)
@@ -271,6 +322,9 @@ class CpmWorkOrderRow(BaseModel):
     turningLastRunAt: str | None = Field(default=None, max_length=64)
     fasonDispatchedQty: float = Field(0.0)
     fasonReturnedQty: float = Field(0.0)
+    warehouse145hStatus: Literal["unavailable", "schema-mismatch", "review", "read"] | None = Field(default=None, exclude_if=lambda value: value is None)
+    warehouse145hDocuments: list[CpmWarehouseDocument] | None = Field(default=None, max_length=64, exclude_if=lambda value: value is None)
+    otherStockMovements: list[CpmStockMovement] | None = Field(default=None, max_length=128, exclude_if=lambda value: value is None)
     warehouseTransferredQty: float = Field(0.0)
     warehouseLastTransferAt: str | None = Field(default=None, max_length=64)
     turningMachineOutputs: list[CpmWorkOrderMachineOutput] = Field(default_factory=list, max_length=16)
@@ -544,6 +598,18 @@ class CpmPistonSnapshotPayload(BaseModel):
         prod_codes = [row.product for row in self.productStocks]
         if len(prod_codes) != len(set(prod_codes)):
             raise ValueError("Ürün stok kodları tekrarlanamaz.")
+        seen_lines: set[str] = set()
+        for order in self.workOrders:
+            if (order.warehouse145hStatus == "read") != (order.warehouse145hDocuments is not None):
+                raise ValueError("145H okuma durumu ile satır listesi uyuşmuyor.")
+            if order.warehouse145hStatus is not None:
+                if self.area != "torna" or order.warehouseTransferredQty or order.warehouseLastTransferAt:
+                    raise ValueError("145H inceleme verisi otomatik teslimat özeti ile birleştirilemez.")
+            for line in (order.warehouse145hDocuments or []) + (order.otherStockMovements or []):
+                if (self.area != "torna" or line.trace != order.uretimNo or
+                        line.product.upper() != order.product.upper() or line.lineId in seen_lines):
+                    raise ValueError("Stok hareketi iş emri veya ürünle eşleşmiyor ya da tekrarlanmış.")
+                seen_lines.add(line.lineId)
         wo_codes = [row.uretimNo for row in self.workOrders]
         if len(wo_codes) != len(set(wo_codes)):
             raise ValueError("Üretim emri numaraları (URETIMNO) tekrarlanamaz.")

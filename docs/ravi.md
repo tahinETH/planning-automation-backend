@@ -285,3 +285,7 @@ updates. Plan and scenario data remain scoped to the selected area.
   - Warehouse `145H` auto-delivery (`warehouseTransferredQty >= 0.70 * targetQty`) completes remaining buffers/route steps into `"delivered"`, preserves `delivered` entries in **Üretim arşivi → Teslim edilenler**, and tags downstream stage scrap movements cleanly.
 - **Çubuk Filtre `Üretim İhtiyaç` & 2026→2027 Rollover (`MonthlyDemandPanel.tsx`, `OrdersView.tsx`, `PlanRunDialog.tsx`, `filter_monthly_import.py`, `filter_monthly_state.py`, `filter-monthly-demand.ts`, `database.py`, `plan-run.ts`):**
   - **Siparişler → Üretim İhtiyaç** defaults preview rows to fresh Excel values, parses yearless / multi-year headers (e.g. `2026 Aralık` → `2027 Ocak`), supports cross-year rollover horizons (`year → year + 1`, ≤ 12 months), persists deliveries across both `year` and `year + 1`, and unlocks **Teslimatları Manuel Gir** (`manualDeliveryMode`, defaulting ON with custom pill toggle) so **Teslimat kesim tarihi** and all visible months' **Tamamlanan teslimat** remain editable.
+
+## MAIN-224 — LAN collector evidence
+
+The Piston capture adds optional 145H document lines and raw scrap values to the authenticated CPM snapshot. Compare operation scrap with the sum of detail rows. Do not add the two. The evidence fields have no automatic stock action or separate screen. Missing fields can mean an older collector. A successful empty read is distinct from an unavailable source.
