@@ -322,3 +322,22 @@ def test_only_the_assigned_planner_can_change_an_order_and_keep_it_after_reload(
     database.init_database()
     for area, expected in ((assigned, 500), (other, 480)):
         assert client.get("/api/planning-state", headers=headers(area, "viewer")).json()["seed"]["orders"][0]["quantity"] == expected
+
+def test_feedback_area_v2_corrects_only_the_old_misclassification(client):
+    wrong_id = "af114ca8-0d32-437a-bff8-0bfd54e58ffd"
+    with database.connection(shared=True) as db:
+        db.execute("DELETE FROM platform_migrations WHERE id = 'feedback-production-area-v2'")
+        db.executemany(
+            "INSERT INTO feedbacks(id,author_id,author_name,body,created_at,updated_at,production_area) "
+            "VALUES(?,?,?,?,?,?,?)",
+            [(key, "user", "user", body, "2026-12-11", "2026-12-11", area) for key, body, area in [
+                (wrong_id, "Torna", "cubuk-filtre"), ("other", "Torna", "cubuk-filtre"),
+                ("new", "ÇF referansı", "torna"),
+            ]],
+        )
+    database.migrate_feedback_production_area()
+    database.migrate_feedback_production_area()
+    with database.connection(shared=True) as db:
+        assert dict(db.execute("SELECT id, production_area FROM feedbacks")) == {
+            wrong_id: "torna", "other": "cubuk-filtre", "new": "torna",
+        }

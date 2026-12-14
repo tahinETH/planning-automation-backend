@@ -1,5 +1,16 @@
 [
   {
+    "id": "2026-12-14-is-emri-ve-teslimat-kontrolleri",
+    "title": "İş emri ve teslimat kontrolleri",
+    "bullets": [
+      "Piston alanında otomatik teslimat için iş emrine ait ambar transferi gerekir. Aynı ürünün stok miktarı teslimat oluşturmaz.",
+      "Şarj Yolculuğu’nda bir şarjın teslimat tarihi ve kaydı aynı iş emrindeki diğer şarjlardan bağımsız kalır.",
+      "Tezgahlar ekranında başarısız bir üretim başlangıcı bekleme süresini kaldırmaz. İş emri özeti vardiyası kapalı tezgahları dışarıda tutar.",
+      "Kuyruk hesabı eksik ürün bilgileri için üretim hızı tahmin etmez."
+    ],
+    "created_at": "2026-12-14T09:40:00Z"
+  },
+  {
     "id": "2026-12-14-kucuk-iyilestirmeler-ve-duzeltmeler",
     "title": "Planlama ve Şarj Yolculuğu ekranlarında küçük iyileştirmeler",
     "bullets": [

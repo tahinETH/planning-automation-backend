@@ -762,5 +762,26 @@ def test_warehouse_145_checks_both_hedefdepo_and_depo_even_with_stokgiris(monkey
     }
 
 
+def test_warehouse_145_only_counts_inbound_movements_and_keeps_date_and_time_together(monkeypatch):
+    import sqlite3
+    db = sqlite3.connect(":memory:")
+    db.execute("CREATE TABLE STKHAR(URETIMNO, DEPOKOD, HEDEFDEPOKOD, STOKGIRIS, STOKCIKIS, MIKTAR, EVRAKTARIH, EVRAKSAAT)")
+    db.executemany("INSERT INTO STKHAR VALUES(?,?,?,?,?,?,?,?)", [
+        ("out", "145H", "800", 0, 750, 750, "2026-12-14", "16:00:00"),
+        ("out2", "145H", "", 0, 750, 750, "2026-12-14", "16:00:00"),
+        ("receipt", "145H", "", 200, 0, 250, "2026-12-11", "18:30:00"),
+        ("receipt", "196", "145H", 0, 500, 500, "2026-12-12", "09:00:00"),
+        ("internal", "145H", "145", 200, 0, 200, "2026-12-12", "09:00:00"),
+    ])
 
+    def query(_conn, sql, params=None):
+        if "INFORMATION_SCHEMA" in sql:
+            return [(r[1],) for r in db.execute("PRAGMA table_info(STKHAR)")]
+        sql = sql.replace("dbo.", "").replace("WITH (NOLOCK)", "").replace("ISNULL(", "IFNULL(")
+        rows = db.execute(sql.replace("%s", "?").replace("%%", "%"), params)
+        return [(wo, qty, date.fromisoformat(day), datetime.fromisoformat("1900-01-01T"+clock))
+                for wo, qty, day, clock in rows]
 
+    monkeypatch.setattr(collector, "_query", query)
+    rows = collector._query_warehouse_145_transfers(None, ["out", "out2", "receipt", "internal"])
+    assert rows == {"receipt": {"qty": 700, "lastTransferAt": "2026-12-12T09:00:00+03:00"}}

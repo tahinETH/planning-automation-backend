@@ -841,32 +841,31 @@ def _query_warehouse_145_transfers(
         if not has_depo and not has_hedef:
             return {}
 
-        if has_hedef and has_depo:
-            depot_cond = (
-                "(LTRIM(RTRIM(ISNULL(h.HEDEFDEPOKOD, ''))) LIKE '145%%' "
-                "OR LTRIM(RTRIM(ISNULL(h.DEPOKOD, ''))) LIKE '145%%')"
-            )
-        elif has_hedef:
-            depot_cond = "LTRIM(RTRIM(ISNULL(h.HEDEFDEPOKOD, ''))) LIKE '145%%'"
-        else:
-            depot_cond = "LTRIM(RTRIM(ISNULL(h.DEPOKOD, ''))) LIKE '145%%'"
-
-        qty_cols = [
-            c
-            for c in ("KULLANILANMIKTAR", "MIKTAR", "STOKGIRIS", "STOKCIKIS", "GIRISMIKTAR", "STOKMIKTAR")
-            if c in cols
-        ]
-        if not qty_cols:
+        # A source depot alone does not prove receipt. Only a positive inbound
+        # column can establish direction when no destination was recorded.
+        source = "LTRIM(RTRIM(ISNULL(h.DEPOKOD, '')))" if has_depo else "''"
+        dest = "LTRIM(RTRIM(ISNULL(h.HEDEFDEPOKOD, '')))" if has_hedef else "''"
+        incoming = [c for c in ("STOKGIRIS", "GIRISMIKTAR") if c in cols]
+        to_depot = incoming + [c for c in ("KULLANILANMIKTAR", "MIKTAR", "STOKCIKIS", "STOKMIKTAR") if c in cols]
+        if not to_depot or (not has_hedef and not incoming):
             return {}
-        if len(qty_cols) == 1:
-            qty_expr = f"ISNULL(h.{qty_cols[0]}, 0)"
-        else:
-            qty_expr = "COALESCE(" + ", ".join(f"NULLIF(h.{c}, 0)" for c in qty_cols) + ", 0)"
+
+        def first_quantity(names: list[str]) -> str:
+            if not names:
+                return "0"
+            return "COALESCE(" + ", ".join(f"NULLIF(h.{name}, 0)" for name in names) + ", 0)"
+
+        qty_expr = (
+            f"CASE WHEN {dest} LIKE '145%%' AND {source} NOT LIKE '145%%' THEN {first_quantity(to_depot)} "
+            f"WHEN {dest} = '' AND {source} LIKE '145%%' THEN {first_quantity(incoming)} ELSE 0 END"
+        )
 
         sirket_cond = "h.SIRKETNO='17' AND " if "SIRKETNO" in cols else ""
         date_col = next((c for c in ("EVRAKTARIH", "TARIH", "ISLEMTARIH", "KAYITTARIH") if c in cols), None)
         time_col = next((c for c in ("EVRAKSAAT", "SAAT", "ISLEMSAAT", "KAYITSAAT") if c in cols), None)
-        date_expr = f"MAX(h.{date_col})" if date_col else "NULL"
+        # Keep the maximum time paired with its day. Combine days below.
+        date_expr = f"h.{date_col}" if date_col else "NULL"
+        group_by = f"{wo_expr}, {date_expr}" if date_col else wo_expr
         time_expr = f"MAX(h.{time_col})" if time_col else "NULL"
 
         for start in range(0, len(wo_ids), 250):
@@ -880,10 +879,9 @@ def _query_warehouse_145_transfers(
                        {date_expr} AS LAST_TRANSFER_DATE,
                        {time_expr} AS LAST_TRANSFER_TIME
                 FROM dbo.STKHAR h WITH (NOLOCK)
-                WHERE {sirket_cond}{depot_cond}
-                      AND ({qty_expr}) > 0
+                WHERE {sirket_cond}({qty_expr}) > 0
                       AND {wo_expr} IN ({wph})
-                GROUP BY {wo_expr}
+                GROUP BY {group_by}
                 """,
                 tuple(chunk),
             )

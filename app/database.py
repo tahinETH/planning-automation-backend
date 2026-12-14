@@ -1139,16 +1139,9 @@ def app_update_record(db: sqlite3.Connection, update_id: str) -> dict[str, Any] 
     }
 
 
-_HISTORICAL_CF_FEEDBACK_IDS = (
-    "4567c996-d4c3-4f70-82c4-2e42df13480c",
-    "aa2e18d9-8402-4c66-a50d-ef7dd338334f",
-    "930149b0-fc14-4518-8856-b5ac280b08ee",
-    "49decbb0-3048-40d5-ba6f-74fce93925eb",
-    "4c89eefb-aba1-45a7-8c71-d0ff5fdbf07d",
-    "b13e8088-f0c0-4441-b316-1ebb6000a754",
-    "d9632286-64cc-48bc-8053-84fde387847e",
-    "e6234fd3-9e41-4522-bd18-e37e4c2f211a",
-)
+def _feedback_area_migrations() -> dict[str, dict[str, list[str]]]:
+    path = Path(__file__).resolve().parents[1] / "data" / "feedback-area-migrations.json"
+    return json.loads(path.read_text(encoding="utf-8"))
 
 
 def _backfill_feedback_production_area(db: sqlite3.Connection) -> None:
@@ -1165,7 +1158,7 @@ def _backfill_feedback_production_area(db: sqlite3.Connection) -> None:
                 legacy_ids = [row[0] for row in legacy_db.execute("SELECT id FROM feedbacks").fetchall()]
         finally:
             legacy_db.close()
-    cf_ids = sorted(set(_HISTORICAL_CF_FEEDBACK_IDS) | set(legacy_ids))
+    cf_ids = sorted(set(_feedback_area_migrations()["feedback-production-area-v1"]["cubuk-filtre"]) | set(legacy_ids))
     placeholders = ",".join("?" for _ in cf_ids)
     db.execute(
         f"""
@@ -1182,15 +1175,19 @@ def _backfill_feedback_production_area(db: sqlite3.Connection) -> None:
 
 
 def migrate_feedback_production_area() -> None:
-    """Backfill production_area='cubuk-filtre' for legacy Çubuk Filtre feedbacks once."""
+    """Apply each reviewed correction once. Never reclassify new feedback by text."""
     with connection(shared=True) as db:
         db.execute("BEGIN IMMEDIATE")
         db.execute("CREATE TABLE IF NOT EXISTS platform_migrations (id TEXT PRIMARY KEY)")
-        migration = "feedback-production-area-v1"
-        if db.execute("SELECT 1 FROM platform_migrations WHERE id=?", (migration,)).fetchone():
-            return
-        _backfill_feedback_production_area(db)
-        db.execute("INSERT INTO platform_migrations (id) VALUES (?)", (migration,))
+        for migration, assignments in _feedback_area_migrations().items():
+            if db.execute("SELECT 1 FROM platform_migrations WHERE id=?", (migration,)).fetchone():
+                continue
+            if migration == "feedback-production-area-v1":
+                _backfill_feedback_production_area(db)
+            else:
+                for area, ids in assignments.items():
+                    db.executemany("UPDATE feedbacks SET production_area=? WHERE id=?", [(area, key) for key in ids])
+            db.execute("INSERT INTO platform_migrations (id) VALUES (?)", (migration,))
 
 
 def merge_filter_platform_records() -> None:
