@@ -1145,7 +1145,6 @@ _HISTORICAL_CF_FEEDBACK_IDS = (
     "930149b0-fc14-4518-8856-b5ac280b08ee",
     "49decbb0-3048-40d5-ba6f-74fce93925eb",
     "4c89eefb-aba1-45a7-8c71-d0ff5fdbf07d",
-    "af114ca8-0d32-437a-bff8-0bfd54e58ffd",
     "b13e8088-f0c0-4441-b316-1ebb6000a754",
     "d9632286-64cc-48bc-8053-84fde387847e",
     "e6234fd3-9e41-4522-bd18-e37e4c2f211a",

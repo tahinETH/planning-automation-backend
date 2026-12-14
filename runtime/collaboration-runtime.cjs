@@ -17058,10 +17058,11 @@ function evaluateStockCorroborated145Delivery(wo, snapshot) {
   }
   const finishedPlusConsignment = (stock.finishedWarehouseQty ?? 0) + (stock.consignmentQty ?? 0);
   if (stock.gkmCompletedQty < gkmGood * 0.5 && finishedPlusConsignment >= gkmGood * 0.5) {
+    const latestAnyStage = latestStageRun(wo.stages ?? []);
     return {
       matched: true,
       gkmGood,
-      transferAt: latest290?.lastRunAt ?? snapshot.capturedAt
+      transferAt: latest290?.lastRunAt ?? latestAnyStage?.lastRunAt ?? wo.turningLastRunAt ?? null
     };
   }
   return { matched: false, gkmGood: 0, transferAt: null };
@@ -17070,10 +17071,12 @@ function corroborateWarehouse145DeliveryFromStocks(wo, snapshot) {
   const stockCheck = evaluateStockCorroborated145Delivery(wo, snapshot);
   const explicitQty = getWarehouseTransferredQty(wo);
   if (explicitQty > 0) {
+    const stages290 = (wo.stages ?? []).filter((s) => s.workCenterCode === "290");
+    const latest290 = latestStageRun(stages290);
     return {
       delivered: true,
       transferredQty: explicitQty,
-      transferAt: getWarehouseLastTransferAt(wo),
+      transferAt: getWarehouseLastTransferAt(wo) ?? stockCheck.transferAt ?? latest290?.lastRunAt ?? null,
       ...stockCheck.matched ? { stockCorroborated: true } : {}
     };
   }
@@ -17097,7 +17100,7 @@ function serialToIsoDate(serial2) {
 }
 function serialToIsoTimestamp(serial2) {
   if (!Number.isFinite(serial2) || serial2 <= 0) return (/* @__PURE__ */ new Date()).toISOString();
-  const date = excelSerialToDate(serial2);
+  const date = new Date(Math.round(excelSerialToDate(serial2).getTime() / 1e3) * 1e3);
   const yyyy = String(date.getUTCFullYear()).padStart(4, "0");
   const mm = String(date.getUTCMonth() + 1).padStart(2, "0");
   const dd = String(date.getUTCDate()).padStart(2, "0");
@@ -17654,7 +17657,8 @@ function previewCpmWipSync(seed, snapshot, nowSerial = factoryNowSerial()) {
       if (!res) break;
       const earliest = wipCompletionEarliestAt(simSeed, simLot);
       const rawRun = toSerialIfValid(latestLastRunAt);
-      const completedAt = Math.max(earliest, Math.min(nowSerial, rawRun !== null ? rawRun : nowSerial));
+      const fallbackRunSerial = warehouse145ByTarget && earliest > 0 ? earliest : nowSerial;
+      const completedAt = Math.max(earliest, Math.min(nowSerial, rawRun !== null ? rawRun : fallbackRunSerial));
       const startedAt = earliest === completedAt ? earliest : Math.max(earliest, Math.min(completedAt, completedAt - 0.01));
       const confirmedBuffer = startedAt + 1e-8 < wipOperationReadyAt(simLot);
       const beforeQty = simLot.availableQuantity;
@@ -17707,8 +17711,9 @@ function previewCpmWipSync(seed, snapshot, nowSerial = factoryNowSerial()) {
     }
     const warehouse145EligibleForDelivery = seedArea === "torna" && simLot.stage === "delivery-ready" && simLot.availableQuantity > 0 && warehouseTransferredQty > 0 && (warehouse145ByTarget || meetsWarehouse145DeliveryRatio(warehouseTransferredQty, simLot.availableQuantity));
     if (warehouse145EligibleForDelivery) {
-      const transferIso = warehouseLastTransferAt ?? snapshot.capturedAt;
-      const rawTransferSerial = toSerialIfValid(transferIso) ?? nowSerial;
+      const transferIso = warehouseLastTransferAt;
+      const gkmFallbackSerial = completedDeliveryRouteEnd(simSeed, simLot) ?? (simLot.completedSteps.length > 0 ? Math.max(0, ...simLot.completedSteps.map((s) => s.end).filter(Number.isFinite)) : void 0);
+      const rawTransferSerial = toSerialIfValid(transferIso) ?? (gkmFallbackSerial && gkmFallbackSerial > 0 ? gkmFallbackSerial : null) ?? toSerialIfValid(snapshot.capturedAt) ?? nowSerial;
       const deliverQty = simLot.availableQuantity;
       try {
         const { deliverAt } = executeWarehouse145Delivery(
@@ -17724,7 +17729,7 @@ function previewCpmWipSync(seed, snapshot, nowSerial = factoryNowSerial()) {
           quantity: deliverQty,
           scrapQty: 0,
           occurredAt: deliverAt,
-          cpmLastRunAt: transferIso
+          cpmLastRunAt: transferIso ?? serialToIsoTimestamp(deliverAt)
         });
       } catch {
       }
@@ -18256,8 +18261,7 @@ function importCpmOrphanWipOrders(seed, snapshot, candidates, nowSerial = factor
     } else if (effectiveTargetStage === "delivered") {
       resolvedStage = "delivered";
       nextProcess = void 0;
-      const transferIso = whCorroboration.transferAt ?? snapshot.capturedAt;
-      const rawTransferAt = toSerialIfValid(transferIso) ?? nowSerial;
+      const rawTransferAt = toSerialIfValid(whCorroboration.transferAt) ?? (cursorEnd > 0 ? cursorEnd : nowSerial);
       deliveredAtSerial = Math.max(cursorEnd, Math.min(nowSerial, rawTransferAt));
       readyAt = deliveredAtSerial;
     } else {
