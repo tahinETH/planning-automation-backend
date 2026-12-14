@@ -1,5 +1,14 @@
 [
   {
+    "id": "2026-12-14-kucuk-iyilestirmeler-ve-duzeltmeler",
+    "title": "Planlama ve Şarj Yolculuğu ekranlarında küçük iyileştirmeler",
+    "bullets": [
+      "Şarj Yolculuğu ekranındaki Arşiv bölümünde ambara devredilen işlerin sevk tarihi artık kaydın işlendiği gün yerine fiili ambar teslim tarihine göre gösterilir.",
+      "Planlama ekranında bir tezgahın kuyruğundan sonraki şarj mevcut üretime çekildiğinde kalan şarjların zaman çizelgesi boşluk bırakmadan peş peşe yeniden sıralanır."
+    ],
+    "created_at": "2026-12-14T08:50:00Z"
+  },
+  {
     "id": "2026-12-13-planlama-tezgahlar-ve-cubuk-filtre-iyilestirmeleri",
     "title": "Tezgahlar, Şarj Yolculuğu, Çubuk Filtre ve Geri Bildirimler ekranlarında iyileştirmeler",
     "bullets": [

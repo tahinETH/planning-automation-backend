@@ -15430,7 +15430,159 @@ function recalculateAffectedMachineQueues(seed, allBatches, affectedMachineIds) 
       );
       updatedBatches.push(...recalculated.batches);
     } catch {
-      updatedBatches.push(...localQueue);
+      const queuedProductKeys = new Set(
+        localQueue.map((b) => b.product.trim().toUpperCase()).filter(Boolean)
+      );
+      const safeShiftFactor = machine.shiftFactor > 0 ? machine.shiftFactor : 1;
+      const safeCapacityFactor = Number.isFinite(machine.capacityFactor) && machine.capacityFactor > 0 ? machine.capacityFactor : 1;
+      const compatRates = { ...machine.rates };
+      const compatProducts = seed.products.map((product) => {
+        const key = product.product.trim().toUpperCase();
+        if (!queuedProductKeys.has(key)) return product;
+        const nextEligible = product.eligibleMachines.includes(machine.id) ? product.eligibleMachines : [...product.eligibleMachines, machine.id];
+        const nextAlt = product.alternativeMachines.includes(machine.id) ? product.alternativeMachines : [...product.alternativeMachines, machine.id];
+        const nextInactive = product.inactiveMachineIds?.filter((id) => id !== machine.id);
+        const nextTurningSetupMinutes = product.turningSetupMinutes && !Number.isFinite(product.turningSetupMinutes[machine.id]) ? { ...product.turningSetupMinutes, [machine.id]: 0 } : product.turningSetupMinutes;
+        return {
+          ...product,
+          eligibleMachines: nextEligible,
+          alternativeMachines: nextAlt,
+          ...nextInactive ? { inactiveMachineIds: nextInactive } : {},
+          ...nextTurningSetupMinutes ? { turningSetupMinutes: nextTurningSetupMinutes } : {}
+        };
+      });
+      for (const batch of localQueue) {
+        const key = batch.product.trim().toUpperCase();
+        if (!key) continue;
+        let product = compatProducts.find((p) => p.product.trim().toUpperCase() === key);
+        if (!product) {
+          const derivedShiftRate = (compatRates[key] ?? 0) > 0 ? compatRates[key] : batch.dailyRate > 0 ? batch.dailyRate / (safeShiftFactor * safeCapacityFactor) : 100;
+          product = {
+            product: batch.product,
+            generalMachine: machine.id,
+            eligibleMachines: [machine.id],
+            alternativeMachines: [machine.id],
+            batchSize: Math.max(1, batch.batchSize || batch.quantity),
+            dailyRate: derivedShiftRate * safeShiftFactor * safeCapacityFactor,
+            shiftRate: derivedShiftRate,
+            parameterDailyRate: derivedShiftRate * safeShiftFactor * safeCapacityFactor,
+            diameter: batch.diameter || "",
+            moq: 0,
+            source: "cpm-compat",
+            ...seed.productionArea === "cubuk-filtre" ? { turningSetupMinutes: { [machine.id]: 0 } } : {}
+          };
+          compatProducts.push(product);
+        }
+        if (!(compatRates[key] > 0)) {
+          const fallbackShiftRate = product.shiftRate > 0 ? product.shiftRate : batch.dailyRate > 0 ? batch.dailyRate / (safeShiftFactor * safeCapacityFactor) : product.dailyRate > 0 ? product.dailyRate / (safeShiftFactor * safeCapacityFactor) : 100;
+          compatRates[key] = fallbackShiftRate;
+        }
+      }
+      const compatMachine = {
+        ...machine,
+        active: true,
+        shiftFactor: safeShiftFactor,
+        capacityFactor: safeCapacityFactor,
+        rates: compatRates
+      };
+      const seenPrefKeys = /* @__PURE__ */ new Set();
+      const compatPreferences = (seed.preferences ?? []).map((rule) => {
+        const key = rule.key.trim().toUpperCase();
+        if (!queuedProductKeys.has(key)) return rule;
+        seenPrefKeys.add(key);
+        return rule.machines.includes(machine.id) ? rule : { ...rule, machines: [...rule.machines, machine.id] };
+      });
+      for (const key of queuedProductKeys) {
+        if (seenPrefKeys.has(key)) continue;
+        compatPreferences.push({
+          key,
+          machines: [machine.id],
+          ruleType: "cpm-compat",
+          description: "",
+          source: "cpm-compat"
+        });
+      }
+      const compatProcessMasterData = seed.processMasterData ? {
+        ...seed.processMasterData,
+        products: seed.processMasterData.products.map((item) => {
+          const key = item.product.trim().toUpperCase();
+          if (!queuedProductKeys.has(key)) return item;
+          if (!item.route || item.route.includes("turning")) return item;
+          return { ...item, route: ["turning", ...item.route] };
+        })
+      } : seed.processMasterData;
+      const compatSeed = {
+        ...seed,
+        machines: [compatMachine],
+        products: compatProducts,
+        preferences: compatPreferences,
+        ...compatProcessMasterData ? { processMasterData: compatProcessMasterData } : {}
+      };
+      try {
+        const recalculated = recalculateManualScenario(compatSeed, localQueue, {
+          allowPlanEndOverflow: true
+        });
+        updatedBatches.push(...recalculated.batches);
+      } catch {
+        const shiftHours = getSetupSettings(seed).shiftHours;
+        let previousEnd = Math.max(machine.availableStart, machine.currentJob.end);
+        let previousProduct = machine.currentJob.product;
+        let previousDiameter = machine.currentJob.diameter;
+        for (let index = 0; index < localQueue.length; index += 1) {
+          const batch = localQueue[index];
+          const prodKey = batch.product.trim().toUpperCase();
+          const product = compatProducts.find((p) => p.product.trim().toUpperCase() === prodKey);
+          const diameter = product?.diameter ?? batch.diameter ?? "";
+          let setup;
+          try {
+            setup = calculateSetup(
+              compatSeed,
+              previousProduct,
+              previousDiameter,
+              batch.product,
+              diameter,
+              machine.id
+            );
+          } catch {
+            setup = { hours: 0, type: "same-product", label: "Setup varsay\u0131lan" };
+          }
+          const shiftRate = compatMachine.rates[prodKey] ?? 0;
+          const dailyRate = shiftRate > 0 ? shiftRate * safeShiftFactor * safeCapacityFactor : batch.dailyRate > 0 ? batch.dailyRate : 100 * safeShiftFactor * safeCapacityFactor;
+          const hourlyRate = dailyRate / (shiftHours * safeShiftFactor);
+          const runHours = hourlyRate > 0 ? Math.max(1, batch.quantity) / hourlyRate : shiftHours;
+          const requestedStart = Math.max(
+            previousEnd,
+            Number.isFinite(batch.earliestStart) ? batch.earliestStart : 0,
+            seed.monthlyCustomerDemand && Number.isFinite(batch.backwardNotBefore) ? batch.backwardNotBefore : 0,
+            Number.isFinite(batch.linkedStart) ? batch.linkedStart : 0
+          );
+          const timeline = addMachineCapacityHours(
+            seed,
+            compatMachine,
+            requestedStart,
+            setup.hours + runHours
+          );
+          const start = timeline.start;
+          const end = timeline.end > start ? timeline.end : start + Math.max(setup.hours + runHours, 1) / 24;
+          updatedBatches.push({
+            ...batch,
+            machineId: machine.id,
+            dailyRate,
+            availableStart: machine.availableStart,
+            planEnd: machine.planEnd,
+            planColumn: 13 + index,
+            start,
+            end,
+            status: "planned",
+            setupHours: setup.hours,
+            setupType: setup.type,
+            runHours
+          });
+          previousEnd = end;
+          previousProduct = batch.product;
+          previousDiameter = diameter;
+        }
+      }
     }
   }
   return scenarioResultFromBatches(seed, updatedBatches);
@@ -16943,6 +17095,77 @@ function serialToIsoDate(serial2) {
   const dd = String(date.getUTCDate()).padStart(2, "0");
   return `${yyyy}-${mm}-${dd}`;
 }
+function serialToIsoTimestamp(serial2) {
+  if (!Number.isFinite(serial2) || serial2 <= 0) return (/* @__PURE__ */ new Date()).toISOString();
+  const date = excelSerialToDate(serial2);
+  const yyyy = String(date.getUTCFullYear()).padStart(4, "0");
+  const mm = String(date.getUTCMonth() + 1).padStart(2, "0");
+  const dd = String(date.getUTCDate()).padStart(2, "0");
+  const hh = String(date.getUTCHours()).padStart(2, "0");
+  const mi = String(date.getUTCMinutes()).padStart(2, "0");
+  const ss = String(date.getUTCSeconds()).padStart(2, "0");
+  return `${yyyy}-${mm}-${dd}T${hh}:${mi}:${ss}+03:00`;
+}
+function repairWarehouse145HistoryTimestamps(seed) {
+  const history = seed.productionHistory ?? [];
+  if (history.length === 0) return 0;
+  const lots = seed.wipLots ?? [];
+  const movements = seed.wipMovements ?? [];
+  let repaired = 0;
+  for (const entry of history) {
+    if (entry.inventoryStatus !== "delivered" || !entry.statusChangeReason?.startsWith("145H Ambar Teslimat tamamland\u0131")) {
+      continue;
+    }
+    const allocatedLotIds = new Set(
+      (entry.wipAllocations ?? []).map((alloc) => alloc.lotId).filter(Boolean)
+    );
+    const entryWo = normalizeWorkOrder(entry.workOrder);
+    const matchedLots = lots.filter(
+      (lot) => allocatedLotIds.has(lot.id) || lot.sourceHistoryEntryId === entry.id || Boolean(entry.sourceEntryId) && lot.sourceHistoryEntryId === entry.sourceEntryId || Boolean(entryWo) && normalizeWorkOrder(lot.workOrder) === entryWo
+    );
+    const matchedLotIds = /* @__PURE__ */ new Set([
+      ...allocatedLotIds,
+      ...matchedLots.map((lot) => lot.id)
+    ]);
+    let latestDeliveredMoveSerial = 0;
+    for (const move of movements) {
+      if (move.kind === "delivered" && matchedLotIds.has(move.lotId) && Number.isFinite(move.occurredAt) && move.occurredAt > latestDeliveredMoveSerial) {
+        latestDeliveredMoveSerial = move.occurredAt;
+      }
+    }
+    let deliverSerial = latestDeliveredMoveSerial;
+    if (!(deliverSerial > 0)) {
+      const latestStepEnd = Math.max(
+        0,
+        ...matchedLots.flatMap((lot) => lot.completedSteps.map((step) => step.end)).filter(Number.isFinite)
+      );
+      if (latestStepEnd > 0) {
+        deliverSerial = latestStepEnd;
+      } else if (Number.isFinite(entry.completedAt) && entry.completedAt > 0) {
+        deliverSerial = entry.completedAt;
+      }
+    }
+    let expectedDate = "";
+    let expectedTime = "";
+    if (deliverSerial > 0) {
+      expectedDate = serialToIsoDate(deliverSerial);
+      expectedTime = serialToIsoTimestamp(deliverSerial);
+    } else if (entry.deliveredAt && /^\d{4}-\d{2}-\d{2}$/.test(entry.deliveredAt.trim())) {
+      expectedDate = entry.deliveredAt.trim();
+      expectedTime = `${expectedDate}T00:00:00+03:00`;
+    } else {
+      continue;
+    }
+    const existingTimeDate = entry.deliveredAtTime && Number.isFinite(Date.parse(entry.deliveredAtTime)) ? factoryDateInput(entry.deliveredAtTime) : "";
+    if (entry.deliveredAt !== expectedDate || !entry.deliveredAtTime || existingTimeDate !== expectedDate) {
+      entry.deliveredAt = expectedDate;
+      entry.deliveredAtTime = expectedTime;
+      entry.statusChangedAt = expectedTime;
+      repaired += 1;
+    }
+  }
+  return repaired;
+}
 function meetsWarehouse145DeliveryRatio(transferredQty, baseQty) {
   if (transferredQty <= 0) return false;
   return transferredQty + 1e-9 >= CPM_WAREHOUSE_145_DELIVERY_MIN_RATIO * Math.max(1, baseQty);
@@ -17015,6 +17238,8 @@ function executeWarehouse145Delivery(seed, lot, deliverQty, transferAtSerial, re
     };
     seed.wipMovements = [...seed.wipMovements ?? [], fallbackDeliverMove].slice(-2e3);
   }
+  const deliveredIsoDate = serialToIsoDate(deliverAt);
+  const deliveredIsoTime = serialToIsoTimestamp(deliverAt);
   const matchingHistory = (seed.productionHistory ?? []).find(
     (entry) => entry.id === lot.sourceHistoryEntryId && entry.inventoryStatus === "semi-finished"
   );
@@ -17049,9 +17274,9 @@ function executeWarehouse145Delivery(seed, lot, deliverQty, transferAtSerial, re
         );
       }
       matchingHistory.inventoryStatus = "delivered";
-      matchingHistory.deliveredAt = serialToIsoDate(deliverAt);
-      matchingHistory.deliveredAtTime = recordedAt;
-      matchingHistory.statusChangedAt = recordedAt;
+      matchingHistory.deliveredAt = deliveredIsoDate;
+      matchingHistory.deliveredAtTime = deliveredIsoTime;
+      matchingHistory.statusChangedAt = deliveredIsoTime;
       matchingHistory.statusChangeReason = note;
       matchingHistory.wipAllocations = [{ lotId: lot.id, quantity: lot.deliveredQuantity }];
       delete matchingHistory.scrappedAt;
@@ -17078,9 +17303,9 @@ function executeWarehouse145Delivery(seed, lot, deliverQty, transferAtSerial, re
           archivedAt: recordedAt,
           process: "turning",
           inventoryStatus: "delivered",
-          deliveredAt: serialToIsoDate(deliverAt),
-          deliveredAtTime: recordedAt,
-          statusChangedAt: recordedAt,
+          deliveredAt: deliveredIsoDate,
+          deliveredAtTime: deliveredIsoTime,
+          statusChangedAt: deliveredIsoTime,
           statusChangeReason: note,
           wipAllocations: [{ lotId: lot.id, quantity: lot.deliveredQuantity }]
         };
@@ -17655,6 +17880,7 @@ function applyCpmWipSync(seed, snapshot, selections, nowSerial = factoryNowSeria
       activeLot.cpmProvenance = resolution.nextProvenance;
     }
   }
+  repairWarehouse145HistoryTimestamps(nextSeed);
   nextSeed.planNeedsRecalculation = true;
   return { seed: nextSeed, advancedCount: selections.length };
 }
@@ -18046,6 +18272,8 @@ function importCpmOrphanWipOrders(seed, snapshot, candidates, nowSerial = factor
     const lotId2 = uniqueId(`wip-cpm-orphan-${safeWoSlug}`, existingLotIds);
     const latestCpmAt = cpmWo ? latestCpmActivityTimestamp(cpmWo, snapshot) : cand.capturedAt || snapshot.capturedAt;
     const deliveryNote = resolvedStage === "delivered" ? buildWarehouse145DeliveryNote(warehouseTransferredQty, goodQty) : "CPM sahadaki i\u015F emri otomatik aktar\u0131m\u0131";
+    const deliveredIsoDate = resolvedStage === "delivered" && deliveredAtSerial !== null ? serialToIsoDate(deliveredAtSerial) : void 0;
+    const deliveredIsoTime = resolvedStage === "delivered" && deliveredAtSerial !== null ? serialToIsoTimestamp(deliveredAtSerial) : void 0;
     const historyEntry = {
       id: historyId,
       machineId: cand.turningMachineId,
@@ -18060,11 +18288,11 @@ function importCpmOrphanWipOrders(seed, snapshot, candidates, nowSerial = factor
       archivedAt: recordedAt,
       process: "turning",
       inventoryStatus: resolvedStage === "delivered" ? "delivered" : "semi-finished",
-      statusChangedAt: recordedAt,
+      statusChangedAt: deliveredIsoTime ?? recordedAt,
       statusChangeReason: deliveryNote,
-      ...resolvedStage === "delivered" && deliveredAtSerial !== null ? {
-        deliveredAt: serialToIsoDate(deliveredAtSerial),
-        deliveredAtTime: recordedAt,
+      ...deliveredIsoDate && deliveredIsoTime ? {
+        deliveredAt: deliveredIsoDate,
+        deliveredAtTime: deliveredIsoTime,
         wipAllocations: [{ lotId: lotId2, quantity: goodQty }]
       } : {}
     };
