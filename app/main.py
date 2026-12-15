@@ -23,13 +23,13 @@ from .data_package import DataPackageError, MAX_DATA_PACKAGE_BYTES, SCOPE_LABELS
 from .delivery_plan import DeliveryPlanError, build_delivery_plan
 from .delivery_reports import DeliveryReportError, report_snapshot
 from .models import DeliveryReportRequest, DeliveryReportExportRequest, TurningIdentityResolutionPayload
-from .models import AppUpdateCreate, CalendarEventExportPayload, CommentCreate, CommentUpdate, DataPackagePayload, DemandImportHistoryPayload, FeedbackCreate, FeedbackUpdate, LoginRequest, OverviewExportPayload, PlanningStatePayload, ProductionArchiveExportPayload, RevisionPayload, ScenarioPayload
+from .models import JourneyExportPayload, AppUpdateCreate, CalendarEventExportPayload, CommentCreate, CommentUpdate, DataPackagePayload, DemandImportHistoryPayload, FeedbackCreate, FeedbackUpdate, LoginRequest, OverviewExportPayload, PlanningStatePayload, ProductionArchiveExportPayload, RevisionPayload, ScenarioPayload
 from .models import PlanningDeltaPayload
 from .database import merge_filter_platform_records, migrate_saved_direct_gkm_route, planning_transaction_status, sync_shipped_app_updates
 from .calendar_export import build_calendar_event_workbook
 from .overview_export import build_overview_workbook
 from .order_import import MAX_XLSX_BYTES, OrderImportError, parse_order_xlsx
-from .production_archive_export import build_production_archive_workbook
+from .production_archive_export import build_journey_workbook, build_production_archive_workbook
 from .production_sync import production_snapshot, production_sync_status_payload, pull_production_state
 from .ravi.routes import router as ravi_router
 from .type_requests import router as type_requests_router
@@ -407,6 +407,16 @@ def export_calendar_events(payload: CalendarEventExportPayload, _: CurrentUser =
         iter([content]),
         media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
         headers={"Content-Disposition": f'attachment; filename="{filename}"'},
+    )
+
+
+@app.post("/api/charge-journey/export")
+def export_charge_journey(payload: JourneyExportPayload, _: CurrentUser = Depends(current_user)):
+    content = build_journey_workbook(payload.section, [row.model_dump() for row in payload.rows])
+    return StreamingResponse(
+        iter([content]),
+        media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        headers={"Content-Disposition": 'attachment; filename="Sarj_Yolculugu.xlsx"'},
     )
 
 

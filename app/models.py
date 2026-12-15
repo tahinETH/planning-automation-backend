@@ -321,3 +321,26 @@ class ProductionArchiveExportPayload(BaseModel):
     eventDateLabel: str = Field(default="Tamamlanma", min_length=1, max_length=60)
     totalAvailable: int = Field(default=0, ge=0)
     rows: list[ProductionArchiveExportRow] = Field(default_factory=list)
+
+
+class JourneyExportRow(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    order: str = Field(max_length=200)
+    product: str = Field(max_length=200)
+    quantity: int = Field(ge=0, le=1_000_000_000)
+    status: str = Field(max_length=250)
+    date: str | None = Field(default=None, max_length=10)
+    difference: int | None = None
+
+    @field_validator("date")
+    @classmethod
+    def _calendar_day(cls, value: str | None) -> str | None:
+        if value is not None and date.fromisoformat(value).isoformat() != value:
+            raise ValueError("Tarih geçersiz.")
+        return value
+
+
+class JourneyExportPayload(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    section: Literal["Aktif", "Arşiv", "145H"]
+    rows: list[JourneyExportRow] = Field(min_length=1, max_length=50000)

@@ -126,3 +126,22 @@ def test_mgmt_arch02_unknown_production_date_is_not_replaced_by_receipt_time():
     assert sheet["K10"].value == 100
     assert sheet["L10"].value is None and sheet["M10"].value is None
     assert "2026-11-11T09:00:00Z" not in [cell.value for cell in sheet[10]]
+
+
+def test_journey_export_preserves_filtered_counts_dates_and_literals():
+    rows = [dict(order="=1+2", product="P", quantity=q, status="Sevk edildi", date=day, difference=102)
+            for day, q in [("2026-12-12", 1812), ("2026-12-14", 12)]]
+    with TestClient(app) as client:
+        url = "/api/charge-journey/export"
+        assert client.post(url, json={"section": "Aktif", "rows": rows}).status_code == 401
+        login = client.post("/api/auth/login", json={"password": "test-password"})
+        headers = {"Authorization": f"Bearer {login.json()['token']}"}
+        for section in ["Aktif", "Arşiv", "145H"]:
+            response = client.post(url, json={"section": section, "rows": rows}, headers=headers)
+            assert response.status_code == 200
+            sheet = load_workbook(BytesIO(response.content))[section]
+            assert sheet.max_row == 3 and sheet["A2"].data_type == "s"
+            assert sheet["A2"].value == "=1+2"
+            assert sheet["C2"].value + sheet["C3"].value == 1824
+            assert sheet["D2"].value.date().isoformat() == "2026-12-12"
+            assert sheet.max_column == (6 if section == "145H" else 5)

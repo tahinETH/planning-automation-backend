@@ -1,5 +1,17 @@
 [
   {
+    "id": "2026-12-15-ambar-evraklari",
+    "title": "145H evrakları ve şarj kontrolü",
+    "created_at": "2026-12-15T08:45:00Z",
+    "bullets": [
+      "Piston alanında otomatik teslimat için 145H evrakı gerekir. Kısmi girişler kendi tarihinde görünür. Kalan adet açık kalır.",
+      "Şarj Yolculuğu → Arşiv bölümünde tarih aralığı seçebilirsiniz. Aktif ve Arşiv listelerini Excel’e aktarabilirsiniz.",
+      "Çapak alma geçmişinde CPM’de eşleşen istasyonu görebilirsiniz. Torna ıskartası diğer proseslerin kayıtlarından ayrılır.",
+      "Üretim arşivi → Kalan Şarj Stoğu bölümünde 200 adedin altındaki açık şarjları kontrol edebilirsiniz.",
+      "CPM Test bölümünde Torna ıskartasının iki kaynağını ve Delme ile adet farkını görebilirsiniz. 145H sütunları eşleşmezse teslimat doğrulanmaz."
+    ]
+  },
+  {
     "id": "2026-12-14-cpm-evrak-inceleme",
     "title": "Ambar ve ıskarta kayıtlarının kontrolü",
     "bullets": [
