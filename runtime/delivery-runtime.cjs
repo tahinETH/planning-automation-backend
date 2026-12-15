@@ -2230,7 +2230,7 @@ function datedEvents(seed, result, processPlan) {
     const lot = seed.wipLots?.find((item) => item.id === job.wipLotId);
     return !lot || lot.stage !== "on-hold" && lot.stage !== "unclassified";
   }).filter((job) => job.quantity > 0 && job.deliveryReadyAt > 0 && (Boolean(processMasterDataForProduct(seed.processMasterData, job.product)?.route) || job.operations.some((operation) => operation.process === "gkm") || (seed.wipLots ?? []).some((lot) => lot.id === job.wipLotId && lot.stage === "delivery-ready"))).map((job) => ({ id: `route:${job.batchId}`, product: job.product.toUpperCase(), quantity: filterQuantities?.get(job.source === "wip" ? `wip:${job.wipLotId}` : job.source === "current-turning" ? `current:${job.turningMachineId}` : `batch:${job.batchId}`) ?? filterSupplyGoodPieces(seed, job.product, job.quantity, Boolean(seed.wipLots?.find((lot) => lot.id === job.wipLotId && lot.stage === "delivery-ready"))), readyAt: job.deliveryReadyAt, source: "routed", routeSource: job.source, wipLotId: job.wipLotId }));
-  const fallbackBatches = result.batches.filter((batch) => !seed.processMasterData && batch.status === "planned" && !hasActiveProductionInterruption(seed, batch.id, batch.interruptionId) && batch.quantity > 0 && batch.end > 0 && !representedBatchIds.has(batch.id)).map((batch) => ({ id: `batch:${batch.id}`, product: batch.product.toUpperCase(), quantity: batch.quantity, readyAt: turningDeliveryReadyAt(batch.end), source: "turning-fallback" }));
+  const fallbackBatches = result.batches.filter((batch) => !seed.processMasterData && batch.status === "planned" && !hasActiveProductionInterruption(seed, batch.id, batch.interruptionId) && batch.quantity > 0 && batch.end > 0 && !representedBatchIds.has(batch.id)).map((batch) => ({ id: `batch:${batch.id}`, product: batch.product.toUpperCase(), quantity: filterTurningGoodPieces(seed, batch.product, batch.quantity), readyAt: turningDeliveryReadyAt(batch.end), source: "turning-fallback" }));
   const fallbackReadyWip = (seed.wipLots ?? []).filter((lot) => !seed.processMasterData && lot.stage === "delivery-ready" && lot.availableQuantity > 0 && lot.readyAt > 0 && !representedLotIds.has(lot.id)).map((lot) => ({ id: `wip:${lot.id}`, product: lot.product.toUpperCase(), quantity: lot.availableQuantity, readyAt: lot.readyAt, source: "wip-fallback" }));
   return [...routed, ...fallbackBatches, ...fallbackReadyWip].filter((event) => Number.isFinite(event.readyAt) && event.readyAt > 0).sort((left, right) => left.readyAt - right.readyAt || left.id.localeCompare(right.id));
 }
@@ -2279,7 +2279,8 @@ function buildDeliveryReadinessProjection(seed, result) {
     const job = plan.jobs.find((j) => j.batchId === subject.id);
     const warnings = plan.warnings.filter((w) => w.batchId === subject.id || !w.batchId && w.product === subject.product);
     const reasons = subject.id.startsWith("stock-count:") ? [{ code: "stock-position", message: "Grup say\u0131m\u0131 miktar\u0131 korur; sevkiyat tarihi i\xE7in kesin proses konumu ve \u015Farj kayd\u0131 gerekir." }] : job?.readinessIssues?.length ? job.readinessIssues : warnings.length ? warnings.map((w) => ({ code: w.code, message: w.message })) : [{ code: "missing-schedule", message: "Rota tamamlanmad\u0131; proses, kabul veya kapasite bekleniyor." }];
-    return { ...subject, quantity: filterSupplyGoodPieces(seed, subject.product, subject.quantity, Boolean(lots.find((lot) => lot.id === subject.id && lot.stage === "delivery-ready")) || subject.id.startsWith("stock-count:warehouse:")), product: subject.product.trim().toUpperCase(), reasons };
+    const forecast = subject.source === "turning-plan" || subject.source === "current-turning" ? filterTurningGoodPieces : filterSupplyGoodPieces;
+    return { ...subject, quantity: forecast(seed, subject.product, subject.quantity, Boolean(lots.find((lot) => lot.id === subject.id && lot.stage === "delivery-ready")) || subject.id.startsWith("stock-count:warehouse:")), product: subject.product.trim().toUpperCase(), reasons };
   });
   return { events, undated, undatedQuantity: undated.reduce((sum, row) => sum + row.quantity, 0) };
 }
@@ -2567,6 +2568,18 @@ function isMachineEligibleForProduct(seed, machineId, productCode) {
 function semiFinishedProduction(seed) {
   return (seed.productionHistory ?? []).filter((entry) => (entry.inventoryStatus ?? "semi-finished") === "semi-finished");
 }
+function usableProductionHistory(seed) {
+  const held = /* @__PURE__ */ new Map();
+  for (const lot of seed.wipLots ?? []) {
+    if (lot.stage === "on-hold" && lot.cpmBalanceReview) {
+      held.set(lot.sourceHistoryEntryId, (held.get(lot.sourceHistoryEntryId) ?? 0) + lot.availableQuantity);
+    }
+  }
+  return semiFinishedProduction(seed).map((entry) => {
+    const unavailable = held.get(entry.id) ?? 0;
+    return unavailable ? { ...entry, completedQuantity: Math.max(0, entry.completedQuantity - unavailable) } : entry;
+  }).filter((entry) => entry.completedQuantity > 0);
+}
 function currentJobRouteIdentity(machine) {
   const job = machine.currentJob;
   return JSON.stringify(job.batchId ? [machine.id, job.batchId, job.product] : [machine.id, job.product, job.workOrder, job.start, job.originalQuantity ?? job.quantity]);
@@ -2588,7 +2601,7 @@ function productionQuantityByDate(seed, batches, product, serial, readinessEvent
   const code2 = product.toUpperCase();
   const dueDay = Math.floor(serial);
   const openingStock = seed.customerDemand ? 0 : Math.max(0, seed.openingStock?.[code2] ?? 0);
-  const completed = semiFinishedProduction(seed).filter((entry) => entry.product.toUpperCase() === code2 && Math.floor(turningDeliveryReadyAt(entry.completedAt)) <= dueDay).reduce((sum, entry) => sum + entry.completedQuantity, 0);
+  const completed = usableProductionHistory(seed).filter((entry) => entry.product.toUpperCase() === code2 && Math.floor(turningDeliveryReadyAt(entry.completedAt)) <= dueDay).reduce((sum, entry) => sum + entry.completedQuantity, 0);
   const current = seed.machines.filter((machine) => machine.currentJob.product.toUpperCase() === code2 && Math.floor(turningDeliveryReadyAt(machine.currentJob.end)) <= dueDay).reduce((sum, machine) => sum + machine.currentJob.quantity, 0);
   const planned = batches.filter((batch) => batch.status === "planned" && batch.product.toUpperCase() === code2 && Math.floor(turningDeliveryReadyAt(batch.end)) <= dueDay).reduce((sum, batch) => sum + batch.quantity, 0);
   return openingStock + completed + current + planned;
@@ -2597,7 +2610,7 @@ function productionQuantityByTurningDate(seed, batches, product, serial) {
   const code2 = product.toUpperCase();
   const dueDay = Math.floor(serial);
   const openingStock = seed.customerDemand ? 0 : Math.max(0, seed.openingStock?.[code2] ?? 0);
-  const completed = semiFinishedProduction(seed).filter((entry) => entry.product.toUpperCase() === code2 && Math.floor(entry.completedAt) <= dueDay).reduce((sum, entry) => sum + entry.completedQuantity, 0);
+  const completed = usableProductionHistory(seed).filter((entry) => entry.product.toUpperCase() === code2 && Math.floor(entry.completedAt) <= dueDay).reduce((sum, entry) => sum + entry.completedQuantity, 0);
   const current = seed.machines.filter((machine) => machine.currentJob.product.toUpperCase() === code2 && Math.floor(machine.currentJob.end) <= dueDay).reduce((sum, machine) => sum + machine.currentJob.quantity, 0);
   const planned = batches.filter((batch) => batch.status === "planned" && batch.product.toUpperCase() === code2 && Math.floor(batch.end) <= dueDay).reduce((sum, batch) => sum + batch.quantity, 0);
   return openingStock + completed + current + planned;
@@ -2605,7 +2618,7 @@ function productionQuantityByTurningDate(seed, batches, product, serial) {
 function orderProductionBreakdown(seed, batches, order, readinessEvents) {
   const code2 = order.product.toUpperCase();
   const filterRows = seed.productionArea === "cubuk-filtre" ? filterCommittedSupply(seed, batches).filter((row) => row.product.toUpperCase() === code2) : void 0;
-  const existingTotal = filterRows ? filterRows.filter((row) => !row.planned).reduce((sum, row) => sum + row.quantity, 0) : (seed.processStockSettings?.opening ?? []).filter((row) => row.product === code2).reduce((sum, row) => sum + filterSupplyGoodPieces(seed, row.product, row.quantity, row.groupId === "warehouse"), 0) + (seed.customerDemand ? 0 : Math.max(0, seed.openingStock?.[code2] ?? 0)) + semiFinishedProduction(seed).filter((entry) => entry.product.toUpperCase() === code2).reduce((sum, entry) => sum + filterHistoryGoodPieces(seed, entry), 0) + seed.machines.filter((machine) => machine.currentJob.product.toUpperCase() === code2).reduce((sum, machine) => sum + filterSupplyGoodPieces(seed, machine.currentJob.product, machine.currentJob.quantity), 0);
+  const existingTotal = filterRows ? filterRows.filter((row) => !row.planned).reduce((sum, row) => sum + row.quantity, 0) : (seed.processStockSettings?.opening ?? []).filter((row) => row.product === code2).reduce((sum, row) => sum + filterSupplyGoodPieces(seed, row.product, row.quantity, row.groupId === "warehouse"), 0) + (seed.customerDemand ? 0 : Math.max(0, seed.openingStock?.[code2] ?? 0)) + usableProductionHistory(seed).filter((entry) => entry.product.toUpperCase() === code2).reduce((sum, entry) => sum + filterHistoryGoodPieces(seed, entry), 0) + seed.machines.filter((machine) => machine.currentJob.product.toUpperCase() === code2).reduce((sum, machine) => sum + filterSupplyGoodPieces(seed, machine.currentJob.product, machine.currentJob.quantity), 0);
   const plannedTotal = filterRows ? filterRows.filter((row) => row.planned).reduce((sum, row) => sum + row.quantity, 0) : batches.filter((batch) => batch.status === "planned" && batch.product.toUpperCase() === code2).reduce((sum, batch) => sum + filterSupplyGoodPieces(seed, batch.product, batch.quantity), 0);
   const dueSerial = inputDateSerial2(order.dueDate);
   const onTimeTotal = dueSerial ? seed.productionArea === "cubuk-filtre" && seed.activePlanRun?.optimizationGoal === "coarse" && !seed.monthlyCustomerDemand ? productionQuantityByTurningDate(seed, batches, order.product, dueSerial) : productionQuantityByDate(seed, batches, order.product, dueSerial, readinessEvents) : null;
@@ -2806,8 +2819,25 @@ function filterGoodPieces(product, physical) {
   const percent = FILTER_EXPECTED_GOOD_PERCENT[product];
   return percent === void 0 ? physical : Number(BigInt(physical) * BigInt(percent) / BigInt(100));
 }
+var PERCENT_SCALE = BigInt(1e8);
+function zeroBatchFilter(seed, product) {
+  if (seed.productionArea !== "cubuk-filtre" || FILTER_EXPECTED_GOOD_PERCENT[product] !== void 0) return void 0;
+  return seed.products.find((item) => item.product === product && item.batchSize === 0);
+}
+function filterInputFactor(item) {
+  const rates = [item.setupScrapPercent ?? 0, item.productionScrapPercent ?? 0];
+  if (rates.some((n) => !Number.isFinite(n) || n < 0) || rates[0] + rates[1] >= 100)
+    throw new Error("\xC7ubuk Filtre \u0131skarta oranlar\u0131n\u0131 kontrol edin.");
+  return PERCENT_SCALE + rates.reduce((sum, rate) => sum + BigInt(Math.round(rate * 1e6)), BigInt(0));
+}
 function filterSupplyGoodPieces(seed, product, physical, completed = false) {
   return seed.productionArea === "cubuk-filtre" && seed.monthlyCustomerDemand && !completed ? filterGoodPieces(product, physical) : physical;
+}
+function filterTurningGoodPieces(seed, product, physical) {
+  const zero = zeroBatchFilter(seed, product);
+  if (!zero) return filterSupplyGoodPieces(seed, product, physical);
+  if (!integer(physical)) throw new Error("Fiziksel adet ge\xE7ersiz.");
+  return Number(BigInt(physical) * PERCENT_SCALE / filterInputFactor(zero));
 }
 function filterCommittedSupply(seed, batches) {
   const rows = [];
@@ -2824,10 +2854,13 @@ function filterCommittedSupply(seed, batches) {
   for (const batch of batches) if (batch.status === "planned" && batch.quantity > 0) rows.push({ id: `batch:${batch.id}`, product: batch.product, quantity: batch.quantity, chargeId: batch.sharedCharge?.id, planned: true });
   const cumulative = /* @__PURE__ */ new Map();
   return rows.sort((a, b) => Number(Boolean(a.planned)) - Number(Boolean(b.planned)) || a.id.localeCompare(b.id)).map((row) => {
-    if (!row.chargeId || row.completed) return { ...row, quantity: filterSupplyGoodPieces(seed, row.product, row.quantity, row.completed) };
-    const key = `${row.product}:${row.chargeId}`, before = cumulative.get(key) ?? 0, after = before + row.quantity;
+    const turning = row.planned || row.id.startsWith("current:");
+    const pooled = turning && zeroBatchFilter(seed, row.product);
+    const forecast = turning ? filterTurningGoodPieces : filterSupplyGoodPieces;
+    if (!pooled && !row.chargeId || row.completed) return { ...row, quantity: filterSupplyGoodPieces(seed, row.product, row.quantity, row.completed) };
+    const key = pooled ? row.product : `${row.product}:${row.chargeId}`, before = cumulative.get(key) ?? 0, after = before + row.quantity;
     cumulative.set(key, after);
-    return { ...row, quantity: filterSupplyGoodPieces(seed, row.product, after) - filterSupplyGoodPieces(seed, row.product, before) };
+    return { ...row, quantity: forecast(seed, row.product, after) - forecast(seed, row.product, before) };
   });
 }
 function filterHistoryGoodPieces(seed, entry) {
@@ -2842,6 +2875,8 @@ function filterHistoryGoodPieces(seed, entry) {
 var DAY_MS2 = 864e5;
 var MAX_DELIVERY_PLAN_WEEKS = 53;
 var MAX_DELIVERY_PLAN_DAY_COLUMNS = 160;
+var DeliveryDayLimitError = class extends Error {
+};
 var DAY_NAMES = ["Paz", "Pzt", "Sal", "\xC7ar", "Per", "Cum", "Cmt"];
 function serialToIsoDate(serial) {
   return excelSerialToDate(Math.floor(serial)).toISOString().slice(0, 10);
@@ -2921,6 +2956,14 @@ Ger\xE7ekle\u015Fen`, kind: "actual-before-order" });
       if (week.start >= weekStart(cutoff) && (week.start <= currentWeekStart || hasActual)) columns.push({ ...week, label: `${week.label}
 Sipari\u015F sonras\u0131
 Ger\xE7ekle\u015Fen`, kind: "actual-after-order" });
+    } else if (seed.monthlyCustomerDemand) {
+      const shipments = delivered.filter((entry) => weekStart(entry.deliveredAt) === week.start);
+      if (shipments.some((entry) => entry.beforeSnapshot)) columns.push({ ...week, label: `${week.label}
+Sipari\u015F \xF6ncesi
+Ger\xE7ekle\u015Fen`, kind: "actual-before-order" });
+      if (shipments.some((entry) => !entry.beforeSnapshot)) columns.push({ ...week, label: `${week.label}
+Sipari\u015F sonras\u0131
+Ger\xE7ekle\u015Fen`, kind: "actual-after-order" });
     } else if (week.start <= currentWeekStart || hasActual) {
       columns.push({ ...week, label: `${week.label}
 Ger\xE7ekle\u015Fen`, kind: "actual" });
@@ -2973,7 +3016,7 @@ Plan`, kind: "plan" });
     }
     if (!columns.length) columns.push({ start: end, span: 1, label: `${serialToIsoDate(end).slice(8)}.${serialToIsoDate(end).slice(5, 7)}
 Plan`, kind: "plan" });
-    if (columns.length > MAX_DELIVERY_PLAN_DAY_COLUMNS) throw new Error(`G\xFCnl\xFCk teslimat plan\u0131 en fazla ${MAX_DELIVERY_PLAN_DAY_COLUMNS} s\xFCtun i\xE7erebilir. Tarih aral\u0131\u011F\u0131n\u0131 k\u0131salt\u0131n.`);
+    if (columns.length > MAX_DELIVERY_PLAN_DAY_COLUMNS) throw new DeliveryDayLimitError(`G\xFCnl\xFCk teslimat plan\u0131 en fazla ${MAX_DELIVERY_PLAN_DAY_COLUMNS} s\xFCtun i\xE7erebilir. Tarih aral\u0131\u011F\u0131n\u0131 k\u0131salt\u0131n.`);
     return columns;
   };
   const useDaily = granularity ? granularity === "daily" : Boolean(dailyDemand);
@@ -3330,8 +3373,17 @@ function buildDeliveryReport(inputSeed, result, range, today = factoryDateInput(
       const message = machineId ? blockedMachines.get(machineId) : void 0;
       if (message) row.reasons = [{ code: "turning-projection-blocked", message }];
     }
-    const payload = buildDeliveryPlanPayload(seed, projected, range, today, { events: readiness.events, products: readiness.undated.map((row) => row.product) }, granularity);
-    return { ...summarizeDeliveryPlan(payload), ...readiness, payload, error: "", complete: readiness.undated.length === 0 };
+    const sources = { events: readiness.events, products: readiness.undated.map((row) => row.product) };
+    let payload;
+    let weeklyFallback = false;
+    try {
+      payload = buildDeliveryPlanPayload(seed, projected, range, today, sources, granularity);
+    } catch (error) {
+      if (!(error instanceof DeliveryDayLimitError) || granularity || !seed.monthlyCustomerDemand) throw error;
+      payload = buildDeliveryPlanPayload(seed, projected, range, today, sources, "weekly");
+      weeklyFallback = true;
+    }
+    return { ...weeklyFallback ? { weeklyFallback } : {}, ...summarizeDeliveryPlan(payload), ...readiness, payload, error: "", complete: readiness.undated.length === 0 };
   } catch (error) {
     return {
       error: error instanceof Error ? error.message : "Teslimat bilgileri hesaplanamad\u0131.",

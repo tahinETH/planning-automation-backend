@@ -114,6 +114,18 @@ def test_feedback_lifecycle():
         assert spreadsheet.status_code == 201
         assert any(item["original_name"] == "kapasite-plani.xlsx" and item["kind"] == "document" for item in spreadsheet.json()["attachments"])
 
+        url = f"/api/feedbacks/{feedback_id}/attachments"
+        for name, body, mime in [("x.pdf ", b"%PDF", "application/octet-stream"),
+                                 ("tezgah.mp4", b"\x00\x00\x00\x18ftypmp42", "video/mp4"),
+                                 ("film.mov", b"\x00\x00\x00\x18ftypqt  ", "video/quicktime"),
+                                 ("clip.webm", b"\x1a\x45\xdf\xa3", "video/webm")]:
+            uploaded_file = client.post(url, headers=headers, files=[("files", (name, body, mime))])
+            assert uploaded_file.status_code == 201
+            file = next(f for f in uploaded_file.json()["attachments"] if f["original_name"] == name.strip())
+            assert client.get(file["url"], headers=headers).content == body
+        for name in ("x.exe", "x.mp4"):
+            assert client.post(url, headers=headers, files=[("files", (name, b"wrong", "video/mp4"))]).status_code == 415
+
         unsupported = client.post(
             f"/api/feedbacks/{feedback_id}/attachments",
             headers=headers,

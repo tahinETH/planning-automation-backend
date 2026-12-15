@@ -802,15 +802,23 @@ def test_main_lan_capture_round_trip(cpm_env, monkeypatch, tmp_path):
              (12, 1812), (12, 1880), (14, 2049)]
     orders = {f"320-{i}": (day, qty) for i, (day, qty) in enumerate(cases)}
     db = sqlite3.connect(":memory:")
-    db.execute("""CREATE TABLE STKHAR(SIRKETNO,EVRAKTIP,EVRAKNO,SATIRNO,EVRAKTARIH,IZLENEBILIRLIKNO,
-               MALKOD,HEDEFDEPOKOD,DEPOKOD,MIKTAR,IPTAL)""")
-    lines = [("17", "T", wo, 1, f"2026-12-{day}", wo, "P", "145H", "196", qty, 0)
-             for wo, (day, qty) in orders.items()]
-    db.executemany("INSERT INTO STKHAR VALUES(?,?,?,?,?,?,?,?,?,?,?)", lines + lines[:1] + [
-        ("17", "T", "F", 1, "2026-12-10", "320-10", "P", "145", "320", 14, 0),
-        ("17", "T", "G", 1, "2026-12-10", "320-10", "P", "196", "145H", 18, 0),
-        ("18", "T", "H", 1, "2026-12-10", "320-10", "P", "145H", "196", 7, 0),
-        ("17", "T", "I", 1, "2026-12-10", "320-10", "OTHER", "145H", "196", 9, 0),
+    db.execute("""CREATE TABLE STKHAR(SIRKETNO,EVRAKTIP,EVRAKNO,SIRANO,ID,EVRAKTARIH,
+               MALKOD,SERINO,DEPOKOD2,DEPOKOD,MIKTAR,KULLANILANMIKTAR,KAYITDURUM,
+               EVRAKDURUM,GIRISCIKIS,SONKAYNAKEVRAKNO,SONKAYNAKSIRANO)""")
+    db.execute("CREATE TABLE SERKRT(SIRKETNO,MALKOD,SERINO,MKOD4)")
+    for wo, (day, qty) in orders.items():
+        db.executemany("INSERT INTO SERKRT VALUES('17','P',?,?)", [(wo, wo), (wo, wo)])
+        for kind, doc, src, dst, direction in [(3, wo, "196", "145H", 1),
+                                                (2, "T"+wo, "196", "145H", 1),
+                                                (2, "T"+wo, "145H", "196", 0)]:
+            db.execute("INSERT INTO STKHAR VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                       ("17", kind, doc, 1, doc+str(direction), f"2026-12-{day}", "P", wo, dst, src,
+                        qty, qty, 1, 1, direction, wo, 1))
+    db.executemany("INSERT INTO STKHAR VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)", [
+        ("17", 51, "F", 1, 1, "2026-12-10", "P", "320-10", "145", "320", 14, 14, 1, 1, 1, "", 0),
+        ("17", 2, "G", 1, 2, "2026-12-10", "P", "320-10", "196", "145H", 18, 18, 1, 1, 1, "", 0),
+        ("18", 3, "H", 1, 3, "2026-12-10", "P", "320-10", "145H", "196", 7, 7, 1, 1, 1, "", 0),
+        ("17", 3, "I", 1, 4, "2026-12-10", "OTHER", "320-10", "145H", "196", 9, 9, 1, 1, 1, "", 0),
     ])
     for table in ("URTRKO", "URTRKH"):
         db.execute(f"CREATE TABLE {table}(SIRKETNO,EVRAKTIP,URETIMNO,EVRAKNO,OPERASYONNO,ID,KAYNAKKOD,MIKTAR)")
@@ -839,9 +847,9 @@ def test_main_lan_capture_round_trip(cpm_env, monkeypatch, tmp_path):
                 name = "STKHAR"
             else:
                 return []
-            assert name in {"STKHAR", "URTRKO", "URTRKH"}
+            assert name in {"STKHAR", "SERKRT", "URTRKO", "URTRKH"}
             return [(r[1],) for r in db.execute(f"PRAGMA table_info({name})")]
-        if "FROM dbo.STKHAR h" in sql or ("FROM dbo.URTR" in sql and "o.URETIMNO, o.EVRAKNO" in sql):
+        if "dbo.SERKRT" in sql or "FROM dbo.STKHAR h" in sql or ("FROM dbo.URTR" in sql and "o.URETIMNO, o.EVRAKNO" in sql):
             return db.execute(sql.replace("dbo.", "").replace("%s", "?"), params).fetchall()
         return []
 
@@ -887,7 +895,8 @@ def test_main_lan_capture_round_trip(cpm_env, monkeypatch, tmp_path):
 
 def test_document_read_distinguishes_absence_conflict_and_partial_lines(monkeypatch):
     order = {"uretimNo": "320-1", "product": "P"}
-    columns = "SIRKETNO EVRAKTIP EVRAKNO ID EVRAKTARIH IZLENEBILIRLIKNO MALKOD HEDEFDEPOKOD DEPOKOD MIKTAR"
+    columns = ("SIRKETNO EVRAKTIP EVRAKNO ID EVRAKTARIH MALKOD DEPOKOD2 DEPOKOD MIKTAR SERINO "
+               "MKOD4 SIRANO KAYITDURUM EVRAKDURUM KULLANILANMIKTAR GIRISCIKIS SONKAYNAKEVRAKNO SONKAYNAKSIRANO")
     rows = []
 
     def query(_, sql, params=None):
@@ -902,12 +911,16 @@ def test_document_read_distinguishes_absence_conflict_and_partial_lines(monkeypa
         return row
 
     assert read()["warehouse145hDocuments"] == []
-    rows.extend([("320-1", "P", "T", "A", i, f"2026-12-{day}", qty, "145H", "196", flag)
-                 for i, day, qty, flag in [(1, 12, 1812, 0), (2, 14, 12, 0), (3, 14, -5, 1)]])
+    rows.extend([("320-1", "P", "A", i, i, f"2026-12-{day}", qty, "196", "145H", 1, 1, qty, 1, 0, 1)
+                 for i, day, qty in [(1, 12, 1812), (2, 14, 12)]])
     assert [(x["documentAt"], x["quantity"], x["cancellationCode"]) for x in read()["warehouse145hDocuments"]] == [
-        ("2026-12-12", 1812, "0"), ("2026-12-14", 12, "0"), ("2026-12-14", -5, "1")]
-    rows.append(("320-1", "P", "T", "A", 1, "2026-12-12", 1900, "145H", "196", 0))
-    assert read()["warehouse145hStatus"] == "review" and "warehouse145hDocuments" not in read()
+        ("2026-12-12", 1812, "0"), ("2026-12-14", 12, "0")]
+    for index, value in [(4, 99), (6, -5), (7, "145H"), (9, 0), (10, 0), (11, 12), (12, 0), (13, 1), (14, 0), (14, 2)]:
+        conflict = list(rows[0])
+        conflict[index] = value
+        rows.append(tuple(conflict))
+        assert read()["warehouse145hStatus"] == "review" and "warehouse145hDocuments" not in read()
+        rows.pop()
     columns = "MIKTAR"
     assert read()["warehouse145hStatus"] == "schema-mismatch"
     monkeypatch.setattr(collector, "_query", lambda *args: 1 / 0)

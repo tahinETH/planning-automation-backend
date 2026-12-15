@@ -1,5 +1,19 @@
 [
   {
+    "id": "2026-12-15-kismi-uretim",
+    "title": "Kısmi üretim ve plan kontrolü",
+    "created_at": "2026-12-15T09:50:00Z",
+    "bullets": [
+      "Piston’da kısmi üretimden kalan açıklanamayan adedi inceleyin. Blokeli bakiye planlamaya katılmaz.",
+      "Tezgahlar ekranında ürün arayabilir ve geçmişi Üretilenler veya Iskartalar ile süzebilirsiniz.",
+      "Çubuk Filtre’de önceki dönem ile yeni ihtiyaç arasında boşluk varsa yeni plan oluşturun. Operasyon rotasında her adımın durumunu görebilirsiniz.",
+      "Çubuk Filtre’de şarj büyüklüğü sıfırsa Torna hedefi net ihtiyaca ayar ve genel ıskarta payını ekler. 309 ve 315 hesabı korunur.",
+      "Çubuk Filtre’de aylık siparişlerin teslimat raporu 160 günlük sütunu aşarsa aynı dönemi haftalık görebilirsiniz.",
+      "Hammadde Bilgileri ekranında çapa göre günlük ihtiyacı görebilirsiniz.",
+      "Geri bildirime en fazla 25 MB boyutunda MP4, MOV veya WebM ekleyebilirsiniz."
+    ]
+  },
+  {
     "id": "2026-12-15-ambar-evraklari",
     "title": "145H evrakları ve şarj kontrolü",
     "created_at": "2026-12-15T08:45:00Z",

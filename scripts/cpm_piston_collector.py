@@ -812,89 +812,136 @@ def _trace_text(value: Any) -> str:
 
 
 def _read_stock_evidence(conn, orders: list[dict[str, Any]], detail: set[str]) -> None:
-    """Read exact work-order traces. Never infer a receipt from shared stock."""
-    index = {order["uretimNo"]: order for order in orders}
+    """SELSA company 17. One transfer order line, verified against its stock postings."""
+    index = {o["uretimNo"]: o for o in orders}
     for order in orders:
+        order.pop("warehouse145hDocuments", None)
+        order.pop("otherStockMovements", None)
         order["warehouse145hStatus"] = "unavailable"
     if not index:
         return
+    required = {
+        "STKHAR": "SIRKETNO EVRAKTIP EVRAKNO SIRANO ID MALKOD SERINO EVRAKTARIH DEPOKOD DEPOKOD2 MIKTAR KULLANILANMIKTAR KAYITDURUM EVRAKDURUM GIRISCIKIS SONKAYNAKEVRAKNO SONKAYNAKSIRANO",
+        "SERKRT": "SIRKETNO MALKOD SERINO MKOD4",
+    }
+    lines = {key: {} for key in index}
+    movements = {key: {} for key in detail if key in index}
+    review = set()
+    identity_owner = {}
     try:
-        columns = {str(r[0]).strip().upper() for r in _query(conn, """
-            SELECT COLUMN_NAME FROM INFORMATION_SCHEMA.COLUMNS
-            WHERE TABLE_SCHEMA='dbo' AND TABLE_NAME='STKHAR'
-        """)}
-        required = {"SIRKETNO", "EVRAKTIP", "EVRAKNO", "EVRAKTARIH", "IZLENEBILIRLIKNO",
-                    "MALKOD", "HEDEFDEPOKOD", "DEPOKOD", "MIKTAR"}
-        line = next((col for col in ("SATIRNO", "SIRANO", "ID") if col in columns), None)
-        if not line or not required.issubset(columns):
-            missing = sorted(required - columns) + ([] if line else ["SATIRNO/SIRANO/ID"])
-            logger.warning("145H: STKHAR eksik alanlar %s", ", ".join(missing))
-            for order in orders:
-                order["warehouse145hStatus"] = "schema-mismatch"
-            return
-        # Only fixed identifiers enter SQL. Use parameters for all order IDs.
-        cancellation = next(("h." + col for col in ("IPTAL", "IPTALDURUM") if col in columns), "NULL")
-        lines: dict[str, dict[str, Any]] = {}
-        failed: set[str] = set()
-        receipts = {wo: [] for wo in index}
-        movements = {wo: [] for wo in detail}
-        keys = list(index)
-        for start in range(0, len(keys), 250):
-            chunk = keys[start:start + 250]
+        for table, fields in required.items():
+            actual = {str(x[0]).upper() for x in _query(conn, """
+                SELECT COLUMN_NAME FROM INFORMATION_SCHEMA.COLUMNS
+                WHERE TABLE_SCHEMA='dbo' AND TABLE_NAME=%s
+            """, (table,))}
+            missing = sorted(set(fields.split()) - actual)
+            if missing:
+                logger.warning("145H: %s eksik alanlar %s", table, ", ".join(missing))
+                for order in orders:
+                    order["warehouse145hStatus"] = "schema-mismatch"
+                return
+        keys = sorted(index)
+        for start in range(0, len(keys), 200):
+            chunk = keys[start:start + 200]
             marks = ",".join(["%s"] * len(chunk))
-            extra = [wo for wo in chunk if wo in detail]
-            additional = ""
-            if extra:
-                additional = " OR h.IZLENEBILIRLIKNO IN (" + ",".join(["%s"] * len(extra)) + ")"
-            # Include other movements for reviewed charges. A return from 145H
-            # is never an inbound receipt. Keep raw signs and cancellation codes.
+            # Serial cards can repeat. Never count one document twice.
+            # Only the actual 145H order (type 3) supplies the receipt date and quantity.
+            # Type 2 rows are supporting checks, not additional receipts.
             rows = _query(conn, f"""
-                SELECT h.IZLENEBILIRLIKNO, h.MALKOD, h.EVRAKTIP, h.EVRAKNO, h.{line},
-                       h.EVRAKTARIH, h.MIKTAR, h.HEDEFDEPOKOD, h.DEPOKOD, {cancellation}
-                FROM dbo.STKHAR h
-                WHERE h.SIRKETNO='17' AND h.IZLENEBILIRLIKNO IN ({marks})
-                  AND (h.HEDEFDEPOKOD='145H'{additional})
-            """, tuple(chunk + extra))
-            for trace, product, kind, number, seq, day, qty, dest, source, cancel in rows:
-                wo, code, kind, number, seq, dest, source = map(
-                    _trace_text, (trace, product, kind, number, seq, dest, source)
+                WITH cards AS (
+                    SELECT DISTINCT SIRKETNO, MALKOD, SERINO, MKOD4
+                    FROM dbo.SERKRT
+                    WHERE SIRKETNO='17' AND MKOD4 IN ({marks}) AND SERINO<>''
                 )
-                if wo not in chunk or code.upper() != index[wo]["product"].strip().upper():
-                    continue
-                inbound = dest == "145H" and source != "145H"
-                if not inbound and wo not in detail:
+                SELECT s.MKOD4, h.MALKOD, h.EVRAKNO, h.SIRANO, h.ID, h.EVRAKTARIH,
+                       h.MIKTAR, h.DEPOKOD, h.DEPOKOD2, h.KAYITDURUM, h.EVRAKDURUM,
+                       h.KULLANILANMIKTAR, h.GIRISCIKIS,
+                       CASE WHEN EXISTS (
+                         SELECT 1 FROM dbo.SERKRT a
+                         WHERE a.SIRKETNO=h.SIRKETNO AND a.MALKOD=h.MALKOD
+                           AND a.SERINO=h.SERINO AND a.MKOD4<>s.MKOD4 AND a.MKOD4<>''
+                       ) THEN 1 ELSE 0 END,
+                       (SELECT COUNT(*) FROM dbo.STKHAR d
+                        WHERE d.SIRKETNO=h.SIRKETNO AND d.MALKOD=h.MALKOD AND d.SERINO=h.SERINO
+                          AND d.EVRAKTIP=2 AND d.KAYITDURUM=1 AND d.GIRISCIKIS=1
+                          AND d.DEPOKOD=h.DEPOKOD AND d.DEPOKOD2=h.DEPOKOD2
+                          AND d.SONKAYNAKEVRAKNO=h.EVRAKNO AND d.SONKAYNAKSIRANO=h.SIRANO
+                          AND d.MIKTAR=h.MIKTAR
+                          AND EXISTS (
+                              SELECT 1 FROM dbo.STKHAR r
+                              WHERE r.SIRKETNO=d.SIRKETNO AND r.EVRAKTIP=2 AND r.EVRAKNO=d.EVRAKNO
+                                AND r.KAYITDURUM=1 AND r.GIRISCIKIS=0 AND r.MALKOD=d.MALKOD
+                                AND r.SERINO=d.SERINO AND r.DEPOKOD=h.DEPOKOD2
+                                AND r.DEPOKOD2=h.DEPOKOD AND r.MIKTAR=d.MIKTAR
+                          ))
+                FROM cards s JOIN dbo.STKHAR h
+                  ON h.SIRKETNO=s.SIRKETNO AND h.MALKOD=s.MALKOD AND h.SERINO=s.SERINO
+                WHERE h.SIRKETNO='17' AND h.EVRAKTIP=3
+                  AND (h.DEPOKOD2='145H' OR h.DEPOKOD='145H')
+            """, tuple(chunk))
+            for trace, product, number, seq, rid, day, qty, src, dest, active, closed, used, direction, ambiguous, linked in rows:
+                wo, code, number, seq, rid, src, dest = map(
+                    _trace_text, (trace, product, number, seq, rid, src, dest))
+                if wo not in chunk:
                     continue
                 stamp = _normalize_iso_date(day)
-                identity = json.dumps([kind, number, seq], separators=(",", ":"), ensure_ascii=False)
-                if (not all((kind, number, seq, stamp)) or len(identity) > 160 or
-                        max(len(dest), len(source), len(_trace_text(cancel))) > 40 or
-                        qty is None or not _f(qty).is_integer() or abs(qty) > 1_000_000_000 or
-                        (inbound and (not source or not qty))):
-                    failed.add(wo)
+                identity = json.dumps(["3", number, seq], separators=(",", ":"), ensure_ascii=False)
+                if (code.upper() != index[wo]["product"].strip().upper() or
+                        not all((stamp, number, seq, rid, src)) or len(identity) > 160 or len(src) > 40 or
+                        dest != "145H" or src == "145H" or active != 1 or closed != 1 or direction != 1 or
+                        ambiguous or linked != 1 or qty is None or qty != used or
+                        not _f(qty).is_integer() or not (0 < qty <= 1_000_000_000)):
+                    review.add(wo)
                     continue
-                row = dict(lineId=identity, trace=wo, product=code, source=source, destination=dest,
-                           documentAt=stamp, quantity=int(qty),
-                           cancellationCode=None if cancel is None else _trace_text(cancel))
-                prior = lines.get(identity)
-                if prior is not None:
-                    if prior != row:
-                        failed.update((wo, prior["trace"]))
+                # "0" is the receiver's normalized non-cancelled value. There is
+                # no IPTAL field. Require active, closed, fully used and posted.
+                row = dict(lineId=identity, trace=wo, product=code, source=src, destination=dest,
+                           documentAt=stamp, quantity=int(qty), cancellationCode="0")
+                prior = identity_owner.setdefault(identity, (wo, rid, row))
+                if prior != (wo, rid, row):
+                    review.update((wo, prior[0]))
+                lines[wo][identity] = row
+        # Non-receipt stock movements for specifically reviewed traces only.
+        # Restrict to production and scrap. A subsequent 145H -> 145 move
+        # is not a cancellation of the original order.
+        if movements:
+            marks = ",".join(["%s"] * len(movements))
+            extra = _query(conn, f"""
+                SELECT DISTINCT s.MKOD4,h.MALKOD,h.ID,h.EVRAKTIP,h.EVRAKNO,h.SIRANO,
+                       h.EVRAKTARIH,h.MIKTAR,h.DEPOKOD,h.DEPOKOD2,h.GIRISCIKIS
+                FROM dbo.SERKRT s JOIN dbo.STKHAR h
+                  ON h.SIRKETNO=s.SIRKETNO AND h.MALKOD=s.MALKOD AND h.SERINO=s.SERINO
+                WHERE s.SIRKETNO='17' AND s.MKOD4 IN ({marks}) AND s.SERINO<>''
+                  AND h.KAYITDURUM=1 AND (h.EVRAKTIP=51 OR
+                     (h.EVRAKTIP=2 AND h.GIRISCIKIS=1 AND (h.DEPOKOD2='ISK' OR h.DEPOKOD='145H')))
+            """, tuple(movements))
+            for trace, product, rid, kind, number, seq, day, qty, src, dest, direction in extra:
+                wo, code, src, dest = map(_trace_text, (trace, product, src, dest))
+                stamp = _normalize_iso_date(day)
+                if wo not in movements or code.upper() != index[wo]["product"].strip().upper():
                     continue
-                lines[identity] = row
-                if inbound:
-                    receipts[wo].append(row)
-                elif wo in detail:
-                    movements[wo].append(row)
+                identity = json.dumps([str(kind), str(number), str(seq), str(rid)], separators=(",", ":"))
+                if (not stamp or not rid or len(identity) > 160 or max(len(src), len(dest)) > 40 or
+                        direction not in (0, 1) or not qty or not _f(qty).is_integer() or abs(qty) > 1_000_000_000):
+                    continue
+                if direction == 0:
+                    src, dest = dest, src
+                if identity in identity_owner and identity_owner[identity][0] != wo:
+                    review.update((wo, identity_owner[identity][0]))
+                    continue
+                identity_owner[identity] = (wo, str(rid), None)
+                movements[wo][identity] = dict(lineId=identity, trace=wo, product=code, source=src,
+                    destination=dest, documentAt=stamp, quantity=int(qty), cancellationCode=None)
         for wo, order in index.items():
-            if wo in failed or len(receipts[wo]) > 64:
+            if wo in review or len(lines[wo]) > 64:
                 order["warehouse145hStatus"] = "review"
                 continue
             order["warehouse145hStatus"] = "read"
-            order["warehouse145hDocuments"] = sorted(receipts[wo], key=lambda x: (x["documentAt"], x["lineId"]))
-            if wo in detail and len(movements[wo]) <= 128:
-                order["otherStockMovements"] = sorted(movements[wo], key=lambda x: (x["documentAt"], x["lineId"]))
+            order["warehouse145hDocuments"] = sorted(lines[wo].values(), key=lambda x: (x["documentAt"], x["lineId"]))
+            if wo in movements and len(movements[wo]) <= 128:
+                order["otherStockMovements"] = sorted(movements[wo].values(), key=lambda x: (x["documentAt"], x["lineId"]))
     except Exception as exc:
-        logger.warning("145H STKHAR okuması başarısız (%s)", type(exc).__name__)
+        logger.warning("145H STKHAR/SERKRT okuması başarısız (%s)", type(exc).__name__)
 
 
 def _read_operation_evidence(conn, orders: list[dict[str, Any]], detail: set[str]) -> None:

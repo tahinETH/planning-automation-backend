@@ -792,8 +792,11 @@ async def upload_attachments(feedback_id: str, files: list[UploadFile] = File(..
         require_feedback(db, feedback_id)
     prepared = []
     for upload in files:
-        content_type = (upload.content_type or mimetypes.guess_type(upload.filename or "")[0] or "application/octet-stream").lower()
-        suffix = Path(upload.filename or "").suffix.lower()
+        name = (upload.filename or "").strip()
+        content_type = (upload.content_type or mimetypes.guess_type(name)[0] or "application/octet-stream").lower()
+        suffix = Path(name).suffix.lower()
+        video_type = {".mp4": "video/mp4", ".mov": "video/quicktime", ".webm": "video/webm"}.get(suffix)
+        video = video_type is not None and content_type in (video_type, "application/octet-stream")
         document_suffixes = {".doc", ".docx", ".pdf", ".rtf", ".txt", ".odt", ".xls", ".xlsx", ".xlsm", ".xlsb"}
         document_types = {
             "application/msword",
@@ -809,15 +812,21 @@ async def upload_attachments(feedback_id: str, files: list[UploadFile] = File(..
             "application/vnd.ms-excel.sheet.binary.macroenabled.12",
             "application/octet-stream",
         }
-        kind = "image" if content_type.startswith("image/") else "voice" if content_type.startswith("audio/") else "document" if suffix in document_suffixes and content_type in document_types else None
+        kind = "image" if content_type.startswith("image/") else "voice" if content_type.startswith("audio/") else "document" if video or (suffix in document_suffixes and content_type in document_types) else None
         if kind is None:
-            raise HTTPException(status_code=415, detail="Yalnızca görüntü, ses, Excel, Word, PDF, RTF, ODT veya metin belgesi yüklenebilir")
-        content = await upload.read()
-        limit = 50 * 1024 * 1024 if kind == "voice" else 25 * 1024 * 1024 if kind == "document" else 20 * 1024 * 1024
+            raise HTTPException(status_code=415, detail="Yalnızca görüntü, ses, MP4, MOV, WebM, Excel, Word, PDF, RTF, ODT veya metin belgesi yüklenebilir")
+        limit = (50 if kind == "voice" else 25 if kind == "document" else 20) * 1024 * 1024
+        content = await upload.read(limit + 1)
         if not content or len(content) > limit:
             raise HTTPException(status_code=413, detail="Dosya boyutu sınırı aşıldı")
+        if video:
+            valid = (content.startswith(b"\x1a\x45\xdf\xa3") if suffix == ".webm"
+                     else len(content) >= 12 and content[4:8] == b"ftyp")
+            if not valid:
+                raise HTTPException(status_code=415, detail="Video biçimi ile uzantı eşleşmiyor")
+            content_type = video_type
         suffix = suffix[:10]
-        prepared.append((kind, upload.filename or f"{kind}{suffix}", content_type, suffix, content))
+        prepared.append((kind, name or f"{kind}{suffix}", content_type, suffix, content))
     import hashlib
     from . import request_receipts
     identity = {"feedbackId": feedback_id, "files": [
