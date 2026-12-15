@@ -60,7 +60,7 @@
     "lib/process-stock.ts": "defd168f0fd8dd8f356b3a806ea875c1ff58d2b8f4d11ff48b8a055c8e48302a",
     "lib/process-waits.ts": "07f9d63612051bbabe38c1b52ac00f20c69a102ae28e58c534c90d6047667876",
     "lib/product-weights.ts": "3340655ad5a4ad72ef264bcc107bb6296da1e1773b6eb88b173b615957a2bb96",
-    "lib/production-archive.ts": "1580955be20689e6ac6587a54fd82828ddfca7a53adfce17c188efa0755b7707",
+    "lib/production-archive.ts": "904c66dd780f5287682cfee22ab0167ab5ccde54f8c033c6da62bf0b160a22c6",
     "lib/production-area.ts": "90292f80af123cf06b9fa515f522f2d0109f9594e1441d415616e507f6d645dd",
     "lib/production-cancellation.ts": "7df0857371ad834743eef9199c4be44f48e8de861024293b6de55a11c7c0e4d1",
     "lib/production-command.ts": "8837ffa76d7bb181ad9dc661f2b5275927934c6bf72da68a6efce01e44ae7441",
