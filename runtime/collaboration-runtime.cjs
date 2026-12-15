@@ -14106,6 +14106,9 @@ function findNewerCpmWorkOrderOnMachine(snapshot, archivedOrWipWos, machine, cur
   );
   return candidates[0].ref;
 }
+function fullyDelivered(entries) {
+  return entries.length > 0 && entries.every((entry) => entry.inventoryStatus === "delivered");
+}
 function sumArchivedTurningQuantities(seed, workOrder, product) {
   const woKey = workOrder.trim().toUpperCase();
   const prodKey = product.trim().toUpperCase();
@@ -16124,6 +16127,7 @@ function detectCpmTurningLifecycle(seed, result, snapshot, _nowSerial = factoryN
     const goodDelta = cpmGoodQty - archived.goodTotal;
     const scrapDelta = cpmScrapQty - archived.scrapTotal;
     if (goodDelta === 0 && scrapDelta === 0) continue;
+    if (goodDelta > 0 && fullyDelivered(archived.goodEntries)) continue;
     const openAvailableTotal = matchingGoodLots.length > 0 ? matchingGoodLots.filter((lot) => !["delivered", "scrapped"].includes(lot.stage)).reduce((sum, lot) => sum + lot.availableQuantity, 0) : archived.goodEntries.filter((e) => e.inventoryStatus === "semi-finished").reduce((sum, e) => sum + e.completedQuantity, 0);
     const canApplyGoodDelta = goodDelta > 0 || goodDelta < 0 && openAvailableTotal > 0;
     const canApplyScrapDelta = scrapDelta > 0 || scrapDelta < 0 && archived.scrapTotal > 0;
@@ -16620,6 +16624,7 @@ function applyCpmTurningLifecycle(seed, result, actions, nowSerial = factoryNowS
       if (archivedBefore.goodEntries.length === 0 && archivedBefore.scrapEntries.length === 0) {
         continue;
       }
+      if (action.cpmGoodQty > archivedBefore.goodTotal && fullyDelivered(archivedBefore.goodEntries)) continue;
       const primaryEntry = archivedBefore.goodEntries[0] ?? archivedBefore.scrapEntries[0];
       const occurredAt = resolveCompletedAtSerial(
         action.cpmLastRunAt,

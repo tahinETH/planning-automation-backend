@@ -1,5 +1,14 @@
 [
   {
+    "id": "2026-12-15-sevk-kontrolu",
+    "title": "Piston sevk kayıtları",
+    "created_at": "2026-12-15T11:58:00Z",
+    "bullets": [
+      "Şarj Yolculuğu arşivinde eşleşen otomatik sevkler için 145H evrakındaki tarih ve adedi görebilirsiniz. Önceki değerler için Kayıtlı sevkleri göster seçeneğini açın.",
+      "Tamamı sevk edilmiş şarjda Torna toplamındaki artış tek başına yeni stok açmaz."
+    ]
+  },
+  {
     "id": "2026-12-15-kismi-uretim",
     "title": "Kısmi üretim ve plan kontrolü",
     "created_at": "2026-12-15T09:50:00Z",
