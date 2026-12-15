@@ -1,5 +1,15 @@
 [
   {
+    "id": "2026-12-15-piston-raporu",
+    "title": "Piston teslimat raporu ve bekleyen stoklar",
+    "created_at": "2026-12-15T14:40:00Z",
+    "bullets": [
+      "Şarj Yolculuğu arşivinde kapanmış 145H evraklarını stok farkı olsa da görebilirsiniz. Sevki tekrar girmeyin.",
+      "Teslimat raporunda günü, haftayı veya ayı seçin. Torna brüt adedi ve CPM ıskartası şarj ayrıntısında görünür.",
+      "Kalan Şarj Stoğu ekranında az miktarda kalan veya bir aydır bekleyen parçaları inceleyebilirsiniz."
+    ]
+  },
+  {
     "id": "2026-12-15-sevk-kontrolu",
     "title": "Piston sevk kayıtları",
     "created_at": "2026-12-15T11:58:00Z",
