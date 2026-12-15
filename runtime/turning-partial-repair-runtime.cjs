@@ -5,6 +5,9 @@ var import_node_fs = require("node:fs");
 
 // lib/factory-time.ts
 var FACTORY_TIME_ZONE = "Europe/Istanbul";
+function factoryNowSerial(value = /* @__PURE__ */ new Date()) {
+  return (Date.parse(`${factoryDateTimeInput(value)}:00Z`) - Date.UTC(1899, 11, 30)) / 864e5;
+}
 function factoryDateParts(value) {
   const parts = new Intl.DateTimeFormat("en-US", {
     timeZone: FACTORY_TIME_ZONE,
@@ -19,6 +22,20 @@ function factoryDateInput(value = /* @__PURE__ */ new Date()) {
   const date = value instanceof Date ? value : new Date(value);
   const { year, month, day } = factoryDateParts(date);
   return `${String(year).padStart(4, "0")}-${String(month).padStart(2, "0")}-${String(day).padStart(2, "0")}`;
+}
+function factoryDateTimeInput(value = /* @__PURE__ */ new Date()) {
+  const date = value instanceof Date ? value : new Date(value);
+  const parts = new Intl.DateTimeFormat("en-US", {
+    timeZone: FACTORY_TIME_ZONE,
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+    hour: "2-digit",
+    minute: "2-digit",
+    hourCycle: "h23"
+  }).formatToParts(date);
+  const part = (type) => parts.find((item) => item.type === type)?.value ?? "00";
+  return `${part("year")}-${part("month")}-${part("day")}T${part("hour")}:${part("minute")}`;
 }
 
 // lib/delivery-deduction.ts
@@ -2368,9 +2385,32 @@ function datedEvents(seed, result, processPlan) {
 function buildDeliveryReadinessEvents(seed, result, plan = buildDownstreamProcessPlan(seed, result)) {
   return datedEvents(seed, result, plan);
 }
-function buildDeliveryReadinessProjection(seed, result) {
+function pendingTurningStarts(seed, result, snapshot) {
+  const pending = /* @__PURE__ */ new Map();
+  if (seed.productionArea === "cubuk-filtre" || snapshot?.area !== "torna" || !Number.isFinite(Date.parse(snapshot.capturedAt))) return pending;
+  const observedAt = factoryNowSerial(snapshot.capturedAt);
+  const key = (workOrder, product) => JSON.stringify([workOrder.trim(), product.trim().toUpperCase()]);
+  const orders = /* @__PURE__ */ new Map();
+  for (const order of snapshot.workOrders) {
+    const id = key(order.uretimNo, order.product);
+    orders.set(id, orders.has(id) ? null : order);
+  }
+  for (const batch of result.batches) {
+    if (batch.status !== "planned" || !batch.workOrder?.trim() || batch.interruptionId || !(batch.start > 0 && batch.start < observedAt)) continue;
+    const order = orders.get(key(batch.workOrder, batch.product));
+    if (order?.currentStage === "not-started" && order.turningProducedQty === 0 && !order.turningLastRunAt && !order.turningGoodQty && !order.turningTotalProducedQty && !order.turningScrapQty) {
+      pending.set(batch.id, batch.machineId);
+    }
+  }
+  return pending;
+}
+function buildDeliveryReadinessProjection(seed, result, snapshot, planned = result) {
   const plan = buildDownstreamProcessPlan(seed, result);
-  const events = datedEvents(seed, result, plan);
+  const pending = pendingTurningStarts(seed, planned, snapshot);
+  const events = datedEvents(seed, result, plan).filter((event) => {
+    if (event.routeSource !== "turning-plan" && event.source !== "turning-fallback") return true;
+    return !pending.has(event.id.slice(event.id.indexOf(":") + 1));
+  });
   const subjects = /* @__PURE__ */ new Map();
   const put = (subject) => {
     if (!Number.isSafeInteger(subject.quantity) || subject.quantity < 0) throw new Error(`${subject.product} i\xE7in teslimat miktar\u0131 ge\xE7ersiz.`);
@@ -2409,7 +2449,8 @@ function buildDeliveryReadinessProjection(seed, result) {
   const undated = [...subjects.values()].filter((s) => !datedIds.has(s.id)).map((subject) => {
     const job = plan.jobs.find((j) => j.batchId === subject.id);
     const warnings = plan.warnings.filter((w) => w.batchId === subject.id || !w.batchId && w.product === subject.product);
-    const reasons = subject.id.startsWith("stock-count:") ? [{ code: "stock-position", message: "Grup say\u0131m\u0131 miktar\u0131 korur; sevkiyat tarihi i\xE7in kesin proses konumu ve \u015Farj kayd\u0131 gerekir." }] : job?.readinessIssues?.length ? job.readinessIssues : warnings.length ? warnings.map((w) => ({ code: w.code, message: w.message })) : [{ code: "missing-schedule", message: "Rota tamamlanmad\u0131; proses, kabul veya kapasite bekleniyor." }];
+    const machine = subject.source === "turning-plan" && pending.get(subject.id);
+    const reasons = machine ? [{ code: "cpm-turning-not-started", message: machine + " i\xE7in planlanan ba\u015Flang\u0131\xE7 ge\xE7ti. CPM\u2019de Torna ba\u015Flamad\u0131. Tezg\xE2h\u0131 kontrol edin ve ba\u015Flang\u0131c\u0131 do\u011Frulay\u0131n." }] : subject.id.startsWith("stock-count:") ? [{ code: "stock-position", message: "Grup say\u0131m\u0131 miktar\u0131 korur; sevkiyat tarihi i\xE7in kesin proses konumu ve \u015Farj kayd\u0131 gerekir." }] : job?.readinessIssues?.length ? job.readinessIssues : warnings.length ? warnings.map((w) => ({ code: w.code, message: w.message })) : [{ code: "missing-schedule", message: "Rota tamamlanmad\u0131; proses, kabul veya kapasite bekleniyor." }];
     const forecast = subject.source === "turning-plan" || subject.source === "current-turning" ? filterTurningGoodPieces : filterSupplyGoodPieces;
     return { ...subject, quantity: forecast(seed, subject.product, subject.quantity, Boolean(lots.find((lot) => lot.id === subject.id && lot.stage === "delivery-ready")) || subject.id.startsWith("stock-count:warehouse:")), product: subject.product.trim().toUpperCase(), reasons };
   });
@@ -2989,47 +3030,6 @@ function previewTurningPartialRepair(seed, result, request) {
   return { seed: next, result: nextResult, summary };
 }
 
-// lib/cnc-delivery-readiness.ts
-function buildCncDeliveryReadiness(seed, result) {
-  const events = [];
-  const undated = [];
-  function add(id, product, quantity2, workOrder, source, end, blocked = false, wipLotId) {
-    if (!Number.isSafeInteger(quantity2) || quantity2 < 0) throw Error(`${product}: CNC rapor adedi ge\xE7ersiz.`);
-    if (!quantity2) return;
-    if (blocked || !Number.isFinite(end) || (end ?? 0) <= 0) {
-      undated.push({ id, product, quantity: quantity2, workOrder, source, reasons: [{ code: "missing-cnc-end", message: "CNC biti\u015Fi do\u011Frulanamad\u0131 veya \u015Farj blokeli. CNC + 3 g\xFCn tarihi hesaplanamad\u0131." }] });
-    } else {
-      events.push({ id: `cnc:${id}`, product: product.toUpperCase(), quantity: quantity2, readyAt: end + 3, source: "cnc-plus-three", routeSource: source, wipLotId });
-    }
-  }
-  const lots = seed.wipLots ?? [];
-  for (const lot of lots.filter((item) => item.stage !== "delivered" && item.stage !== "scrapped")) {
-    const cnc = lot.completedSteps.find((step) => step.process === "turning");
-    add(lot.id, lot.product, lot.availableQuantity, lot.workOrder, "wip", cnc?.end, lot.stage === "on-hold" || lot.stage === "unclassified", lot.id);
-  }
-  for (const machine of seed.machines.filter((item) => item.currentJob.product && item.currentJob.quantity > 0)) {
-    add(
-      `current:${machine.id}`,
-      machine.currentJob.product,
-      machine.currentJob.quantity,
-      machine.currentJob.workOrder,
-      "current-turning",
-      machine.currentJob.end,
-      hasActiveProductionInterruption(seed, `current:${machine.id}`, machine.currentJob.interruptionId)
-    );
-  }
-  for (const batch of result.batches.filter((item) => item.status === "planned")) {
-    if (!batch.interruptionId && lots.some((lot) => lot.sourceBatchId === batch.id)) continue;
-    add(batch.id, batch.product, batch.quantity, batch.workOrder ?? "", "turning-plan", batch.end, hasActiveProductionInterruption(seed, batch.id, batch.interruptionId));
-  }
-  for (const entry of (seed.productionHistory ?? []).filter((item) => item.inventoryStatus === "semi-finished")) {
-    if (lots.some((lot) => lot.sourceHistoryEntryId === entry.id)) continue;
-    add(`history:${entry.id}`, entry.product, entry.completedQuantity, entry.workOrder, "wip", entry.process === "turning" ? entry.completedAt : void 0);
-  }
-  events.sort((left, right) => left.readyAt - right.readyAt || left.id.localeCompare(right.id));
-  return { events, undated, undatedQuantity: undated.reduce((sum, row) => sum + row.quantity, 0) };
-}
-
 // lib/delivery-plan.ts
 var DAY_MS2 = 864e5;
 var MAX_DELIVERY_PLAN_WEEKS = 53;
@@ -3468,7 +3468,7 @@ function summarizeDeliveryPlan(payload) {
     }
   };
 }
-function buildDeliveryReport(inputSeed, result, range, today = factoryDateInput(), basis = "route", granularity) {
+function buildDeliveryReport(inputSeed, result, range, today = factoryDateInput(), granularity, snapshot) {
   try {
     const seed = structuredClone(inputSeed);
     rollForwardUnfinishedProduction(seed, (Date.parse(`${today}T00:00:00Z`) - Date.UTC(1899, 11, 30)) / 864e5, { turning: false });
@@ -3525,7 +3525,7 @@ function buildDeliveryReport(inputSeed, result, range, today = factoryDateInput(
     if (blockedMachines.size) projected = { ...projected, batches: projected.batches.map((batch) => batch.status === "planned" && blockedMachines.has(batch.machineId) ? { ...batch, start: 0, end: 0 } : batch) };
     if (turningIssue) projected = { ...result, batches: result.batches.map((batch) => batch.status === "planned" ? { ...batch, start: 0, end: 0 } : batch) };
     else projected = { ...projected, batches: projected.batches.map((batch) => batch.status === "planned" && (!Number.isFinite(batch.start) || !Number.isFinite(batch.end) || batch.start <= 0 || batch.end < batch.start) ? { ...batch, start: 0, end: 0 } : batch) };
-    const readiness = basis === "cnc-plus-three" ? buildCncDeliveryReadiness(seed, projected) : buildDeliveryReadinessProjection(seed, projected);
+    const readiness = buildDeliveryReadinessProjection(seed, projected, snapshot, result);
     if (turningIssue) for (const row of readiness.undated.filter((row2) => row2.source === "turning-plan")) row.reasons = [{ code: "turning-projection-blocked", message: turningIssue }];
     else if (blockedMachines.size) for (const row of readiness.undated.filter((row2) => row2.source === "turning-plan")) {
       const machineId = result.batches.find((batch) => batch.id === row.id)?.machineId;

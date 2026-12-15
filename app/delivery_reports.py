@@ -11,7 +11,10 @@ from fastapi import HTTPException
 
 from .auth import CurrentUser
 from .collaboration import get_scenario, run_domain
+from .cpm.config import CpmError, is_environment_allowed, load_config
+from .cpm.store import get_latest_snapshot
 from .database import planning_state
+from .production_area import production_area
 from .models import DeliveryPlanPayload
 from .node_runtime import NodeRuntimeError, run_node_runtime
 
@@ -27,8 +30,34 @@ class DeliveryReportError(ValueError):
         self.status = status
 
 
+def _turning_snapshot(seed: dict) -> dict | None:
+    """Read server-owned Piston evidence. Never send the collector payload to the client."""
+    if production_area.get() != "torna" or seed.get("productionArea") == "cubuk-filtre":
+        return None
+    orders = {str(b.get("workOrder") or "").strip() for b in seed.get("manualBatches") or [] if isinstance(b, dict)}
+    orders.discard("")
+    if not orders:
+        return None
+    config = load_config()
+    if not is_environment_allowed(config):
+        return None
+    try:
+        snapshot = get_latest_snapshot(config, "torna")["snapshot"]
+    except CpmError as exc:
+        raise DeliveryReportError("CPM verisi okunamadı. Teslimat önizlemesini yenileyin.", 503) from exc
+    if not snapshot or snapshot.get("area") != "torna":
+        return None
+    fields = ("uretimNo", "product", "currentStage", "turningProducedQty", "turningGoodQty",
+              "turningTotalProducedQty", "turningScrapQty", "turningLastRunAt")
+    return {
+        "area": "torna", "capturedAt": snapshot["capturedAt"],
+        "workOrders": [{k: w.get(k) for k in fields} for w in snapshot["workOrders"]
+                       if str(w.get("uretimNo") or "").strip() in orders],
+    }
+
+
 def run_delivery_runtime(seed: dict, scope: dict, today: str) -> tuple[dict, str]:
-    runtime_payload = {"seed": seed, "range": {key: scope[key] for key in ("startDate", "endDate")}, "today": today, "basis": scope.get("basis", "route")}
+    runtime_payload = {"seed": seed, "range": {key: scope[key] for key in ("startDate", "endDate")}, "today": today, "turningSnapshot": _turning_snapshot(seed)}
     if scope.get("granularity") is not None:
         runtime_payload["granularity"] = scope["granularity"]
     try:

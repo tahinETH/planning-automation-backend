@@ -1,5 +1,14 @@
 [
   {
+    "id": "2026-12-15-torna-baslangic",
+    "title": "Teslimat planında Torna başlangıcı kontrolü",
+    "created_at": "2026-12-15T19:44:00Z",
+    "bullets": [
+      "Piston’da başlangıç saati geçen ve CPM’de henüz başlamayan şarjın adedini tarihi belirsiz işler arasında görebilirsiniz. Şarj planınızda kalır.",
+      "Teslimat planı tüm prosesleri kullanır. Günlük veya haftalık dönemi seçip önizlemeyi doğrulayın. Tüm tarihler belirlenince Excel’i indirebilirsiniz."
+    ]
+  },
+  {
     "id": "2026-12-15-piston-raporu",
     "title": "Piston teslimat raporu ve bekleyen stoklar",
     "created_at": "2026-12-15T14:40:00Z",

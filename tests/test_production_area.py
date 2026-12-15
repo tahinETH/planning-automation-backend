@@ -99,7 +99,7 @@ def test_cf_r01_ravi_reads_selected_area_and_offers_only_its_navigation(client):
             targets = [t["id"] for t in knowledge.navigation_targets(False)]
             assert ("filter-production-data" in targets) == (area == "cubuk-filtre")
             assert ("daily-order-import" in targets) == (area == "cubuk-filtre")
-            assert ("cnc-delivery-export" in targets) == (area == "torna")
+            assert "cnc-delivery-export" not in targets
             assert ("new-product-type" in targets) == (area == "torna")
             assert "type-requests" in targets
             assert "settings" not in targets

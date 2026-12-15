@@ -148,57 +148,53 @@ def test_export_scope_change_requires_fresh_preview_and_download_preserves_state
     assert state == before
 
 
-def test_cnc_plus_three_export_has_separate_authority_and_preserves_actual_shipments(saved, client):
+@pytest.mark.parametrize("area", ["torna", "cubuk-filtre"])
+@pytest.mark.parametrize("endpoint", ["preview", "export"])
+def test_retired_cnc_method_has_no_api(saved, client, monkeypatch, area, endpoint):
+    state, scope = saved
+    before = json.dumps(state, sort_keys=True)
+    monkeypatch.setattr(main, "report_snapshot", lambda *a, **kw: pytest.fail("Retired endpoint reached runtime"))
+    response = client.post(f"/api/delivery-plan/cnc-plus-three/{endpoint}", headers={"X-Production-Area": area},
+                           json={"expectedRevision": state["updatedAt"], **scope})
+    assert response.status_code == 404
+    assert json.dumps(state, sort_keys=True) == before
+
+
+def test_missed_start_uses_server_evidence_and_invalidates_preview(saved, client, monkeypatch):
     from datetime import date, timedelta
+
     state, scope = saved
     today = date.fromisoformat(scope["startDate"])
     serial = (today - date(1899, 12, 30)).days
-    state["seed"]["manualBatches"] = [{"id": "cnc-forecast", "sequence": 1, "product": "PART-A", "machineId": "C-01", "quantity": 100,
-        "orderQuantity": 100, "start": serial - 4, "end": serial - 3 + 0.5, "status": "planned", "diameter": "20", "batchSize": 100,
-        "dailyRate": 100, "availableStart": serial - 4, "planEnd": serial + 7, "setupHours": 0, "runHours": 12}]
-    scope = {"startDate": scope["startDate"], "endDate": (today + timedelta(days=7)).isoformat()}
-    request = {"expectedRevision": state["updatedAt"], **scope}
+    state["seed"]["manualBatches"] = [{"id": "waiting", "workOrder": "WO-A", "sequence": 1, "product": "PART-A",
+        "machineId": "C-14", "quantity": 1920, "orderQuantity": 1920, "start": serial - 1, "end": serial + 1,
+        "status": "planned", "locked": True, "diameter": "20", "batchSize": 1920, "dailyRate": 960,
+        "availableStart": serial - 1, "planEnd": serial + 7, "setupHours": 0, "runHours": 48}]
     before = json.dumps(state, sort_keys=True)
-    preview = client.post("/api/delivery-plan/cnc-plus-three/preview", json=request)
-    assert preview.status_code == 200, preview.text
-    snapshot = preview.json()
-    assert snapshot["report"]["remaining"] == 100
-    assert snapshot["report"]["total"] == 180
-    assert snapshot["report"]["events"][0]["readyAt"] == serial + 0.5
-    response = client.post("/api/delivery-plan/cnc-plus-three/export", json={**request, "digest": snapshot["digest"], "calculationDate": snapshot["calculationDate"]})
-    assert response.status_code == 200, response.text
-    assert "CNC_3_Gun" in response.headers["Content-Disposition"]
-    workbook = load_workbook(BytesIO(response.content))
-    assert "CNC bitişi + 3 takvim günü" in workbook["Rapor doğrulaması"]["B6"].value
-    assert json.dumps(state, sort_keys=True) == before
-    ordinary = client.post("/api/delivery-plan/preview", json=request).json()
-    assert ordinary["digest"] != snapshot["digest"]
-    assert client.post("/api/delivery-plan/cnc-plus-three/export", json={**request, "digest": ordinary["digest"], "calculationDate": ordinary["calculationDate"]}).status_code == 409
-    assert client.post("/api/delivery-plan/export", json={**request, "digest": snapshot["digest"], "calculationDate": snapshot["calculationDate"]}).status_code == 409
-    assert client.post("/api/delivery-plan/cnc-plus-three/preview", json={**request, "expectedRevision": "stale"}).status_code == 409
-    state["seed"]["manualBatches"][0]["end"] = 0
-    invalid = client.post("/api/delivery-plan/cnc-plus-three/preview", json=request)
-    assert invalid.status_code == 200
-    assert invalid.json()["report"]["complete"] is False
-    bad = invalid.json()
-    assert client.post("/api/delivery-plan/cnc-plus-three/export", json={**request, "digest": bad["digest"], "calculationDate": bad["calculationDate"]}).status_code == 422
-
-
-@pytest.mark.parametrize('endpoint', ['preview', 'export'])
-def test_cnc_plus_three_filter_scope_rejects_before_report_computation(saved, client, monkeypatch, endpoint):
-    state, scope = saved
-    before = json.dumps(state, sort_keys=True)
-    def forbidden(*args, **kwargs):
-        pytest.fail('Filter CNC + 3 request reached report computation or workbook generation.')
-    monkeypatch.setattr(main, 'report_snapshot', forbidden)
-    monkeypatch.setattr(main, 'build_delivery_plan', forbidden)
-    request = {'expectedRevision': state['updatedAt'], **scope}
-    if endpoint == 'export':
-        request.update(digest='a' * 64, calculationDate=scope['startDate'])
-    response = client.post(f'/api/delivery-plan/cnc-plus-three/{endpoint}', headers={'X-Production-Area': 'cubuk-filtre'}, json=request)
-    assert response.status_code == 422, response.text
-    assert response.json()['detail'] == 'CNC + 3 gün raporu yalnız Piston üretim alanında kullanılabilir.'
-    assert response.headers['x-production-area'] == 'cubuk-filtre'
+    order = {"uretimNo": "WO-A", "product": "PART-A", "currentStage": "turning-in-progress", "turningProducedQty": 0}
+    snapshot = {"area": "torna", "capturedAt": today.isoformat()+"T09:00:00+03:00", "workOrders": [order]}
+    monkeypatch.setattr(reports, "is_environment_allowed", lambda config: True)
+    monkeypatch.setattr(reports, "get_latest_snapshot", lambda config, area: {"snapshot": snapshot})
+    req = {"expectedRevision": state["updatedAt"], **scope, "endDate": (today + timedelta(days=12)).isoformat()}
+    path = "/api/delivery-plan/"
+    first = client.post(path+"preview", json=req).json()
+    assert first["report"]["remaining"] == 1920
+    order["currentStage"] = "not-started"
+    def export(preview):
+        return client.post(path+"export", json={**req, "digest": preview["digest"], "calculationDate": preview["calculationDate"]})
+    assert export(first).status_code == 409
+    pending = client.post(path+"preview", json=req).json()
+    assert pending["report"]["remaining"] == 0
+    assert pending["report"]["delivered"] == 80
+    assert pending["report"]["undatedQuantity"] == 1920
+    assert pending["report"]["undated"][0]["reasons"][0]["code"] == "cpm-turning-not-started"
+    assert export(pending).status_code == 422
+    assert client.post(path+"preview", json={**req,"turningSnapshot":None}).status_code == 422
+    order["currentStage"] = "turning-in-progress"
+    assert export(pending).status_code == 409
+    ready = client.post(path+"preview", json=req).json()
+    assert ready["report"]["remaining"] == 1920
+    assert export(ready).status_code == 200
     assert json.dumps(state, sort_keys=True) == before
 
 
@@ -210,10 +206,16 @@ def test_personal_draft_delivery_preview_and_export_use_composed_draft_and_enfor
     state, scope = saved
     today = date.fromisoformat(scope["startDate"])
     serial = (today - date(1899, 12, 30)).days
+    state["seed"].update(schemaVersion=22, holidays=[], calendarEvents=[], restrictions=[], savedBatches=[])
+    state["seed"]["products"] = [{"product": "R902745116", "diameter": "20", "batchSize": 100, "generalMachine": "C-01", "eligibleMachines": ["C-01"], "dailyRate": 300}]
+    # A real route now requires a turning resource as well as the product code.
+    state["seed"]["machines"] = [{"id": "C-01", "name": "C-01", "active": True, "shiftFactor": 3, "finishOffset": 0,
+                                  "availableStart": serial, "planEnd": serial + 30, "rates": {"R902745116": 100},
+                                  "note": "", "capacityFactor": 1, "currentJob": {"diameter": "", "workOrder": "", "quantity": 0, "remainingQuantity": 0, "product": "", "start": 0, "end": 0}}]
     draft_seed = json.loads(json.dumps(state["seed"]))
     draft_seed["manualBatches"] = [{
-        "id": "draft-only-batch", "sequence": 1, "product": "PART-A", "machineId": "C-01", "quantity": 100,
-        "orderQuantity": 100, "start": serial - 4, "end": serial - 3 + 0.5, "status": "planned", "diameter": "20",
+        "id": "draft-only-batch", "sequence": 1, "product": "R902745116", "machineId": "C-01", "quantity": 100,
+        "orderQuantity": 100, "start": serial, "end": serial + 0.5, "status": "planned", "diameter": "20",
         "batchSize": 100, "dailyRate": 100, "availableStart": serial - 4, "planEnd": serial + 7, "setupHours": 0, "runHours": 12,
     }]
     owner = CurrentUser(id="test-admin", name="Test Yöneticisi", email="admin@example.com", role="admin")
@@ -228,28 +230,28 @@ def test_personal_draft_delivery_preview_and_export_use_composed_draft_and_enfor
         "scenarioRevision": scenario["revision"],
         **wide_scope,
     }
-    preview = client.post("/api/delivery-plan/cnc-plus-three/preview", json=req)
+    preview = client.post("/api/delivery-plan/preview", json=req)
     assert preview.status_code == 200, preview.text
     snap = preview.json()
     assert snap["scenarioId"] == scenario["id"]
     assert snap["scenarioRevision"] == scenario["revision"]
-    assert snap["report"]["remaining"] == 100
+    assert snap["report"]["remaining"] == 100, (snap["report"]["undated"],snap["report"]["events"])
     assert snap["report"]["total"] == 180
 
     # Shared world (without draft batch) has 0 remaining, proving draft was composed
-    shared_preview = client.post("/api/delivery-plan/cnc-plus-three/preview", json={"expectedRevision": state["updatedAt"], **wide_scope})
+    shared_preview = client.post("/api/delivery-plan/preview", json={"expectedRevision": state["updatedAt"], **wide_scope})
     assert shared_preview.status_code == 200
     assert shared_preview.json()["report"]["remaining"] == 0
 
-    exported = client.post("/api/delivery-plan/cnc-plus-three/export", json={**req, "digest": snap["digest"], "calculationDate": snap["calculationDate"]})
+    exported = client.post("/api/delivery-plan/export", json={**req, "digest": snap["digest"], "calculationDate": snap["calculationDate"]})
     assert exported.status_code == 200, exported.text
-    assert "Teslimat_Plani_Taslak_CNC_3_Gun_" in exported.headers["Content-Disposition"]
+    assert "Teslimat_Plani_Taslak_" in exported.headers["Content-Disposition"]
     workbook = load_workbook(BytesIO(exported.content))
     assert "Kişisel taslak" in workbook["Rapor doğrulaması"]["B6"].value
 
     # Stale scenario revision returns 409; partial pair returns 422
-    assert client.post("/api/delivery-plan/cnc-plus-three/preview", json={**req, "scenarioRevision": scenario["revision"] + 1}).status_code == 409
-    assert client.post("/api/delivery-plan/cnc-plus-three/preview", json={"expectedRevision": state["updatedAt"], "scenarioId": scenario["id"], **wide_scope}).status_code == 422
+    assert client.post("/api/delivery-plan/preview", json={**req, "scenarioRevision": scenario["revision"] + 1}).status_code == 409
+    assert client.post("/api/delivery-plan/preview", json={"expectedRevision": state["updatedAt"], "scenarioId": scenario["id"], **wide_scope}).status_code == 422
 
 
 def test_daily_delivery_plan_preview_and_export(saved, client):

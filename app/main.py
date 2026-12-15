@@ -244,10 +244,8 @@ def post_order_import_history(payload: DemandImportHistoryPayload, user: Current
     return save_demand_import_history(payload.model_dump())
 
 
-def _delivery_scope(payload: DeliveryReportRequest, basis: str | None = None) -> dict:
+def _delivery_scope(payload: DeliveryReportRequest) -> dict:
     scope = {"startDate": payload.startDate, "endDate": payload.endDate}
-    if basis is not None:
-        scope["basis"] = basis
     if payload.granularity is not None:
         scope["granularity"] = payload.granularity
     return scope
@@ -308,73 +306,6 @@ def export_delivery_plan(payload: DeliveryReportExportRequest, user: CurrentUser
     except DeliveryPlanError as error:
         raise HTTPException(status_code=422, detail=str(error)) from error
     prefix = "Teslimat_Plani_Taslak_" if payload.scenarioId else "Teslimat_Plani_"
-    granularity_part = "Gunluk_" if payload.granularity == "daily" else ""
-    filename = f"{prefix}{granularity_part}{payload.startDate}_{payload.endDate}.xlsx"
-    return StreamingResponse(
-        iter([content]),
-        media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-        headers={"Content-Disposition": f'attachment; filename="{filename}"'},
-    )
-
-
-@app.post("/api/delivery-plan/cnc-plus-three/preview")
-def preview_cnc_delivery_plan(payload: DeliveryReportRequest, user: CurrentUser = Depends(current_user)):
-    if production_area.get() != "torna":
-        raise HTTPException(status_code=422, detail="CNC + 3 gün raporu yalnız Piston üretim alanında kullanılabilir.")
-    try:
-        return report_snapshot(
-            payload.expectedRevision,
-            _delivery_scope(payload, "cnc-plus-three"),
-            scenario_id=payload.scenarioId,
-            scenario_revision=payload.scenarioRevision,
-            user=user,
-        )
-    except DeliveryReportError as error:
-        raise HTTPException(status_code=error.status, detail=str(error)) from error
-
-
-@app.post("/api/delivery-plan/cnc-plus-three/export")
-def export_cnc_delivery_plan(payload: DeliveryReportExportRequest, user: CurrentUser = Depends(current_user)):
-    if production_area.get() != "torna":
-        raise HTTPException(status_code=422, detail="CNC + 3 gün raporu yalnız Piston üretim alanında kullanılabilir.")
-    template_path = Path(__file__).resolve().parents[1] / "teslimat_plani.xlsx"
-    try:
-        snapshot = report_snapshot(
-            payload.expectedRevision,
-            _delivery_scope(payload, "cnc-plus-three"),
-            payload.calculationDate,
-            scenario_id=payload.scenarioId,
-            scenario_revision=payload.scenarioRevision,
-            user=user,
-        )
-        if snapshot["digest"] != payload.digest:
-            raise DeliveryReportError("Teslimat önizlemesi değişti. Yeniden inceleyin.", 409)
-        if not snapshot["report"]["complete"]:
-            raise DeliveryReportError("Teslim tarihi belirlenemeyen işler var. Tam teslimat planı indirilemez.")
-        basis_parts = []
-        if snapshot.get("scenarioId"):
-            basis_parts.append(f"Kişisel taslak ({snapshot.get('scenarioName') or snapshot['scenarioId']} · sürüm {snapshot['scenarioRevision']})")
-        basis_parts.append("Geçici tahmin: Torna CNC bitişi + 3 takvim günü")
-        if payload.granularity == "daily":
-            basis_parts.append("Günlük görünüm")
-        elif payload.granularity == "weekly":
-            basis_parts.append("Haftalık görünüm")
-        basis_label = " · ".join(basis_parts)
-        content = build_delivery_plan(template_path, {**snapshot["report"]["payload"], "verification": {**{key: snapshot[key] for key in ["revision", "engineVersion", "calculationDate", "calculatedAt", "digest"]}, "basis": basis_label}})
-        # A file is certified against this accepted revision, never claimed live forever.
-        current = planning_state()
-        if not current or current["updatedAt"] != payload.expectedRevision:
-            raise DeliveryReportError("Dosya hazırlanırken plan değişti. Önizlemeyi yenileyin.", 409)
-        if payload.scenarioId is not None:
-            from .collaboration import get_scenario
-            latest_scenario = get_scenario(payload.scenarioId, user)
-            if latest_scenario.get("revision") != payload.scenarioRevision:
-                raise DeliveryReportError("Dosya hazırlanırken kişisel taslak değişti. Önizlemeyi yenileyin.", 409)
-    except DeliveryReportError as error:
-        raise HTTPException(status_code=error.status, detail=str(error)) from error
-    except DeliveryPlanError as error:
-        raise HTTPException(status_code=422, detail=str(error)) from error
-    prefix = "Teslimat_Plani_Taslak_CNC_3_Gun_" if payload.scenarioId else "Teslimat_Plani_CNC_3_Gun_"
     granularity_part = "Gunluk_" if payload.granularity == "daily" else ""
     filename = f"{prefix}{granularity_part}{payload.startDate}_{payload.endDate}.xlsx"
     return StreamingResponse(
