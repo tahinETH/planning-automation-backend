@@ -1,5 +1,14 @@
 [
   {
+    "id": "2026-12-16-ekran-bosluklari",
+    "title": "Ekranlarda tutarlı boşluklar",
+    "created_at": "2026-12-16T16:09:08Z",
+    "bullets": [
+      "Menü, form ve Ravi sohbetindeki boşluklar ortak bir düzene göre ayarlandı.",
+      "İlgili alanlar birbirine yakın durur. Ayrı gruplar arasında daha fazla boşluk vardır. Dar ekranda sayfa kenarları aynı hizadadır."
+    ]
+  },
+  {
     "id": "2026-12-16-piston-sevk-farki",
     "title": "Piston sevkinden sonra küçük farklar",
     "created_at": "2026-12-16T10:01:00Z",
