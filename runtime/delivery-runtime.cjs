@@ -3,41 +3,6 @@
 // scripts/delivery-runtime.ts
 var import_node_fs = require("node:fs");
 
-// lib/factory-time.ts
-var FACTORY_TIME_ZONE = "Europe/Istanbul";
-function factoryNowSerial(value = /* @__PURE__ */ new Date()) {
-  return (Date.parse(`${factoryDateTimeInput(value)}:00Z`) - Date.UTC(1899, 11, 30)) / 864e5;
-}
-function factoryDateParts(value) {
-  const parts = new Intl.DateTimeFormat("en-US", {
-    timeZone: FACTORY_TIME_ZONE,
-    year: "numeric",
-    month: "2-digit",
-    day: "2-digit"
-  }).formatToParts(value);
-  const part = (type) => Number(parts.find((item) => item.type === type)?.value ?? 0);
-  return { year: part("year"), month: part("month"), day: part("day") };
-}
-function factoryDateInput(value = /* @__PURE__ */ new Date()) {
-  const date = value instanceof Date ? value : new Date(value);
-  const { year, month, day } = factoryDateParts(date);
-  return `${String(year).padStart(4, "0")}-${String(month).padStart(2, "0")}-${String(day).padStart(2, "0")}`;
-}
-function factoryDateTimeInput(value = /* @__PURE__ */ new Date()) {
-  const date = value instanceof Date ? value : new Date(value);
-  const parts = new Intl.DateTimeFormat("en-US", {
-    timeZone: FACTORY_TIME_ZONE,
-    year: "numeric",
-    month: "2-digit",
-    day: "2-digit",
-    hour: "2-digit",
-    minute: "2-digit",
-    hourCycle: "h23"
-  }).formatToParts(date);
-  const part = (type) => parts.find((item) => item.type === type)?.value ?? "00";
-  return `${part("year")}-${part("month")}-${part("day")}T${part("hour")}:${part("minute")}`;
-}
-
 // lib/production-interruptions.ts
 function activeLotInterruptions(seed, lot) {
   return (seed.productionInterruptions ?? []).filter((item) => isProductionInterruption(item) && !item.completedAt && lot?.interruptionIds?.includes(item.id));
@@ -59,95 +24,10 @@ function hasProtectedProductionRemainder(seed, chargeId, interruptionId) {
   return Boolean(interruptionId && !records.some((item) => item.id === interruptionId));
 }
 
-// lib/filter-quality-calendar.ts
-var FILTER_QUALITY_RESOURCE = "CF-KALITE";
-function filterQualityReadyAt(seed, completed) {
-  if (!Number.isFinite(completed) || completed <= 0) throw new Error("Kalite bekleme ba\u015Flang\u0131c\u0131 ge\xE7ersiz.");
-  const fraction = completed - Math.floor(completed);
-  const resource = { id: FILTER_QUALITY_RESOURCE, shiftFactor: seed.filterQualityShifts ?? 1 };
-  for (let day = Math.floor(completed) + 1; day <= Math.floor(completed) + 3660; day++) {
-    if (machineDayCapacity(seed, resource, day).shifts > 0) return day + fraction;
-  }
-  throw new Error("Kalite bekleme takviminde a\xE7\u0131k \xE7al\u0131\u015Fma g\xFCn\xFC bulunamad\u0131.");
-}
-
 // lib/process-waits.ts
 function processWaitWorkdays(seed, process2) {
   const item = seed.processWaitSettings?.[process2];
   return item?.enabled ? item.workdays : 0;
-}
-
-// lib/flow-settings.ts
-function flowRule(seed, family, from, to) {
-  return seed.productionArea !== "cubuk-filtre" && seed.flowSettings?.enabled ? seed.flowSettings.rules.find((rule) => rule.active && rule.family === family && rule.from === from && rule.to === to) : void 0;
-}
-function addDepartmentWorkMinutes(seed, start, minutes) {
-  if (!minutes) return start;
-  const settings = seed.flowSettings;
-  const shiftHours = Math.max(1, Math.min(24, seed.setupSettings?.shiftHours ?? 8));
-  let cursor = start, remaining = minutes;
-  for (let guard = 0; guard < 36600; guard += 1) {
-    const day = Math.floor(cursor);
-    const sunday = new Date(Date.UTC(1899, 11, 30) + day * 864e5).getUTCDay() === 0;
-    const holiday = seed.holidays.find((item) => Math.floor(item.serial) === day);
-    const override = settings.shiftOverrides.find((item) => item.date === day);
-    const shifts = override?.shifts ?? (holiday ? holiday.workingShifts ?? 0 : sunday ? 0 : settings.defaultShifts);
-    const end = day + Math.min(24, shifts * shiftHours) / 24;
-    const available = Math.max(0, end - cursor) * 1440;
-    if (available + 1e-7 >= remaining) return cursor + remaining / 1440;
-    remaining -= available;
-    cursor = day + 1;
-  }
-  throw new Error("Piston b\xF6l\xFCm\xFC i\xE7in \xE7al\u0131\u015F\u0131labilir bekleme saati bulunamad\u0131. Vardiya ve Mesai Bilgileri\u2019ni kontrol edin.");
-}
-
-// lib/delivery-calendar.ts
-var EXCEL_EPOCH = Date.UTC(1899, 11, 30);
-var DAY_MS = 864e5;
-var TURNING_DELIVERY_LEAD_WORKDAYS = 4;
-function dayOfWeek(serial) {
-  return new Date(EXCEL_EPOCH + Math.floor(serial) * DAY_MS).getUTCDay();
-}
-function addDeliveryWorkdays(completionSerial, workdays) {
-  if (!Number.isFinite(completionSerial) || completionSerial <= 0) return completionSerial;
-  const fraction = completionSerial - Math.floor(completionSerial);
-  let serial = Math.floor(completionSerial);
-  let remaining = Math.max(0, Math.trunc(workdays));
-  while (remaining > 0) {
-    serial += 1;
-    if (dayOfWeek(serial) !== 0) remaining -= 1;
-  }
-  return serial + fraction;
-}
-function isFactoryWorkday(seed, serialValue) {
-  const serial = Math.floor(serialValue);
-  const addedShift = (seed.calendarEvents ?? []).some(
-    (event) => event.kind === "shift" && event.shiftCount > 0 && serial >= Math.floor(event.start) && serial <= Math.floor(event.end)
-  );
-  if (addedShift) return true;
-  const holiday = seed.holidays.find((item) => Math.floor(item.serial) === serial);
-  if (holiday) return (holiday.workingShifts ?? 0) > 0;
-  return dayOfWeek(serial) !== 0;
-}
-function addFactoryWorkdays(seed, startValue, workdaysValue) {
-  if (!Number.isFinite(startValue) || startValue <= 0) return startValue;
-  const workdays = Math.max(0, Math.trunc(workdaysValue));
-  if (!workdays) return startValue;
-  let serial = Math.floor(startValue);
-  let remaining = workdays;
-  while (remaining > 0) {
-    serial += 1;
-    if (isFactoryWorkday(seed, serial)) remaining -= 1;
-  }
-  return serial;
-}
-function turningDeliveryReadyAt(completionSerial) {
-  return addDeliveryWorkdays(completionSerial, TURNING_DELIVERY_LEAD_WORKDAYS);
-}
-function routedDeliveryReadyAt(seed, routeCompletionSerial, family, lastProcess = "gkm") {
-  const rule = family ? flowRule(seed, family, lastProcess, "delivery") : void 0;
-  if (rule?.mode === "static") return addDepartmentWorkMinutes(seed, routeCompletionSerial, rule.minutes);
-  return seed.productionArea === "cubuk-filtre" ? seed.monthlyCustomerDemand ? filterQualityReadyAt(seed, routeCompletionSerial) : routeCompletionSerial + 0.5 : addFactoryWorkdays(seed, routeCompletionSerial, processWaitWorkdays(seed, lastProcess));
 }
 
 // lib/shared-charge.ts
@@ -628,6 +508,30 @@ function processPlacementIdentities(seed, batchId, allowInheritance = true) {
   return identities;
 }
 
+// lib/flow-settings.ts
+function flowRule(seed, family, from, to) {
+  return seed.productionArea !== "cubuk-filtre" && seed.flowSettings?.enabled ? seed.flowSettings.rules.find((rule) => rule.active && rule.family === family && rule.from === from && rule.to === to) : void 0;
+}
+function addDepartmentWorkMinutes(seed, start, minutes) {
+  if (!minutes) return start;
+  const settings = seed.flowSettings;
+  const shiftHours = Math.max(1, Math.min(24, seed.setupSettings?.shiftHours ?? 8));
+  let cursor = start, remaining = minutes;
+  for (let guard = 0; guard < 36600; guard += 1) {
+    const day = Math.floor(cursor);
+    const sunday = new Date(Date.UTC(1899, 11, 30) + day * 864e5).getUTCDay() === 0;
+    const holiday = seed.holidays.find((item) => Math.floor(item.serial) === day);
+    const override = settings.shiftOverrides.find((item) => item.date === day);
+    const shifts = override?.shifts ?? (holiday ? holiday.workingShifts ?? 0 : sunday ? 0 : settings.defaultShifts);
+    const end = day + Math.min(24, shifts * shiftHours) / 24;
+    const available = Math.max(0, end - cursor) * 1440;
+    if (available + 1e-7 >= remaining) return cursor + remaining / 1440;
+    remaining -= available;
+    cursor = day + 1;
+  }
+  throw new Error("Piston b\xF6l\xFCm\xFC i\xE7in \xE7al\u0131\u015F\u0131labilir bekleme saati bulunamad\u0131. Vardiya ve Mesai Bilgileri\u2019ni kontrol edin.");
+}
+
 // lib/process-flow.ts
 function curve(seed, resource, start, end, setupHours, quantity2, capacityAt) {
   const windows = [];
@@ -723,6 +627,41 @@ function dynamicFlowTiming(seed, calendarSeed, resource, predecessor, requestedS
   return { ...schedule(left), targetEnd };
 }
 
+// lib/factory-time.ts
+var FACTORY_TIME_ZONE = "Europe/Istanbul";
+function factoryNowSerial(value = /* @__PURE__ */ new Date()) {
+  return (Date.parse(`${factoryDateTimeInput(value)}:00Z`) - Date.UTC(1899, 11, 30)) / 864e5;
+}
+function factoryDateParts(value) {
+  const parts = new Intl.DateTimeFormat("en-US", {
+    timeZone: FACTORY_TIME_ZONE,
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit"
+  }).formatToParts(value);
+  const part = (type) => Number(parts.find((item) => item.type === type)?.value ?? 0);
+  return { year: part("year"), month: part("month"), day: part("day") };
+}
+function factoryDateInput(value = /* @__PURE__ */ new Date()) {
+  const date = value instanceof Date ? value : new Date(value);
+  const { year, month, day } = factoryDateParts(date);
+  return `${String(year).padStart(4, "0")}-${String(month).padStart(2, "0")}-${String(day).padStart(2, "0")}`;
+}
+function factoryDateTimeInput(value = /* @__PURE__ */ new Date()) {
+  const date = value instanceof Date ? value : new Date(value);
+  const parts = new Intl.DateTimeFormat("en-US", {
+    timeZone: FACTORY_TIME_ZONE,
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+    hour: "2-digit",
+    minute: "2-digit",
+    hourCycle: "h23"
+  }).formatToParts(date);
+  const part = (type) => parts.find((item) => item.type === type)?.value ?? "00";
+  return `${part("year")}-${part("month")}-${part("day")}T${part("hour")}:${part("minute")}`;
+}
+
 // lib/turning-queue-identity.ts
 function reconcileTurningQueue(seed, batches) {
   const inspected = inspectTurningQueue(seed, batches);
@@ -809,6 +748,67 @@ function processLabel(process2) {
 
 // lib/process-completion-time.ts
 var SERIAL_EPOCH = Date.UTC(1899, 11, 30);
+
+// lib/filter-quality-calendar.ts
+var FILTER_QUALITY_RESOURCE = "CF-KALITE";
+function filterQualityReadyAt(seed, completed) {
+  if (!Number.isFinite(completed) || completed <= 0) throw new Error("Kalite bekleme ba\u015Flang\u0131c\u0131 ge\xE7ersiz.");
+  const fraction = completed - Math.floor(completed);
+  const resource = { id: FILTER_QUALITY_RESOURCE, shiftFactor: seed.filterQualityShifts ?? 1 };
+  for (let day = Math.floor(completed) + 1; day <= Math.floor(completed) + 3660; day++) {
+    if (machineDayCapacity(seed, resource, day).shifts > 0) return day + fraction;
+  }
+  throw new Error("Kalite bekleme takviminde a\xE7\u0131k \xE7al\u0131\u015Fma g\xFCn\xFC bulunamad\u0131.");
+}
+
+// lib/delivery-calendar.ts
+var EXCEL_EPOCH = Date.UTC(1899, 11, 30);
+var DAY_MS = 864e5;
+var TURNING_DELIVERY_LEAD_WORKDAYS = 4;
+function dayOfWeek(serial) {
+  return new Date(EXCEL_EPOCH + Math.floor(serial) * DAY_MS).getUTCDay();
+}
+function addDeliveryWorkdays(completionSerial, workdays) {
+  if (!Number.isFinite(completionSerial) || completionSerial <= 0) return completionSerial;
+  const fraction = completionSerial - Math.floor(completionSerial);
+  let serial = Math.floor(completionSerial);
+  let remaining = Math.max(0, Math.trunc(workdays));
+  while (remaining > 0) {
+    serial += 1;
+    if (dayOfWeek(serial) !== 0) remaining -= 1;
+  }
+  return serial + fraction;
+}
+function isFactoryWorkday(seed, serialValue) {
+  const serial = Math.floor(serialValue);
+  const addedShift = (seed.calendarEvents ?? []).some(
+    (event) => event.kind === "shift" && event.shiftCount > 0 && serial >= Math.floor(event.start) && serial <= Math.floor(event.end)
+  );
+  if (addedShift) return true;
+  const holiday = seed.holidays.find((item) => Math.floor(item.serial) === serial);
+  if (holiday) return (holiday.workingShifts ?? 0) > 0;
+  return dayOfWeek(serial) !== 0;
+}
+function addFactoryWorkdays(seed, startValue, workdaysValue) {
+  if (!Number.isFinite(startValue) || startValue <= 0) return startValue;
+  const workdays = Math.max(0, Math.trunc(workdaysValue));
+  if (!workdays) return startValue;
+  let serial = Math.floor(startValue);
+  let remaining = workdays;
+  while (remaining > 0) {
+    serial += 1;
+    if (isFactoryWorkday(seed, serial)) remaining -= 1;
+  }
+  return serial;
+}
+function turningDeliveryReadyAt(completionSerial) {
+  return addDeliveryWorkdays(completionSerial, TURNING_DELIVERY_LEAD_WORKDAYS);
+}
+function routedDeliveryReadyAt(seed, routeCompletionSerial, family, lastProcess = "gkm") {
+  const rule = family ? flowRule(seed, family, lastProcess, "delivery") : void 0;
+  if (rule?.mode === "static") return addDepartmentWorkMinutes(seed, routeCompletionSerial, rule.minutes);
+  return seed.productionArea === "cubuk-filtre" ? seed.monthlyCustomerDemand ? filterQualityReadyAt(seed, routeCompletionSerial) : routeCompletionSerial + 0.5 : addFactoryWorkdays(seed, routeCompletionSerial, processWaitWorkdays(seed, lastProcess));
+}
 
 // lib/wip-ledger.ts
 var terminalStages = /* @__PURE__ */ new Set(["delivered", "scrapped"]);
@@ -2194,106 +2194,6 @@ function buildDownstreamProcessPlan(seed, result, includeInterruptedCandidates =
   return plan;
 }
 
-// lib/delivery-readiness.ts
-function datedEvents(seed, result, processPlan) {
-  const representedBatchIds = /* @__PURE__ */ new Set([
-    ...processPlan.jobs.filter((job) => job.source === "turning-plan" && Boolean(seed.processMasterData)).map((job) => job.batchId),
-    ...(seed.wipLots ?? []).map((lot) => lot.sourceBatchId).filter(Boolean)
-  ]);
-  const representedLotIds = new Set(processPlan.jobs.filter((job) => job.source === "wip" && job.deliveryReadyAt > 0).map((job) => job.batchId));
-  const filterQuantities = seed.productionArea === "cubuk-filtre" ? new Map(filterCommittedSupply(seed, result.batches).map((row) => [row.id, row.quantity])) : void 0;
-  const routed = processPlan.jobs.filter((job) => {
-    const lot = seed.wipLots?.find((item) => item.id === job.wipLotId);
-    return !lot || lot.stage !== "on-hold" && lot.stage !== "unclassified";
-  }).filter((job) => job.quantity > 0 && job.deliveryReadyAt > 0 && (Boolean(processMasterDataForProduct(seed.processMasterData, job.product)?.route) || job.operations.some((operation) => operation.process === "gkm") || (seed.wipLots ?? []).some((lot) => lot.id === job.wipLotId && lot.stage === "delivery-ready"))).map((job) => ({ id: `route:${job.batchId}`, product: job.product.toUpperCase(), quantity: filterQuantities?.get(job.source === "wip" ? `wip:${job.wipLotId}` : job.source === "current-turning" ? `current:${job.turningMachineId}` : `batch:${job.batchId}`) ?? filterSupplyGoodPieces(seed, job.product, job.quantity, Boolean(seed.wipLots?.find((lot) => lot.id === job.wipLotId && lot.stage === "delivery-ready"))), readyAt: job.deliveryReadyAt, source: "routed", routeSource: job.source, wipLotId: job.wipLotId }));
-  const fallbackBatches = result.batches.filter((batch) => !seed.processMasterData && batch.status === "planned" && !hasActiveProductionInterruption(seed, batch.id, batch.interruptionId) && batch.quantity > 0 && batch.end > 0 && !representedBatchIds.has(batch.id)).map((batch) => ({ id: `batch:${batch.id}`, product: batch.product.toUpperCase(), quantity: filterTurningGoodPieces(seed, batch.product, batch.quantity), readyAt: turningDeliveryReadyAt(batch.end), source: "turning-fallback" }));
-  const fallbackReadyWip = (seed.wipLots ?? []).filter((lot) => !seed.processMasterData && lot.stage === "delivery-ready" && lot.availableQuantity > 0 && lot.readyAt > 0 && !representedLotIds.has(lot.id)).map((lot) => ({ id: `wip:${lot.id}`, product: lot.product.toUpperCase(), quantity: lot.availableQuantity, readyAt: lot.readyAt, source: "wip-fallback" }));
-  return [...routed, ...fallbackBatches, ...fallbackReadyWip].filter((event) => Number.isFinite(event.readyAt) && event.readyAt > 0).sort((left, right) => left.readyAt - right.readyAt || left.id.localeCompare(right.id));
-}
-function buildDeliveryReadinessEvents(seed, result, plan = buildDownstreamProcessPlan(seed, result)) {
-  return datedEvents(seed, result, plan);
-}
-function pendingTurningStarts(seed, result, snapshot) {
-  const pending = /* @__PURE__ */ new Map();
-  if (seed.productionArea === "cubuk-filtre" || snapshot?.area !== "torna" || !Number.isFinite(Date.parse(snapshot.capturedAt))) return pending;
-  const observedAt = factoryNowSerial(snapshot.capturedAt);
-  const key = (workOrder, product) => JSON.stringify([workOrder.trim(), product.trim().toUpperCase()]);
-  const orders = /* @__PURE__ */ new Map();
-  for (const order of snapshot.workOrders) {
-    const id = key(order.uretimNo, order.product);
-    orders.set(id, orders.has(id) ? null : order);
-  }
-  for (const batch of result.batches) {
-    if (batch.status !== "planned" || !batch.workOrder?.trim() || batch.interruptionId || !(batch.start > 0 && batch.start < observedAt)) continue;
-    const order = orders.get(key(batch.workOrder, batch.product));
-    if (order?.currentStage === "not-started" && order.turningProducedQty === 0 && !order.turningLastRunAt && !order.turningGoodQty && !order.turningTotalProducedQty && !order.turningScrapQty) {
-      pending.set(batch.id, batch.machineId);
-    }
-  }
-  return pending;
-}
-function buildDeliveryReadinessProjection(seed, result, snapshot, planned = result) {
-  const plan = buildDownstreamProcessPlan(seed, result);
-  const pending = pendingTurningStarts(seed, planned, snapshot);
-  const events = datedEvents(seed, result, plan).filter((event) => {
-    if (event.routeSource !== "turning-plan" && event.source !== "turning-fallback") return true;
-    return !pending.has(event.id.slice(event.id.indexOf(":") + 1));
-  });
-  const subjects = /* @__PURE__ */ new Map();
-  const put = (subject) => {
-    if (!Number.isSafeInteger(subject.quantity) || subject.quantity < 0) throw new Error(`${subject.product} i\xE7in teslimat miktar\u0131 ge\xE7ersiz.`);
-    if (subject.quantity > 0) subjects.set(subject.id, subject);
-  };
-  const scheduledOpeningByKey = /* @__PURE__ */ new Map();
-  for (const job of plan.jobs) {
-    put({ id: job.batchId, product: job.product, quantity: job.quantity, workOrder: job.workOrder, source: job.source });
-    if (job.stockOpeningGroupId) {
-      const key = `${job.stockOpeningGroupId}:${job.product.trim().toUpperCase()}`;
-      scheduledOpeningByKey.set(key, (scheduledOpeningByKey.get(key) ?? 0) + job.quantity);
-    }
-  }
-  for (const row of seed.processStockSettings?.opening ?? []) {
-    if (row.quantity <= 0) continue;
-    const key = `${row.groupId}:${row.product.trim().toUpperCase()}`;
-    const remainder = Math.max(0, row.quantity - (scheduledOpeningByKey.get(key) ?? 0));
-    if (remainder > 0) put({ id: `stock-count:${row.groupId}:${row.product}`, product: row.product, quantity: remainder, workOrder: "Grup say\u0131m\u0131 \xB7 kesin proses konumu gerekli", source: "wip" });
-  }
-  const lots = seed.wipLots ?? [];
-  for (const lot of lots.filter((lot2) => lot2.availableQuantity > 0 && lot2.stage !== "delivered" && lot2.stage !== "scrapped")) {
-    put({ id: lot.id, product: lot.product, quantity: lot.availableQuantity, workOrder: lot.workOrder ?? "", source: "wip" });
-  }
-  for (const machine of seed.machines.filter((m) => m.currentJob.product && m.currentJob.quantity > 0)) {
-    put({ id: `current:${machine.id}`, product: machine.currentJob.product, quantity: machine.currentJob.quantity, workOrder: machine.currentJob.workOrder ?? "", source: "current-turning" });
-  }
-  for (const batch of result.batches.filter((b) => b.status === "planned" && b.quantity > 0)) {
-    if (!batch.interruptionId && lots.some((lot) => lot.sourceBatchId === batch.id)) continue;
-    put({ id: batch.id, product: batch.product, quantity: batch.quantity, workOrder: batch.workOrder ?? "", source: "turning-plan" });
-  }
-  if (seed.monthlyCustomerDemand) for (const entry of semiFinishedProduction(seed)) {
-    const linked = lots.filter((l) => l.sourceHistoryEntryId === entry.id && l.stage !== "delivered" && l.stage !== "scrapped").reduce((sum, l) => sum + l.availableQuantity, 0);
-    if (entry.completedQuantity > linked) put({ id: `history:${entry.id}`, product: entry.product, quantity: entry.completedQuantity - linked, workOrder: entry.workOrder, source: "wip" });
-  }
-  const datedIds = new Set(events.map((e) => e.id.replace(/^(route|batch|wip):/, "")));
-  const undated = [...subjects.values()].filter((s) => !datedIds.has(s.id)).map((subject) => {
-    const job = plan.jobs.find((j) => j.batchId === subject.id);
-    const warnings = plan.warnings.filter((w) => w.batchId === subject.id || !w.batchId && w.product === subject.product);
-    const machine = subject.source === "turning-plan" && pending.get(subject.id);
-    const reasons = machine ? [{ code: "cpm-turning-not-started", message: machine + " i\xE7in planlanan ba\u015Flang\u0131\xE7 ge\xE7ti. CPM\u2019de Torna ba\u015Flamad\u0131. Tezg\xE2h\u0131 kontrol edin ve ba\u015Flang\u0131c\u0131 do\u011Frulay\u0131n." }] : subject.id.startsWith("stock-count:") ? [{ code: "stock-position", message: "Grup say\u0131m\u0131 miktar\u0131 korur; sevkiyat tarihi i\xE7in kesin proses konumu ve \u015Farj kayd\u0131 gerekir." }] : job?.readinessIssues?.length ? job.readinessIssues : warnings.length ? warnings.map((w) => ({ code: w.code, message: w.message })) : [{ code: "missing-schedule", message: "Rota tamamlanmad\u0131; proses, kabul veya kapasite bekleniyor." }];
-    const forecast = subject.source === "turning-plan" || subject.source === "current-turning" ? filterTurningGoodPieces : filterSupplyGoodPieces;
-    return { ...subject, quantity: forecast(seed, subject.product, subject.quantity, Boolean(lots.find((lot) => lot.id === subject.id && lot.stage === "delivery-ready")) || subject.id.startsWith("stock-count:warehouse:")), product: subject.product.trim().toUpperCase(), reasons };
-  });
-  return { events, undated, undatedQuantity: undated.reduce((sum, row) => sum + row.quantity, 0) };
-}
-function deliveryReadyQuantityByDate(seed, result, product, serial) {
-  return deliveryReadyQuantityFromEvents(seed, buildDeliveryReadinessEvents(seed, result), product, serial);
-}
-function deliveryReadyQuantityFromEvents(seed, events, product, serial) {
-  const code2 = product.trim().toUpperCase();
-  const dueDay = Math.floor(serial);
-  const openingStock = seed.customerDemand ? 0 : Math.max(0, seed.openingStock?.[code2] ?? 0);
-  return openingStock + events.filter((event) => event.product === code2 && Math.floor(event.readyAt) <= dueDay).reduce((sum, event) => sum + event.quantity, 0);
-}
-
 // data/product-setup-families.json
 var product_setup_families_default = {
   "center-pin": [
@@ -2377,6 +2277,332 @@ function catalogProductSetupFamily(productCode) {
 }
 function resolvedProductSetupFamily(productCode, storedFamily) {
   return normalizeProductSetupFamily(storedFamily) ?? catalogProductSetupFamily(productCode);
+}
+
+// lib/cpm-provenance.ts
+var VALID_SOURCES = /* @__PURE__ */ new Set(["cpm-auto", "cpm-assisted", "manual"]);
+function isValidScalar(value) {
+  if (typeof value === "number") return Number.isFinite(value);
+  if (typeof value === "string") return value.length <= 200;
+  return false;
+}
+function isValidTimestamp(value) {
+  return typeof value === "string" && value.length > 0 && value.length <= 64 && Number.isFinite(Date.parse(value));
+}
+function cleanOptionalText(value, maxLen) {
+  if (value === void 0) return void 0;
+  if (typeof value !== "string" || value.length > maxLen) {
+    throw new Error("CPM kaynak metni ge\xE7ersiz.");
+  }
+  return value;
+}
+function validateCpmFieldProvenance(value) {
+  if (!value || typeof value !== "object" || Array.isArray(value)) {
+    throw new Error("CPM kaynak bilgisi ge\xE7ersiz.");
+  }
+  const obj = value;
+  const allowedKeys = /* @__PURE__ */ new Set(["source", "cpmCapturedAt", "cpmValue", "manualEditedAt", "manualEditedBy", "previousManualEntry"]);
+  for (const key of Object.keys(obj)) {
+    if (!allowedKeys.has(key)) throw new Error("CPM kaynak bilgisinde beklenmeyen alan var.");
+  }
+  if (typeof obj.source !== "string" || !VALID_SOURCES.has(obj.source)) {
+    throw new Error("CPM kaynak t\xFCr\xFC ge\xE7ersiz.");
+  }
+  if (obj.cpmCapturedAt !== void 0 && !isValidTimestamp(obj.cpmCapturedAt)) {
+    throw new Error("CPM okuma zaman\u0131 ge\xE7ersiz.");
+  }
+  if (obj.cpmValue !== void 0 && !isValidScalar(obj.cpmValue)) {
+    throw new Error("CPM kaynak de\u011Feri ge\xE7ersiz.");
+  }
+  if (obj.manualEditedAt !== void 0 && !isValidTimestamp(obj.manualEditedAt)) {
+    throw new Error("Manuel d\xFCzenleme zaman\u0131 ge\xE7ersiz.");
+  }
+  const manualEditedBy = cleanOptionalText(obj.manualEditedBy, 120);
+  let previousManualEntry;
+  if (obj.previousManualEntry !== void 0) {
+    const prev = obj.previousManualEntry;
+    if (!prev || typeof prev !== "object" || Array.isArray(prev)) {
+      throw new Error("\xD6nceki manuel giri\u015F bilgisi ge\xE7ersiz.");
+    }
+    const prevObj = prev;
+    const prevAllowed = /* @__PURE__ */ new Set(["value", "enteredAt", "enteredBy", "note", "supersededAt"]);
+    for (const key of Object.keys(prevObj)) {
+      if (!prevAllowed.has(key)) throw new Error("\xD6nceki manuel giri\u015F bilgisinde beklenmeyen alan var.");
+    }
+    if (!isValidScalar(prevObj.value) || !isValidTimestamp(prevObj.enteredAt)) {
+      throw new Error("\xD6nceki manuel giri\u015F de\u011Feri veya zaman\u0131 ge\xE7ersiz.");
+    }
+    if (prevObj.supersededAt !== void 0 && !isValidTimestamp(prevObj.supersededAt)) {
+      throw new Error("\xD6nceki manuel giri\u015F de\u011Fi\u015Fim zaman\u0131 ge\xE7ersiz.");
+    }
+    previousManualEntry = {
+      value: prevObj.value,
+      enteredAt: prevObj.enteredAt,
+      ...cleanOptionalText(prevObj.enteredBy, 120) !== void 0 ? { enteredBy: prevObj.enteredBy } : {},
+      ...cleanOptionalText(prevObj.note, 200) !== void 0 ? { note: prevObj.note } : {},
+      ...prevObj.supersededAt !== void 0 ? { supersededAt: prevObj.supersededAt } : {}
+    };
+  }
+  return {
+    source: obj.source,
+    ...obj.cpmCapturedAt !== void 0 ? { cpmCapturedAt: obj.cpmCapturedAt } : {},
+    ...obj.cpmValue !== void 0 ? { cpmValue: obj.cpmValue } : {},
+    ...obj.manualEditedAt !== void 0 ? { manualEditedAt: obj.manualEditedAt } : {},
+    ...manualEditedBy !== void 0 ? { manualEditedBy } : {},
+    ...previousManualEntry !== void 0 ? { previousManualEntry } : {}
+  };
+}
+
+// lib/process-stock.ts
+function stockGroups(area) {
+  return area === "cubuk-filtre" ? [
+    { id: "form-front", label: "Form Ta\u015Flama \xF6n\xFCnde \xB7 Torna + \xC7ap Ta\u015Flama", nextProcesses: ["turning", "gtm", "diameter-grinding", "form-grinding"], min: 102199, max: 199953 },
+    { id: "mill-front", label: "Freze \xF6n\xFC \xB7 Form Ta\u015Flama + \xD6l\xE7me", nextProcesses: ["measuring", "milling"], min: 13331, max: 44434 },
+    { id: "visual-front", label: "Is\u0131l \u0130\u015Flem + G\xF6z Kontrol\xFC", nextProcesses: ["final-inspection", "filter-visual"], min: 84425, max: 124415 },
+    { id: "warehouse", label: "Ambar + BB", nextProcesses: [], min: 112600, max: 284760 }
+  ] : [
+    { id: "turning-end", label: "Torna sonu", nextProcesses: ["drilling"], min: 7372, max: 20412 },
+    { id: "drilling-end", label: "TBT sonu", nextProcesses: ["deburring"], min: 5671, max: 11340 },
+    { id: "visual-front", label: "GK \xF6n\xFC", nextProcesses: ["gkm"], min: 5671, max: 14742 },
+    { id: "warehouse", label: "Ambar + Konsinye", nextProcesses: [], min: 56702, max: 113402 }
+  ];
+}
+function validateProcessStockSettings(value, area) {
+  const fail2 = () => {
+    throw new Error("Stok ayarlar\u0131n\u0131 kontrol edin: adetler tam say\u0131, min \u2264 max ve \u0131skarta %0\u2013100 olmal\u0131d\u0131r.");
+  };
+  const groups = new Set(stockGroups(area).map((group) => group.id));
+  if (!value || value.version !== 1 || !Array.isArray(value.limits) || !Array.isArray(value.scrap) || !Array.isArray(value.opening) || value.scrap.length > 1e3 || value.opening.length > 1e3) return fail2();
+  const keys = /* @__PURE__ */ new Set();
+  for (const row of value.limits) {
+    if (!row || !groups.has(row.groupId) || keys.has(row.groupId) || ![row.min, row.max].every((n) => Number.isSafeInteger(n) && n >= 0) || row.min > row.max) return fail2();
+    keys.add(row.groupId);
+  }
+  if (keys.size !== groups.size) return fail2();
+  keys.clear();
+  for (const row of value.scrap) {
+    if (!row) return fail2();
+    const key = `${row.groupId}:${row.product}`;
+    if (!row || !groups.has(row.groupId) || typeof row.product !== "string" || !/^[A-Z0-9][A-Z0-9._/-]{1,63}$/.test(row.product) || keys.has(key) || !Number.isFinite(row.percent) || row.percent < 0 || row.percent > 100) return fail2();
+    keys.add(key);
+  }
+  keys.clear();
+  for (const row of value.opening) {
+    if (!row) return fail2();
+    const key = `${row.groupId}:${row.product}`;
+    if (!row || !groups.has(row.groupId) || typeof row.product !== "string" || !/^[A-Z0-9][A-Z0-9._/-]{1,63}$/.test(row.product) || keys.has(key) || !Number.isSafeInteger(row.quantity) || row.quantity < 0) return fail2();
+    keys.add(key);
+  }
+  if (value.opening.some((row) => row.quantity > 0) && (!/^\d{4}-\d{2}-\d{2}$/.test(value.openingDate) || !Number.isFinite(Date.parse(value.openingDate)) || new Date(value.openingDate).toISOString().slice(0, 10) !== value.openingDate)) return fail2();
+  if (value.cpmReconciledAt !== void 0 && (typeof value.cpmReconciledAt !== "string" || value.cpmReconciledAt.length === 0 || value.cpmReconciledAt.length > 64 || !Number.isFinite(Date.parse(value.cpmReconciledAt)) || !/(?:Z|[+-]\d{2}:?\d{2})$/i.test(value.cpmReconciledAt))) {
+    throw new Error("CPM stok uzla\u015Ft\u0131rma zaman\u0131 ge\xE7ersiz.");
+  }
+  if (value.openingProvenance !== void 0) {
+    if (!value.openingProvenance || typeof value.openingProvenance !== "object" || Array.isArray(value.openingProvenance)) {
+      throw new Error("Stok kaynak bilgisi ge\xE7ersiz.");
+    }
+    const entries = Object.entries(value.openingProvenance);
+    if (entries.length > 2e3) throw new Error("Stok kaynak bilgisi ge\xE7ersiz.");
+    for (const [key, prov] of entries) {
+      const sep = key.indexOf(":");
+      if (sep <= 0) throw new Error("Stok kaynak anahtar\u0131 ge\xE7ersiz.");
+      const groupId = key.slice(0, sep);
+      const product = key.slice(sep + 1);
+      if (!groups.has(groupId) || !/^[A-Z0-9][A-Z0-9._/-]{1,63}$/.test(product)) {
+        throw new Error("Stok kaynak grubu / \xFCr\xFCn\xFC ge\xE7ersiz.");
+      }
+      validateCpmFieldProvenance(prov);
+    }
+  }
+  return structuredClone(value);
+}
+
+// lib/cpm.ts
+function receiptKey(wo, product) {
+  return JSON.stringify([(wo ?? "").trim(), product.trim().toUpperCase()]);
+}
+function conflictingReceiptKeys(workOrders) {
+  const owners = /* @__PURE__ */ new Map();
+  const orders = /* @__PURE__ */ new Set();
+  const conflicts = /* @__PURE__ */ new Set();
+  for (const wo of workOrders) {
+    const id = receiptKey(wo.uretimNo, wo.product);
+    if (orders.has(id)) conflicts.add(id);
+    orders.add(id);
+    for (const line of wo.warehouse145hDocuments ?? []) {
+      const prior = owners.get(line.lineId?.trim());
+      if (prior && prior !== id) {
+        conflicts.add(prior);
+        conflicts.add(id);
+      }
+      owners.set(line.lineId?.trim(), id);
+    }
+  }
+  return conflicts;
+}
+function warehouse145hEvidence(wo, capturedAt) {
+  const docs = wo?.warehouse145hDocuments;
+  const review = { status: "review", quantity: null, lines: [] };
+  if (wo?.warehouse145hStatus === "schema-mismatch") return { ...review, status: "schema-mismatch" };
+  if (wo?.warehouse145hStatus === "review" || wo?.otherStockMovements?.some((m) => m.source.trim().toUpperCase() === "145H")) return review;
+  if (wo?.warehouse145hStatus !== "read" || !docs) return { ...review, status: "unavailable" };
+  if (!docs.length) return { status: "empty", quantity: 0, lines: [] };
+  if (!Number.isFinite(Date.parse(capturedAt)) || docs.length > 64) return review;
+  const unique3 = /* @__PURE__ */ new Map();
+  for (const doc of docs) {
+    const date = doc.documentAt;
+    const day = date?.slice(0, 10);
+    const ms = Date.parse(date?.length === 10 ? date + "T00:00:00+03:00" : date);
+    if (!doc.source?.trim() || doc.source.trim().toUpperCase() === "145H" || doc.cancellationCode !== "0" || !doc.lineId?.trim() || doc.destination !== "145H" || !doc.trace?.trim() || !doc.product?.trim() || doc.trace.trim() !== wo.uretimNo.trim() || doc.product.trim().toUpperCase() !== wo.product.trim().toUpperCase() || !Number.isSafeInteger(doc.quantity) || !doc.quantity || Math.abs(doc.quantity) > 1e9 || !/^\d{4}-\d{2}-\d{2}(?:T\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?(?:Z|[+-]\d{2}:\d{2}))?$/.test(date) || !Number.isFinite(ms) || ms > Date.parse(capturedAt) || !Number.isFinite(Date.parse(day)) || new Date(day).toISOString().slice(0, 10) !== day) return review;
+    const key = doc.lineId.trim();
+    const existing = unique3.get(key);
+    if (existing && (existing.source !== doc.source || existing.documentAt !== date || existing.quantity !== doc.quantity)) return review;
+    unique3.set(key, doc);
+  }
+  const lines = [...unique3.values()].sort((a, b) => a.documentAt.localeCompare(b.documentAt));
+  const quantity2 = lines.reduce((sum, doc) => sum + doc.quantity, 0);
+  return { status: lines.some((d) => d.quantity < 0) ? "review" : "confirmed", quantity: quantity2, lines };
+}
+var CPM_EFFECTIVE_SHIFT_SECONDS = 25200 * 0.85;
+
+// lib/production-archive.ts
+function closedShipmentDifferences(seed, snapshot) {
+  const closed = /* @__PURE__ */ new Map();
+  if ((seed.productionArea ?? "torna") !== "torna" || snapshot?.area !== "torna" || !Number.isFinite(Date.parse(snapshot.capturedAt))) return closed;
+  const at = factoryNowSerial(snapshot.capturedAt);
+  const conflicts = conflictingReceiptKeys(snapshot.workOrders);
+  const orders = new Map(snapshot.workOrders.map((o) => [receiptKey(o.uretimNo, o.product), o]));
+  const groups = /* @__PURE__ */ new Map();
+  for (const lot of seed.wipLots ?? []) {
+    if (!lot.workOrder?.trim() || lot.availableQuantity === 0 || ["delivered", "scrapped"].includes(lot.stage)) continue;
+    const key = receiptKey(lot.workOrder, lot.product);
+    const group = groups.get(key) ?? [];
+    group.push(lot);
+    groups.set(key, group);
+  }
+  for (const [key, lots] of groups) {
+    const order = orders.get(key);
+    if (!order || conflicts.has(key)) continue;
+    const stages = order.stages?.filter((s) => s.workCenterCode === "290");
+    const good = stages?.length === 1 ? stages[0].goodQty : void 0;
+    if (!good || !Number.isSafeInteger(good) || good <= 0) continue;
+    const proof = warehouse145hEvidence(order, snapshot.capturedAt);
+    const shipped = proof.quantity;
+    if (proof.status !== "confirmed" || !shipped || shipped > good || shipped * 100 < good * 95) continue;
+    const wo = order.uretimNo.trim();
+    if (seed.machines.some((m) => m.currentJob.quantity > 0 && m.currentJob.workOrder?.trim() === wo) || seed.manualBatches?.some((b) => b.workOrder?.trim() === wo && (b.status === "planned" || b.locked || b.routeCommitted))) continue;
+    if (lots.some((lot) => !Number.isSafeInteger(lot.availableQuantity) || lot.availableQuantity <= 0 || lot.sharedCharge || !Number.isFinite(lot.readyAt) || lot.readyAt > at || activeLotInterruptions(seed, lot).length || seed.processCurrentJobs?.some((j) => j.wipLotId === lot.id) || seed.processOperationOverrides?.some((o) => o.batchId === lot.id) || !(lot.stage === "delivery-ready" || lot.stage === "on-hold" && lot.cpmBalanceReview))) continue;
+    if (lots.length > 1 && (!lots[0].sourceHistoryEntryId || lots.some((l) => l.sourceHistoryEntryId !== lots[0].sourceHistoryEntryId) || new Set(lots.map((l) => l.stage)).size !== lots.length)) continue;
+    const ready = lots.find((l) => l.stage === "delivery-ready")?.availableQuantity ?? 0;
+    const held = lots.find((l) => l.stage === "on-hold")?.availableQuantity ?? 0;
+    if (ready + held >= 200) continue;
+    const difference = { shipped, good, ready, held };
+    for (const lot of lots) closed.set(lot.id, difference);
+  }
+  return closed;
+}
+
+// lib/delivery-readiness.ts
+function datedEvents(seed, result, processPlan) {
+  const representedBatchIds = /* @__PURE__ */ new Set([
+    ...processPlan.jobs.filter((job) => job.source === "turning-plan" && Boolean(seed.processMasterData)).map((job) => job.batchId),
+    ...(seed.wipLots ?? []).map((lot) => lot.sourceBatchId).filter(Boolean)
+  ]);
+  const representedLotIds = new Set(processPlan.jobs.filter((job) => job.source === "wip" && job.deliveryReadyAt > 0).map((job) => job.batchId));
+  const filterQuantities = seed.productionArea === "cubuk-filtre" ? new Map(filterCommittedSupply(seed, result.batches).map((row) => [row.id, row.quantity])) : void 0;
+  const routed = processPlan.jobs.filter((job) => {
+    const lot = seed.wipLots?.find((item) => item.id === job.wipLotId);
+    return !lot || lot.stage !== "on-hold" && lot.stage !== "unclassified";
+  }).filter((job) => job.quantity > 0 && job.deliveryReadyAt > 0 && (Boolean(processMasterDataForProduct(seed.processMasterData, job.product)?.route) || job.operations.some((operation) => operation.process === "gkm") || (seed.wipLots ?? []).some((lot) => lot.id === job.wipLotId && lot.stage === "delivery-ready"))).map((job) => ({ id: `route:${job.batchId}`, product: job.product.toUpperCase(), quantity: filterQuantities?.get(job.source === "wip" ? `wip:${job.wipLotId}` : job.source === "current-turning" ? `current:${job.turningMachineId}` : `batch:${job.batchId}`) ?? filterSupplyGoodPieces(seed, job.product, job.quantity, Boolean(seed.wipLots?.find((lot) => lot.id === job.wipLotId && lot.stage === "delivery-ready"))), readyAt: job.deliveryReadyAt, source: "routed", routeSource: job.source, wipLotId: job.wipLotId }));
+  const fallbackBatches = result.batches.filter((batch) => !seed.processMasterData && batch.status === "planned" && !hasActiveProductionInterruption(seed, batch.id, batch.interruptionId) && batch.quantity > 0 && batch.end > 0 && !representedBatchIds.has(batch.id)).map((batch) => ({ id: `batch:${batch.id}`, product: batch.product.toUpperCase(), quantity: filterTurningGoodPieces(seed, batch.product, batch.quantity), readyAt: turningDeliveryReadyAt(batch.end), source: "turning-fallback" }));
+  const fallbackReadyWip = (seed.wipLots ?? []).filter((lot) => !seed.processMasterData && lot.stage === "delivery-ready" && lot.availableQuantity > 0 && lot.readyAt > 0 && !representedLotIds.has(lot.id)).map((lot) => ({ id: `wip:${lot.id}`, product: lot.product.toUpperCase(), quantity: lot.availableQuantity, readyAt: lot.readyAt, source: "wip-fallback" }));
+  return [...routed, ...fallbackBatches, ...fallbackReadyWip].filter((event) => Number.isFinite(event.readyAt) && event.readyAt > 0).sort((left, right) => left.readyAt - right.readyAt || left.id.localeCompare(right.id));
+}
+function buildDeliveryReadinessEvents(seed, result, plan = buildDownstreamProcessPlan(seed, result)) {
+  return datedEvents(seed, result, plan);
+}
+function pendingTurningStarts(seed, result, snapshot) {
+  const pending = /* @__PURE__ */ new Map();
+  if (seed.productionArea === "cubuk-filtre" || snapshot?.area !== "torna" || !Number.isFinite(Date.parse(snapshot.capturedAt))) return pending;
+  const observedAt = factoryNowSerial(snapshot.capturedAt);
+  const key = (workOrder, product) => JSON.stringify([workOrder.trim(), product.trim().toUpperCase()]);
+  const orders = /* @__PURE__ */ new Map();
+  for (const order of snapshot.workOrders) {
+    const id = key(order.uretimNo, order.product);
+    orders.set(id, orders.has(id) ? null : order);
+  }
+  for (const batch of result.batches) {
+    if (batch.status !== "planned" || !batch.workOrder?.trim() || batch.interruptionId || !(batch.start > 0 && batch.start < observedAt)) continue;
+    const order = orders.get(key(batch.workOrder, batch.product));
+    if (order?.currentStage === "not-started" && order.turningProducedQty === 0 && !order.turningLastRunAt && !order.turningGoodQty && !order.turningTotalProducedQty && !order.turningScrapQty) {
+      pending.set(batch.id, batch.machineId);
+    }
+  }
+  return pending;
+}
+function buildDeliveryReadinessProjection(seed, result, snapshot, planned = result) {
+  const plan = buildDownstreamProcessPlan(seed, result);
+  const closed = closedShipmentDifferences(seed, snapshot);
+  const pending = pendingTurningStarts(seed, planned, snapshot);
+  const events = datedEvents(seed, result, plan).filter((event) => {
+    if (event.wipLotId && closed.has(event.wipLotId)) return false;
+    if (event.routeSource !== "turning-plan" && event.source !== "turning-fallback") return true;
+    return !pending.has(event.id.slice(event.id.indexOf(":") + 1));
+  });
+  const subjects = /* @__PURE__ */ new Map();
+  const put = (subject) => {
+    if (!Number.isSafeInteger(subject.quantity) || subject.quantity < 0) throw new Error(`${subject.product} i\xE7in teslimat miktar\u0131 ge\xE7ersiz.`);
+    if (subject.quantity > 0) subjects.set(subject.id, subject);
+  };
+  const scheduledOpeningByKey = /* @__PURE__ */ new Map();
+  for (const job of plan.jobs) {
+    if (job.wipLotId && closed.has(job.wipLotId)) continue;
+    put({ id: job.batchId, product: job.product, quantity: job.quantity, workOrder: job.workOrder, source: job.source });
+    if (job.stockOpeningGroupId) {
+      const key = `${job.stockOpeningGroupId}:${job.product.trim().toUpperCase()}`;
+      scheduledOpeningByKey.set(key, (scheduledOpeningByKey.get(key) ?? 0) + job.quantity);
+    }
+  }
+  for (const row of seed.processStockSettings?.opening ?? []) {
+    if (row.quantity <= 0) continue;
+    const key = `${row.groupId}:${row.product.trim().toUpperCase()}`;
+    const remainder = Math.max(0, row.quantity - (scheduledOpeningByKey.get(key) ?? 0));
+    if (remainder > 0) put({ id: `stock-count:${row.groupId}:${row.product}`, product: row.product, quantity: remainder, workOrder: "Grup say\u0131m\u0131 \xB7 kesin proses konumu gerekli", source: "wip" });
+  }
+  const lots = seed.wipLots ?? [];
+  for (const lot of lots.filter((lot2) => !closed.has(lot2.id) && lot2.availableQuantity > 0 && lot2.stage !== "delivered" && lot2.stage !== "scrapped")) {
+    put({ id: lot.id, product: lot.product, quantity: lot.availableQuantity, workOrder: lot.workOrder ?? "", source: "wip" });
+  }
+  for (const machine of seed.machines.filter((m) => m.currentJob.product && m.currentJob.quantity > 0)) {
+    put({ id: `current:${machine.id}`, product: machine.currentJob.product, quantity: machine.currentJob.quantity, workOrder: machine.currentJob.workOrder ?? "", source: "current-turning" });
+  }
+  for (const batch of result.batches.filter((b) => b.status === "planned" && b.quantity > 0)) {
+    if (!batch.interruptionId && lots.some((lot) => lot.sourceBatchId === batch.id)) continue;
+    put({ id: batch.id, product: batch.product, quantity: batch.quantity, workOrder: batch.workOrder ?? "", source: "turning-plan" });
+  }
+  if (seed.monthlyCustomerDemand) for (const entry of semiFinishedProduction(seed)) {
+    const linked = lots.filter((l) => l.sourceHistoryEntryId === entry.id && l.stage !== "delivered" && l.stage !== "scrapped").reduce((sum, l) => sum + l.availableQuantity, 0);
+    if (entry.completedQuantity > linked) put({ id: `history:${entry.id}`, product: entry.product, quantity: entry.completedQuantity - linked, workOrder: entry.workOrder, source: "wip" });
+  }
+  const datedIds = new Set(events.map((e) => e.id.replace(/^(route|batch|wip):/, "")));
+  const undated = [...subjects.values()].filter((s) => !datedIds.has(s.id)).map((subject) => {
+    const job = plan.jobs.find((j) => j.batchId === subject.id);
+    const warnings = plan.warnings.filter((w) => w.batchId === subject.id || !w.batchId && w.product === subject.product);
+    const machine = subject.source === "turning-plan" && pending.get(subject.id);
+    const reasons = machine ? [{ code: "cpm-turning-not-started", message: machine + " i\xE7in planlanan ba\u015Flang\u0131\xE7 ge\xE7ti. CPM\u2019de Torna ba\u015Flamad\u0131. Tezg\xE2h\u0131 kontrol edin ve ba\u015Flang\u0131c\u0131 do\u011Frulay\u0131n." }] : subject.id.startsWith("stock-count:") ? [{ code: "stock-position", message: "Grup say\u0131m\u0131 miktar\u0131 korur; sevkiyat tarihi i\xE7in kesin proses konumu ve \u015Farj kayd\u0131 gerekir." }] : job?.readinessIssues?.length ? job.readinessIssues : warnings.length ? warnings.map((w) => ({ code: w.code, message: w.message })) : [{ code: "missing-schedule", message: "Rota tamamlanmad\u0131; proses, kabul veya kapasite bekleniyor." }];
+    const forecast = subject.source === "turning-plan" || subject.source === "current-turning" ? filterTurningGoodPieces : filterSupplyGoodPieces;
+    return { ...subject, quantity: forecast(seed, subject.product, subject.quantity, Boolean(lots.find((lot) => lot.id === subject.id && lot.stage === "delivery-ready")) || subject.id.startsWith("stock-count:warehouse:")), product: subject.product.trim().toUpperCase(), reasons };
+  });
+  return { events, undated, undatedQuantity: undated.reduce((sum, row) => sum + row.quantity, 0) };
+}
+function deliveryReadyQuantityByDate(seed, result, product, serial) {
+  return deliveryReadyQuantityFromEvents(seed, buildDeliveryReadinessEvents(seed, result), product, serial);
+}
+function deliveryReadyQuantityFromEvents(seed, events, product, serial) {
+  const code2 = product.trim().toUpperCase();
+  const dueDay = Math.floor(serial);
+  const openingStock = seed.customerDemand ? 0 : Math.max(0, seed.openingStock?.[code2] ?? 0);
+  return openingStock + events.filter((event) => event.product === code2 && Math.floor(event.readyAt) <= dueDay).reduce((sum, event) => sum + event.quantity, 0);
 }
 
 // lib/planning.ts
@@ -3078,144 +3304,6 @@ Plan`, kind: "plan" });
       })
     }))
   };
-}
-
-// lib/cpm-provenance.ts
-var VALID_SOURCES = /* @__PURE__ */ new Set(["cpm-auto", "cpm-assisted", "manual"]);
-function isValidScalar(value) {
-  if (typeof value === "number") return Number.isFinite(value);
-  if (typeof value === "string") return value.length <= 200;
-  return false;
-}
-function isValidTimestamp(value) {
-  return typeof value === "string" && value.length > 0 && value.length <= 64 && Number.isFinite(Date.parse(value));
-}
-function cleanOptionalText(value, maxLen) {
-  if (value === void 0) return void 0;
-  if (typeof value !== "string" || value.length > maxLen) {
-    throw new Error("CPM kaynak metni ge\xE7ersiz.");
-  }
-  return value;
-}
-function validateCpmFieldProvenance(value) {
-  if (!value || typeof value !== "object" || Array.isArray(value)) {
-    throw new Error("CPM kaynak bilgisi ge\xE7ersiz.");
-  }
-  const obj = value;
-  const allowedKeys = /* @__PURE__ */ new Set(["source", "cpmCapturedAt", "cpmValue", "manualEditedAt", "manualEditedBy", "previousManualEntry"]);
-  for (const key of Object.keys(obj)) {
-    if (!allowedKeys.has(key)) throw new Error("CPM kaynak bilgisinde beklenmeyen alan var.");
-  }
-  if (typeof obj.source !== "string" || !VALID_SOURCES.has(obj.source)) {
-    throw new Error("CPM kaynak t\xFCr\xFC ge\xE7ersiz.");
-  }
-  if (obj.cpmCapturedAt !== void 0 && !isValidTimestamp(obj.cpmCapturedAt)) {
-    throw new Error("CPM okuma zaman\u0131 ge\xE7ersiz.");
-  }
-  if (obj.cpmValue !== void 0 && !isValidScalar(obj.cpmValue)) {
-    throw new Error("CPM kaynak de\u011Feri ge\xE7ersiz.");
-  }
-  if (obj.manualEditedAt !== void 0 && !isValidTimestamp(obj.manualEditedAt)) {
-    throw new Error("Manuel d\xFCzenleme zaman\u0131 ge\xE7ersiz.");
-  }
-  const manualEditedBy = cleanOptionalText(obj.manualEditedBy, 120);
-  let previousManualEntry;
-  if (obj.previousManualEntry !== void 0) {
-    const prev = obj.previousManualEntry;
-    if (!prev || typeof prev !== "object" || Array.isArray(prev)) {
-      throw new Error("\xD6nceki manuel giri\u015F bilgisi ge\xE7ersiz.");
-    }
-    const prevObj = prev;
-    const prevAllowed = /* @__PURE__ */ new Set(["value", "enteredAt", "enteredBy", "note", "supersededAt"]);
-    for (const key of Object.keys(prevObj)) {
-      if (!prevAllowed.has(key)) throw new Error("\xD6nceki manuel giri\u015F bilgisinde beklenmeyen alan var.");
-    }
-    if (!isValidScalar(prevObj.value) || !isValidTimestamp(prevObj.enteredAt)) {
-      throw new Error("\xD6nceki manuel giri\u015F de\u011Feri veya zaman\u0131 ge\xE7ersiz.");
-    }
-    if (prevObj.supersededAt !== void 0 && !isValidTimestamp(prevObj.supersededAt)) {
-      throw new Error("\xD6nceki manuel giri\u015F de\u011Fi\u015Fim zaman\u0131 ge\xE7ersiz.");
-    }
-    previousManualEntry = {
-      value: prevObj.value,
-      enteredAt: prevObj.enteredAt,
-      ...cleanOptionalText(prevObj.enteredBy, 120) !== void 0 ? { enteredBy: prevObj.enteredBy } : {},
-      ...cleanOptionalText(prevObj.note, 200) !== void 0 ? { note: prevObj.note } : {},
-      ...prevObj.supersededAt !== void 0 ? { supersededAt: prevObj.supersededAt } : {}
-    };
-  }
-  return {
-    source: obj.source,
-    ...obj.cpmCapturedAt !== void 0 ? { cpmCapturedAt: obj.cpmCapturedAt } : {},
-    ...obj.cpmValue !== void 0 ? { cpmValue: obj.cpmValue } : {},
-    ...obj.manualEditedAt !== void 0 ? { manualEditedAt: obj.manualEditedAt } : {},
-    ...manualEditedBy !== void 0 ? { manualEditedBy } : {},
-    ...previousManualEntry !== void 0 ? { previousManualEntry } : {}
-  };
-}
-
-// lib/process-stock.ts
-function stockGroups(area) {
-  return area === "cubuk-filtre" ? [
-    { id: "form-front", label: "Form Ta\u015Flama \xF6n\xFCnde \xB7 Torna + \xC7ap Ta\u015Flama", nextProcesses: ["turning", "gtm", "diameter-grinding", "form-grinding"], min: 102199, max: 199953 },
-    { id: "mill-front", label: "Freze \xF6n\xFC \xB7 Form Ta\u015Flama + \xD6l\xE7me", nextProcesses: ["measuring", "milling"], min: 13331, max: 44434 },
-    { id: "visual-front", label: "Is\u0131l \u0130\u015Flem + G\xF6z Kontrol\xFC", nextProcesses: ["final-inspection", "filter-visual"], min: 84425, max: 124415 },
-    { id: "warehouse", label: "Ambar + BB", nextProcesses: [], min: 112600, max: 284760 }
-  ] : [
-    { id: "turning-end", label: "Torna sonu", nextProcesses: ["drilling"], min: 7372, max: 20412 },
-    { id: "drilling-end", label: "TBT sonu", nextProcesses: ["deburring"], min: 5671, max: 11340 },
-    { id: "visual-front", label: "GK \xF6n\xFC", nextProcesses: ["gkm"], min: 5671, max: 14742 },
-    { id: "warehouse", label: "Ambar + Konsinye", nextProcesses: [], min: 56702, max: 113402 }
-  ];
-}
-function validateProcessStockSettings(value, area) {
-  const fail2 = () => {
-    throw new Error("Stok ayarlar\u0131n\u0131 kontrol edin: adetler tam say\u0131, min \u2264 max ve \u0131skarta %0\u2013100 olmal\u0131d\u0131r.");
-  };
-  const groups = new Set(stockGroups(area).map((group) => group.id));
-  if (!value || value.version !== 1 || !Array.isArray(value.limits) || !Array.isArray(value.scrap) || !Array.isArray(value.opening) || value.scrap.length > 1e3 || value.opening.length > 1e3) return fail2();
-  const keys = /* @__PURE__ */ new Set();
-  for (const row of value.limits) {
-    if (!row || !groups.has(row.groupId) || keys.has(row.groupId) || ![row.min, row.max].every((n) => Number.isSafeInteger(n) && n >= 0) || row.min > row.max) return fail2();
-    keys.add(row.groupId);
-  }
-  if (keys.size !== groups.size) return fail2();
-  keys.clear();
-  for (const row of value.scrap) {
-    if (!row) return fail2();
-    const key = `${row.groupId}:${row.product}`;
-    if (!row || !groups.has(row.groupId) || typeof row.product !== "string" || !/^[A-Z0-9][A-Z0-9._/-]{1,63}$/.test(row.product) || keys.has(key) || !Number.isFinite(row.percent) || row.percent < 0 || row.percent > 100) return fail2();
-    keys.add(key);
-  }
-  keys.clear();
-  for (const row of value.opening) {
-    if (!row) return fail2();
-    const key = `${row.groupId}:${row.product}`;
-    if (!row || !groups.has(row.groupId) || typeof row.product !== "string" || !/^[A-Z0-9][A-Z0-9._/-]{1,63}$/.test(row.product) || keys.has(key) || !Number.isSafeInteger(row.quantity) || row.quantity < 0) return fail2();
-    keys.add(key);
-  }
-  if (value.opening.some((row) => row.quantity > 0) && (!/^\d{4}-\d{2}-\d{2}$/.test(value.openingDate) || !Number.isFinite(Date.parse(value.openingDate)) || new Date(value.openingDate).toISOString().slice(0, 10) !== value.openingDate)) return fail2();
-  if (value.cpmReconciledAt !== void 0 && (typeof value.cpmReconciledAt !== "string" || value.cpmReconciledAt.length === 0 || value.cpmReconciledAt.length > 64 || !Number.isFinite(Date.parse(value.cpmReconciledAt)) || !/(?:Z|[+-]\d{2}:?\d{2})$/i.test(value.cpmReconciledAt))) {
-    throw new Error("CPM stok uzla\u015Ft\u0131rma zaman\u0131 ge\xE7ersiz.");
-  }
-  if (value.openingProvenance !== void 0) {
-    if (!value.openingProvenance || typeof value.openingProvenance !== "object" || Array.isArray(value.openingProvenance)) {
-      throw new Error("Stok kaynak bilgisi ge\xE7ersiz.");
-    }
-    const entries = Object.entries(value.openingProvenance);
-    if (entries.length > 2e3) throw new Error("Stok kaynak bilgisi ge\xE7ersiz.");
-    for (const [key, prov] of entries) {
-      const sep = key.indexOf(":");
-      if (sep <= 0) throw new Error("Stok kaynak anahtar\u0131 ge\xE7ersiz.");
-      const groupId = key.slice(0, sep);
-      const product = key.slice(sep + 1);
-      if (!groups.has(groupId) || !/^[A-Z0-9][A-Z0-9._/-]{1,63}$/.test(product)) {
-        throw new Error("Stok kaynak grubu / \xFCr\xFCn\xFC ge\xE7ersiz.");
-      }
-      validateCpmFieldProvenance(prov);
-    }
-  }
-  return structuredClone(value);
 }
 
 // lib/plan-integrity.ts

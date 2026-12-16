@@ -284,3 +284,20 @@ def test_daily_delivery_plan_preview_and_export(saved, client):
     assert "Teslimat_Plani_Gunluk_" in exported.headers["Content-Disposition"]
     workbook = load_workbook(BytesIO(exported.content))
     assert "Günlük görünüm" in workbook["Rapor doğrulaması"]["B6"].value
+
+
+def test_shipment_evidence_without_turning_queue_includes_conflicting_owners(monkeypatch):
+    order = {"uretimNo": "W1", "product": "P", "warehouse145hStatus": "read",
+             "warehouse145hDocuments": [{"lineId": "L1", "quantity": 949}],
+             "stages": [{"workCenterCode": "290", "goodQty": 951, "machineOutputs": ["private"]},
+                        {"workCenterCode": "040", "goodQty": 981}]}
+    snapshot = {"area": "torna", "capturedAt": "2026-12-16T12:00:00+03:00",
+                "workOrders": [order, {**order, "uretimNo": "W2"}, {"uretimNo": "W3"}]}
+    monkeypatch.setattr(reports, "is_environment_allowed", lambda config: True)
+    monkeypatch.setattr(reports, "get_latest_snapshot", lambda config, area: {"snapshot": snapshot})
+    seed = {"wipLots": [{"stage": "on-hold", "workOrder": "W1"}]}
+    rows = reports._turning_snapshot(seed)["workOrders"]
+    assert [r["uretimNo"] for r in rows] == ["W1", "W2"]
+    assert rows[0]["stages"] == [{"workCenterCode": "290", "goodQty": 951}]
+    assert rows[0]["warehouse145hDocuments"] == order["warehouse145hDocuments"]
+    assert reports._turning_snapshot({**seed, "productionArea": "cubuk-filtre"}) is None

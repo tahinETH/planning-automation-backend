@@ -4165,484 +4165,6 @@ function processWaitWorkdays(seed, process2) {
   return item?.enabled ? item.workdays : 0;
 }
 
-// lib/delivery-deduction.ts
-function stablePart(value) {
-  return value.replace(/[^a-zA-Z0-9_-]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 70);
-}
-function orderImportMetadataForSeed(seed) {
-  if (seed.orderImport?.id && seed.orderImport.sourceFile && seed.orderImport.importedAt) return { ...seed.orderImport };
-  const demand = seed.customerDemand;
-  if (!demand?.sourceFile || !demand.importedAt) return null;
-  return {
-    id: `demand-${stablePart(demand.snapshotDate)}-${stablePart(demand.importedAt)}-${stablePart(demand.sourceFile)}`,
-    sourceFile: demand.sourceFile,
-    importedAt: demand.importedAt
-  };
-}
-function effectiveDeliveryTimestamp(entry) {
-  if (entry.deliveredAtPrecision === "day" && entry.deliveredAt) return entry.deliveredAt.slice(0, 10);
-  if (entry.deliveredAtTime && Number.isFinite(Date.parse(entry.deliveredAtTime))) return new Date(entry.deliveredAtTime).toISOString();
-  const deliveryDate = entry.deliveredAt?.slice(0, 10) ?? "";
-  if (deliveryDate && entry.statusChangedAt && factoryDateInput(entry.statusChangedAt) === deliveryDate) {
-    return new Date(entry.statusChangedAt).toISOString();
-  }
-  if (deliveryDate) return (/* @__PURE__ */ new Date(`${deliveryDate}T00:00:00+03:00`)).toISOString();
-  return entry.statusChangedAt && Number.isFinite(Date.parse(entry.statusChangedAt)) ? new Date(entry.statusChangedAt).toISOString() : "";
-}
-function deliveryTimestampBounds(timestamp) {
-  const dayOnly = /^\d{4}-\d{2}-\d{2}$/.test(timestamp);
-  const lower = Date.parse(dayOnly ? `${timestamp}T00:00:00+03:00` : timestamp);
-  return [lower, dayOnly ? lower + 864e5 - 1 : lower];
-}
-var uncertainCutoff = () => new Error("Teslim saati bilinmeyen g\xFCn kesim aral\u0131\u011F\u0131n\u0131n i\xE7inde b\xF6l\xFCn\xFCyor. Tam g\xFCn\xFC kapsayan tarih aral\u0131\u011F\u0131n\u0131 se\xE7in veya ger\xE7ek teslim saatini do\u011Frulay\u0131n.");
-function isInsideFilter(timestamp, filter) {
-  const [value, latest] = deliveryTimestampBounds(timestamp);
-  const start = Date.parse(filter.startAt), end = Date.parse(filter.endAt);
-  if (![value, start, end].every(Number.isFinite)) return false;
-  const inside = (filter.includeStart ? value >= start : value > start) && latest <= end;
-  if (!inside && value !== latest && latest >= start && value <= end) throw uncertainCutoff();
-  return inside;
-}
-function validateFilter(filter) {
-  const start = Date.parse(filter.startAt);
-  const end = Date.parse(filter.endAt);
-  if (!Number.isFinite(start) || !Number.isFinite(end)) throw new Error("Teslimat ba\u015Flang\u0131\xE7 veya plan \xE7al\u0131\u015Fma zaman\u0131 ge\xE7ersiz.");
-  if (start > end) throw new Error("Teslimat ba\u015Flang\u0131\xE7 zaman\u0131 plan\u0131n \xE7al\u0131\u015Fma zaman\u0131ndan sonra olamaz.");
-}
-function deductDeliveries(input) {
-  validateFilter(input.filter);
-  if (input.filter.enabled && input.orderImport.shipmentsThrough && (Date.parse(input.filter.startAt) < Date.parse(input.orderImport.shipmentsThrough) || Date.parse(input.filter.startAt) === Date.parse(input.orderImport.shipmentsThrough) && input.filter.includeStart)) throw new Error("Bu tarihe kadar teslimatlar g\xFCnl\xFCk Excel bakiyesinden d\xFC\u015F\xFCld\xFC. Teslimat ba\u015Flang\u0131c\u0131n\u0131 dosya kesiminden sonra se\xE7in.");
-  const orders = input.orders.map((order) => ({ ...order, deliveryMilestones: order.deliveryMilestones?.map((milestone) => ({ ...milestone })) }));
-  const grossDemand = orders.reduce((sum, order) => sum + Math.max(0, order.quantity), 0);
-  const importedProducts = new Set([...input.importProducts].map((product) => product.trim().toUpperCase()).filter(Boolean));
-  const orderIndexesByProduct = /* @__PURE__ */ new Map();
-  orders.forEach((order, index) => {
-    const code3 = order.product.trim().toUpperCase();
-    orderIndexesByProduct.set(code3, [...orderIndexesByProduct.get(code3) ?? [], index]);
-  });
-  for (const indexes of orderIndexesByProduct.values()) {
-    indexes.sort((left, right) => orders[left].dueDate.localeCompare(orders[right].dueDate) || orders[left].sourceRow - orders[right].sourceRow);
-  }
-  const remainingByOrder = orders.map((order) => Math.max(0, order.quantity));
-  const deductedByOrder = orders.map(() => 0);
-  const seenIds = /* @__PURE__ */ new Set();
-  const candidates = input.filter.enabled ? (input.productionHistory ?? []).filter((entry) => entry.inventoryStatus === "delivered" && entry.completedQuantity > 0 && !seenIds.has(entry.id) && seenIds.add(entry.id)).map((entry) => ({ entry, deliveredAt: effectiveDeliveryTimestamp(entry) })).filter(({ deliveredAt }) => deliveredAt && isInsideFilter(deliveredAt, input.filter)).sort((left, right) => left.deliveredAt.localeCompare(right.deliveredAt) || left.entry.id.localeCompare(right.entry.id)) : [];
-  const items = [];
-  for (const { entry, deliveredAt } of candidates) {
-    const product = entry.product.trim().toUpperCase();
-    const indexes = orderIndexesByProduct.get(product) ?? [];
-    if (!importedProducts.has(product)) {
-      items.push({ entryId: entry.id, sourceEntryId: entry.sourceEntryId, product, workOrder: entry.workOrder, deliveredAt, quantity: entry.completedQuantity, deductedQuantity: 0, excessQuantity: 0, matchedOrderIds: [], status: "unmatched" });
-      continue;
-    }
-    if (!indexes.length) {
-      items.push({ entryId: entry.id, sourceEntryId: entry.sourceEntryId, product, workOrder: entry.workOrder, deliveredAt, quantity: entry.completedQuantity, deductedQuantity: 0, excessQuantity: 0, matchedOrderIds: [], status: "outside-scope" });
-      continue;
-    }
-    let remainingDelivery = entry.completedQuantity;
-    let deductedQuantity2 = 0;
-    const matchedOrderIds = [];
-    for (const index of indexes) {
-      if (remainingDelivery <= 0) break;
-      const deducted = Math.min(remainingDelivery, remainingByOrder[index]);
-      if (deducted <= 0) continue;
-      remainingByOrder[index] -= deducted;
-      deductedByOrder[index] += deducted;
-      remainingDelivery -= deducted;
-      deductedQuantity2 += deducted;
-      matchedOrderIds.push(orders[index].id);
-    }
-    items.push({
-      entryId: entry.id,
-      sourceEntryId: entry.sourceEntryId,
-      product,
-      workOrder: entry.workOrder,
-      deliveredAt,
-      quantity: entry.completedQuantity,
-      deductedQuantity: deductedQuantity2,
-      excessQuantity: remainingDelivery,
-      matchedOrderIds,
-      status: remainingDelivery > 0 ? "excess" : "matched"
-    });
-  }
-  const adjustedOrders = orders.flatMap((order, index) => {
-    const deduction = deductedByOrder[index];
-    const quantity = Math.max(0, order.quantity - deduction);
-    if (quantity <= 0) return [];
-    const milestones = orderDeliveryMilestones(order).map((milestone) => ({ ...milestone, quantity: Math.max(0, milestone.quantity - deduction) })).filter((milestone) => milestone.quantity > 0 && milestone.quantity < quantity);
-    return [{
-      ...order,
-      quantity,
-      allowPartial: milestones.length > 0,
-      partialDeliveryQuantity: milestones[0]?.quantity ?? 0,
-      partialDeliveryDate: milestones[0]?.date ?? "",
-      deliveryMilestones: milestones
-    }];
-  });
-  const deductedQuantity = deductedByOrder.reduce((sum, quantity) => sum + quantity, 0);
-  const excessDeliveryQuantity = items.reduce((sum, item) => sum + item.excessQuantity, 0);
-  const snapshot = {
-    import: { ...input.orderImport },
-    filter: { ...input.filter },
-    grossDemand,
-    deductedQuantity,
-    plannedDemand: Math.max(0, grossDemand - deductedQuantity),
-    excessDeliveryQuantity,
-    items
-  };
-  const products = [...new Set(orders.map((order) => order.product.trim().toUpperCase()))].map((product) => {
-    const indexes = orderIndexesByProduct.get(product) ?? [];
-    const productGross = indexes.reduce((sum, index) => sum + orders[index].quantity, 0);
-    const productDeducted = indexes.reduce((sum, index) => sum + deductedByOrder[index], 0);
-    return {
-      product,
-      orderIds: indexes.map((index) => orders[index].id),
-      grossDemand: productGross,
-      deductedQuantity: productDeducted,
-      plannedDemand: Math.max(0, productGross - productDeducted),
-      excessDeliveryQuantity: items.filter((item) => item.product === product).reduce((sum, item) => sum + item.excessQuantity, 0)
-    };
-  });
-  return {
-    adjustedOrders,
-    snapshot,
-    products,
-    unmatchedItems: items.filter((item) => item.status === "unmatched")
-  };
-}
-function calculateDeliveryDeduction(input) {
-  const importProducts = [...input.importProducts];
-  const selected = deductDeliveries({ ...input, importProducts });
-  const coverageStart = input.orderImport.shipmentsThrough ?? input.orderImport.importedAt;
-  const importedAt = Date.parse(coverageStart);
-  if (!Number.isFinite(importedAt)) throw new Error("Excel y\xFCkleme zaman\u0131 ge\xE7ersiz; teslimat kapsam\u0131 do\u011Frulanamad\u0131.");
-  const earlierStart = input.filter.enabled && Date.parse(input.filter.startAt) < importedAt;
-  const inclusive = deductDeliveries({ ...input, importProducts, filter: {
-    ...input.filter,
-    enabled: true,
-    startAt: earlierStart ? input.filter.startAt : coverageStart,
-    includeStart: earlierStart ? input.filter.includeStart : !input.orderImport.shipmentsThrough
-  } });
-  const selectedIds = new Set(selected.snapshot.items.map((item) => item.entryId));
-  return {
-    ...selected,
-    excludedItems: inclusive.snapshot.items.filter((item) => !selectedIds.has(item.entryId) && item.matchedOrderIds.length > 0),
-    includingExcludedProducts: inclusive.products
-  };
-}
-
-// lib/daily-demand.ts
-function assertFilterMonthlyPlan(plan, known) {
-  const twelve = (values) => Array.isArray(values) && values.length === 12;
-  if (!Number.isInteger(plan.year) || plan.year < 2e3 || plan.year > 2100 || !twelve(plan.workingDays) || plan.workingDays.some((days) => !(days >= 0 && days <= 31) || days * 2 % 1 !== 0)) throw new Error("\xC7al\u0131\u015Fma G\xFCnleri: y\u0131l veya ayl\u0131k i\u015F g\xFCn\xFC ge\xE7ersiz.");
-  if (plan.months !== void 0) {
-    if (!twelve(plan.months) || plan.months.some((month) => typeof month !== "string" || !/^\d{4}-(0[1-9]|1[0-2])$/.test(month))) {
-      throw new Error("\xC7al\u0131\u015Fma G\xFCnleri: ay ba\u015Fl\u0131klar\u0131 ge\xE7ersiz.");
-    }
-    const startYear = Number(plan.months[0].slice(0, 4)), startMonth = Number(plan.months[0].slice(5, 7));
-    if (startYear !== plan.year || startYear < 2e3 || startYear > 2100) throw new Error("\xC7al\u0131\u015Fma G\xFCnleri: ay ba\u015Fl\u0131\u011F\u0131 y\u0131l\u0131 ge\xE7ersiz.");
-    for (let i = 0; i < 12; i++) {
-      const total = startYear * 12 + (startMonth - 1) + i;
-      const expected = `${String(Math.floor(total / 12)).padStart(4, "0")}-${String(total % 12 + 1).padStart(2, "0")}`;
-      if (plan.months[i] !== expected || Math.floor(total / 12) > 2100) throw new Error("\xC7al\u0131\u015Fma G\xFCnleri: aylar ard\u0131\u015F\u0131k 12 ay olmal\u0131d\u0131r.");
-    }
-  }
-  if (!Array.isArray(plan.rows) || !plan.rows.length || plan.rows.length > 60) throw new Error("\xC7al\u0131\u015Fma G\xFCnleri: \xFCr\xFCn sat\u0131r\u0131 bulunamad\u0131.");
-  for (const row of plan.rows) {
-    if (!known.has(row.product) || !["internal", "external"].includes(row.kind) || !twelve(row.quantities) || row.quantities.some((n) => !Number.isSafeInteger(n) || n < 0)) throw new Error(`\xC7al\u0131\u015Fma G\xFCnleri: ${row.label || "sat\u0131r"} \xFCr\xFCn\xFC, t\xFCr\xFC veya ayl\u0131k adedi ge\xE7ersiz.`);
-  }
-}
-
-// lib/filter-monthly-demand.ts
-var FILTER_315 = "F.00V.P01.315";
-function filterMonthlyMonths(plan) {
-  if (Array.isArray(plan.months) && plan.months.length === 12) return plan.months;
-  return Array.from({ length: 12 }, (_, index) => `${plan.year}-${String(index + 1).padStart(2, "0")}`);
-}
-function filterMonthlyDateBounds(months) {
-  const firstMonth = months[0];
-  const lastMonth = months[months.length - 1];
-  const lastYear = Number(lastMonth.slice(0, 4));
-  const lastMonthNum = Number(lastMonth.slice(5, 7));
-  const lastDay = new Date(Date.UTC(lastYear, lastMonthNum, 0)).toISOString().slice(0, 10);
-  return { first: `${firstMonth}-01`, last: lastDay };
-}
-var FILTER_EXPECTED_GOOD_PERCENT = { "F.00V.P01.309": 96, [FILTER_315]: 96 };
-var integer = (n) => Number.isSafeInteger(n) && n >= 0;
-var dateValid = (s) => typeof s === "string" && /^\d{4}-\d{2}-\d{2}$/.test(s) && Number.isFinite(Date.parse(s)) && new Date(s).toISOString().slice(0, 10) === s;
-var serial = (s) => (Date.parse(`${s}T00:00:00Z`) - Date.UTC(1899, 11, 30)) / 864e5;
-var iso = (n) => new Date(Date.UTC(1899, 11, 30) + n * 864e5).toISOString().slice(0, 10);
-function filterGoodPieces(product, physical) {
-  if (!integer(physical)) throw new Error("Fiziksel adet ge\xE7ersiz.");
-  const percent = FILTER_EXPECTED_GOOD_PERCENT[product];
-  return percent === void 0 ? physical : Number(BigInt(physical) * BigInt(percent) / BigInt(100));
-}
-function filterRequiredInput(product, good) {
-  if (!integer(good)) throw new Error("Sa\u011Flam par\xE7a ihtiyac\u0131 ge\xE7ersiz.");
-  const percent = FILTER_EXPECTED_GOOD_PERCENT[product];
-  const result = percent === void 0 ? good : Number((BigInt(good) * BigInt(100) + BigInt(percent - 1)) / BigInt(percent));
-  if (!integer(result)) throw new Error("Gerekli giri\u015F adedi g\xFCvenli s\u0131n\u0131r\u0131 a\u015F\u0131yor.");
-  return result;
-}
-var FILTER_MONTHLY_RULES = [
-  { product: "F.00V.C15.100", label: "C100-DRS", inputs: ["501-RBTR", "003-RBCD"], percent: 103, unit: 15e3, output: 15e3 },
-  { product: "F.00V.C15.002", label: "002-DRS", inputs: ["001-RBCD", "001-NaP", "001-CtP"], percent: 104, unit: 1e3, output: 1e3 },
-  { product: "2.433.084.081", label: "081-DRS", inputs: ["481-HoP", "481-CtP/NaP", "424-HoP/CtP"], percent: 104, unit: 1e3, output: 1100 }
-];
-function defaultFilterMonthlyFormula(product) {
-  const rule = FILTER_MONTHLY_RULES.find((item) => item.product === product);
-  return rule ? { percent: rule.percent, unit: rule.unit, output: rule.output } : void 0;
-}
-function formatFilterMonthlyRule(formula) {
-  return `ceil(sum \xD7 ${formula.percent}/100 \xF7 ${formula.unit}) \xD7 ${formula.output}`;
-}
-function computeFilterMonthlyFormulaQuantities(row) {
-  const defaultRule = defaultFilterMonthlyFormula(row.product);
-  if (row.inputs.some((input) => input.quantities.length !== 12 || input.quantities.some((n) => !integer(n)))) {
-    throw new Error("Kaynak adet tam say\u0131 ve s\u0131f\u0131r veya daha b\xFCy\xFCk olmal\u0131d\u0131r.");
-  }
-  if (!defaultRule) return [...row.inputs[0].quantities];
-  const formula = row.formula ?? defaultRule;
-  if (!integer(formula.percent) || formula.percent < 1 || formula.percent > 1e3 || !integer(formula.unit) || formula.unit < 1 || !integer(formula.output) || formula.output < 1) {
-    throw new Error("Form\xFCl parametreleri ge\xE7ersiz: katsay\u0131 %1\u20131000, b\xF6len ve \xE7arpan pozitif tam say\u0131 olmal\u0131d\u0131r.");
-  }
-  const quantities = Array.from({ length: 12 }, (_, month) => {
-    const total = row.inputs.reduce((sum, input) => sum + BigInt(input.quantities[month]), BigInt(0));
-    return Number((total * BigInt(formula.percent) + BigInt(100 * formula.unit - 1)) / BigInt(100 * formula.unit) * BigInt(formula.output));
-  });
-  if (quantities.some((n) => !integer(n))) throw new Error("Hesaplanan adet g\xFCvenli s\u0131n\u0131r\u0131 a\u015F\u0131yor.");
-  return quantities;
-}
-function recalculateFilterMonthlyRows(rows) {
-  return rows.map((row) => {
-    const defaultRule = defaultFilterMonthlyFormula(row.product);
-    const formulaQuantities = computeFilterMonthlyFormulaQuantities(row);
-    if (!defaultRule) return { ...row, quantities: formulaQuantities };
-    const overrides = row.manualOverrides;
-    if (overrides !== void 0) {
-      if (!Array.isArray(overrides) || overrides.length !== 12 || overrides.some((value) => value !== null && !integer(value))) {
-        throw new Error("Elle girilen ayl\u0131k adet tam say\u0131 ve s\u0131f\u0131r veya daha b\xFCy\xFCk olmal\u0131d\u0131r.");
-      }
-    }
-    const effectiveFormula = row.formula ?? defaultRule;
-    const isDefaultFormula = effectiveFormula.percent === defaultRule.percent && effectiveFormula.unit === defaultRule.unit && effectiveFormula.output === defaultRule.output;
-    const hasOverride = Boolean(overrides?.some((value) => value !== null));
-    const quantities = formulaQuantities.map((value, month) => overrides?.[month] != null ? overrides[month] : value);
-    const nextRow = {
-      ...row,
-      rule: formatFilterMonthlyRule(effectiveFormula),
-      quantities
-    };
-    if (isDefaultFormula) delete nextRow.formula;
-    else nextRow.formula = { ...effectiveFormula };
-    if (hasOverride) nextRow.manualOverrides = [...overrides];
-    else delete nextRow.manualOverrides;
-    return nextRow;
-  });
-}
-function filterDeliveryBaselineFor(seed, year) {
-  return seed.filterMonthlyDeliveryBaselines?.find((item) => item.year === year) ?? (seed.monthlyCustomerDemand?.year === year ? seed.monthlyCustomerDemand.deliveryBaseline : void 0) ?? (seed.filterInitialStockSetup?.deliveryBaseline?.year === year ? seed.filterInitialStockSetup.deliveryBaseline : void 0);
-}
-function promoteFilterMonthlyEvidence(seed) {
-  if (seed.productionArea !== "cubuk-filtre") return;
-  const monthly = seed.monthlyCustomerDemand;
-  if (!seed.filterInitialStockSetup && monthly?.stockReconciliation) seed.filterInitialStockSetup = structuredClone({ ...monthly.stockReconciliation, sourceRows: monthly.stockReconciliation.sourceRows ?? monthly.openingStock?.rows });
-  const baseline = monthly?.deliveryBaseline ?? (monthly && seed.orderImport?.shipmentsThrough ? { year: monthly.year, snapshotDate: monthly.snapshotDate, importedAt: monthly.importedAt, shipmentsThrough: seed.orderImport.shipmentsThrough, handovers: monthly.handovers } : seed.filterInitialStockSetup?.deliveryBaseline);
-  if (baseline && !seed.filterMonthlyDeliveryBaselines?.some((item) => item.year === baseline.year)) seed.filterMonthlyDeliveryBaselines = [...seed.filterMonthlyDeliveryBaselines ?? [], structuredClone(baseline)];
-}
-function isCalendarYearFilterMonthly(plan) {
-  return !Array.isArray(plan.months) || plan.months.length !== 12 || plan.months[0] === `${plan.year}-01` && plan.months[11] === `${plan.year}-12`;
-}
-function enumerateFilterMonthlyRange(startDate, endDate, year) {
-  if (!dateValid(startDate) || !dateValid(endDate) || startDate > endDate) return null;
-  if (year !== void 0 && (startDate < `${year}-01-01` || endDate > `${year + 1}-12-31`)) return null;
-  const sy = Number(startDate.slice(0, 4)), sm = Number(startDate.slice(5, 7));
-  const ey = Number(endDate.slice(0, 4)), em = Number(endDate.slice(5, 7));
-  const count = (ey - sy) * 12 + (em - sm) + 1;
-  if (count < 1 || count > 12) return null;
-  const months = [];
-  let y = sy, m = sm;
-  for (let i = 0; i < count; i++) {
-    months.push(`${y}-${String(m).padStart(2, "0")}`);
-    m += 1;
-    if (m > 12) {
-      m = 1;
-      y += 1;
-    }
-  }
-  return months;
-}
-function buildFilterMonthlyOrders(seed, data) {
-  if (seed.productionArea !== "cubuk-filtre" || data.format !== "filter-monthly") throw new Error("Ayl\u0131k dosya yaln\u0131z \xC7ubuk Filtre alan\u0131na uygulanabilir.");
-  assertFilterMonthlyPlan(data, new Set(seed.products.map((p) => p.product)));
-  const planMonths = filterMonthlyMonths(data);
-  const calendarRollover = isCalendarYearFilterMonthly(data);
-  const startMonth = data.startDate.slice(0, 7), endMonth = data.endDate.slice(0, 7);
-  let activeMonths;
-  let allowedYears;
-  if (calendarRollover) {
-    const ranged = enumerateFilterMonthlyRange(data.startDate, data.endDate, data.year);
-    if (![data.startDate, data.endDate, data.snapshotDate].every(dateValid) || !ranged) throw new Error("Ayl\u0131k sipari\u015F tarihlerini ve y\u0131l\u0131 kontrol edin.");
-    activeMonths = ranged;
-    allowedYears = /* @__PURE__ */ new Set([String(data.year), String(data.year + 1)]);
-  } else {
-    const { first, last } = filterMonthlyDateBounds(planMonths);
-    if (![data.startDate, data.endDate, data.snapshotDate].every(dateValid) || data.startDate > data.endDate || data.startDate < first || data.endDate > last) throw new Error("Ayl\u0131k sipari\u015F tarihlerini ve y\u0131l\u0131 kontrol edin.");
-    activeMonths = planMonths.filter((month) => month >= startMonth && month <= endMonth);
-    allowedYears = new Set(planMonths.map((month) => month.slice(0, 4)));
-  }
-  if (!Array.isArray(data.handovers) || data.handovers.length > 720 || !Array.isArray(data.exceptions) || data.exceptions.length > 1e3) throw new Error("Teslimat veya tarihli ihtiya\xE7 listesi ge\xE7ersiz.");
-  const products = new Set(data.rows.map((r) => r.product));
-  if (products.size !== data.rows.length) throw new Error("Ayl\u0131k \xFCr\xFCn tekrarl\u0131.");
-  for (const row of data.rows) {
-    if (row.formula !== void 0 || row.manualOverrides !== void 0) {
-      if (!defaultFilterMonthlyFormula(row.product)) throw new Error("Form\xFCl veya elle adet yaln\u0131z DRS hesaplanan sat\u0131rlarda kullan\u0131labilir.");
-      recalculateFilterMonthlyRows([row]);
-    }
-  }
-  const manualDelivery = Boolean(data.manualDeliveryMode);
-  const handovers = /* @__PURE__ */ new Map();
-  for (const h of data.handovers) {
-    const key = `${h.product}:${h.month}`;
-    const validMonth = /^\d{4}-(0[1-9]|1[0-2])$/.test(h.month) && allowedYears.has(h.month.slice(0, 4));
-    const futureDisallowed = h.quantity > 0 && h.month > data.snapshotDate.slice(0, 7) && !(manualDelivery && h.month >= startMonth && h.month <= endMonth);
-    if (!products.has(h.product) || !validMonth || !integer(h.quantity) || handovers.has(key) || futureDisallowed) throw new Error("Teslim edilen adet, ay veya \xFCr\xFCn ge\xE7ersiz / tekrarl\u0131.");
-    handovers.set(key, h.quantity);
-  }
-  if (data.openingStock) {
-    if (!dateValid(data.openingStock.cutoffDate) || !Array.isArray(data.openingStock.rows) || data.openingStock.rows.length > 100) throw new Error("Stok kayna\u011F\u0131 ge\xE7ersiz.");
-    const seen = /* @__PURE__ */ new Set();
-    for (const row of data.openingStock.rows) {
-      if (seen.has(row.product) || !seed.products.some((p) => p.product === row.product) || [row.delivered, row.visual, row.heat, row.milling, row.grinding].some((n) => n !== null && !integer(n))) throw new Error("Stok kayna\u011F\u0131 \xFCr\xFCn / adet ge\xE7ersiz.");
-      seen.add(row.product);
-    }
-  }
-  const exceptionKeys = /* @__PURE__ */ new Set();
-  for (const e of data.exceptions) {
-    const key = `${e.product}:${e.date}`;
-    if (!products.has(e.product) || !dateValid(e.date) || e.date < data.startDate || e.date > data.endDate || !integer(e.quantity) || exceptionKeys.has(key)) throw new Error("Tarihli ihtiya\xE7 ge\xE7ersiz / tekrarl\u0131.");
-    exceptionKeys.add(key);
-  }
-  const rows = [];
-  const dailyRows = [];
-  for (const row of data.rows) for (const month of activeMonths) {
-    const m = calendarRollover ? Number(month.slice(5, 7)) - 1 : planMonths.indexOf(month);
-    const ordered = row.quantities[m], key = `${row.product}:${month}`;
-    if (ordered > 0 && month <= data.snapshotDate.slice(0, 7) && !handovers.has(key)) throw new Error(`${row.label} ${month}: tamamlanan teslimat\u0131 girin; yoksa 0 ile do\u011Frulay\u0131n.`);
-    const delivered = handovers.get(key) ?? 0;
-    const remaining = Math.max(0, ordered - delivered);
-    rows.push({ product: row.product, month, ordered, delivered, remaining });
-    const exceptions = data.exceptions.filter((e) => e.product === row.product && e.date.startsWith(month));
-    const assigned = exceptions.reduce((s, e) => s + e.quantity, 0);
-    if (!integer(assigned) || assigned > remaining) throw new Error(`${row.label} ${month}: tarihli adet ayl\u0131k kalan ihtiyac\u0131 a\u015F\u0131yor.`);
-    dailyRows.push(...exceptions.filter((e) => e.quantity > 0));
-    const days = [];
-    const monthYear = Number(month.slice(0, 4)), monthNum = Number(month.slice(5, 7));
-    const end = Math.min(serial(data.endDate), serial(new Date(Date.UTC(monthYear, monthNum, 0)).toISOString().slice(0, 10)));
-    for (let day = Math.max(serial(`${month}-01`), serial(data.startDate)); day <= end; day++) {
-      const date = iso(day);
-      if (exceptions.some((e) => e.date === date)) continue;
-      const weight = machineDayCapacity(seed, { id: "CF-DEMAND", shiftFactor: 2 }, day).shifts;
-      if (weight > 0) days.push({ date, weight });
-    }
-    const residual = remaining - assigned, total = days.reduce((s, d) => s + d.weight, 0);
-    if (residual > 0 && total === 0) throw new Error(`${row.label} ${month}: kalan ihtiyac\u0131 da\u011F\u0131tacak \xE7al\u0131\u015Fma g\xFCn\xFC yok.`);
-    let cumulativeWeight = 0, previous = 0;
-    for (const day of days) {
-      cumulativeWeight += day.weight;
-      const cumulative = Number(BigInt(residual) * BigInt(cumulativeWeight) / BigInt(total));
-      const quantity = cumulative - previous;
-      previous = cumulative;
-      if (quantity > 0) dailyRows.push({ product: row.product, date: day.date, quantity });
-    }
-  }
-  dailyRows.sort((a, b) => a.date.localeCompare(b.date) || a.product.localeCompare(b.product));
-  const orders = [];
-  for (const product of products) {
-    const days = dailyRows.filter((r) => r.product === product);
-    if (!days.length) continue;
-    let quantity = 0;
-    const milestones = days.map((d) => ({ id: `monthly-${product}-${d.date}`, date: d.date, quantity: quantity += d.quantity }));
-    if (!integer(quantity)) throw new Error("Y\u0131ll\u0131k ihtiya\xE7 g\xFCvenli adet s\u0131n\u0131r\u0131n\u0131 a\u015F\u0131yor.");
-    orders.push({
-      id: `monthly-${product}`,
-      product,
-      sourceRow: data.rows.find((r) => r.product === product).sourceRow,
-      quantity,
-      savedPlanned: 0,
-      savedDifference: 0,
-      savedMachines: [],
-      dueDate: milestones.at(-1).date,
-      allowPartial: true,
-      partialDeliveryQuantity: 0,
-      partialDeliveryDate: "",
-      deliveryMilestones: milestones
-    });
-  }
-  return { orders, rows, dailyRows };
-}
-var PERCENT_SCALE = BigInt(1e8);
-function zeroBatchFilter(seed, product) {
-  if (seed.productionArea !== "cubuk-filtre" || FILTER_EXPECTED_GOOD_PERCENT[product] !== void 0) return void 0;
-  return seed.products.find((item) => item.product === product && item.batchSize === 0);
-}
-function filterInputFactor(item) {
-  const rates = [item.setupScrapPercent ?? 0, item.productionScrapPercent ?? 0];
-  if (rates.some((n) => !Number.isFinite(n) || n < 0) || rates[0] + rates[1] >= 100)
-    throw new Error("\xC7ubuk Filtre \u0131skarta oranlar\u0131n\u0131 kontrol edin.");
-  return PERCENT_SCALE + rates.reduce((sum, rate) => sum + BigInt(Math.round(rate * 1e6)), BigInt(0));
-}
-function filterSupplyGoodPieces(seed, product, physical, completed = false) {
-  return seed.productionArea === "cubuk-filtre" && seed.monthlyCustomerDemand && !completed ? filterGoodPieces(product, physical) : physical;
-}
-function filterTurningGoodPieces(seed, product, physical) {
-  const zero = zeroBatchFilter(seed, product);
-  if (!zero) return filterSupplyGoodPieces(seed, product, physical);
-  if (!integer(physical)) throw new Error("Fiziksel adet ge\xE7ersiz.");
-  return Number(BigInt(physical) * PERCENT_SCALE / filterInputFactor(zero));
-}
-function filterCommittedSupply(seed, batches) {
-  const rows = [];
-  if (!seed.customerDemand) for (const [product, quantity] of Object.entries(seed.openingStock ?? {})) rows.push({ id: `opening:${product}`, product, quantity, completed: true });
-  for (const [index, row] of (seed.processStockSettings?.opening ?? []).entries()) rows.push({ id: `stock:${index}`, product: row.product, quantity: row.quantity, completed: row.groupId === "warehouse" });
-  for (const machine of seed.machines) if (machine.currentJob.quantity > 0) rows.push({ id: `current:${machine.id}`, product: machine.currentJob.product, quantity: machine.currentJob.quantity, chargeId: machine.currentJob.sharedCharge?.id });
-  for (const entry of seed.productionHistory ?? []) if ((entry.inventoryStatus ?? "semi-finished") === "semi-finished") {
-    const lots = (seed.wipLots ?? []).filter((lot) => lot.sourceHistoryEntryId === entry.id && lot.availableQuantity > 0 && !["delivered", "scrapped"].includes(lot.stage));
-    const linked = lots.reduce((sum, lot) => sum + lot.availableQuantity, 0);
-    if (linked > entry.completedQuantity) throw new Error(`${entry.product}: \u015Farj ve ar\u015Fiv miktarlar\u0131 uzla\u015Fm\u0131yor.`);
-    for (const lot of lots) rows.push({ id: `wip:${lot.id}`, product: lot.product, quantity: lot.availableQuantity, completed: lot.stage === "delivery-ready", chargeId: lot.sharedCharge?.id });
-    if (entry.completedQuantity > linked) rows.push({ id: `history:${entry.id}`, product: entry.product, quantity: entry.completedQuantity - linked, chargeId: entry.sharedCharge?.id });
-  }
-  for (const batch of batches) if (batch.status === "planned" && batch.quantity > 0) rows.push({ id: `batch:${batch.id}`, product: batch.product, quantity: batch.quantity, chargeId: batch.sharedCharge?.id, planned: true });
-  const cumulative = /* @__PURE__ */ new Map();
-  return rows.sort((a, b) => Number(Boolean(a.planned)) - Number(Boolean(b.planned)) || a.id.localeCompare(b.id)).map((row) => {
-    const turning = row.planned || row.id.startsWith("current:");
-    const pooled = turning && zeroBatchFilter(seed, row.product);
-    const forecast = turning ? filterTurningGoodPieces : filterSupplyGoodPieces;
-    if (!pooled && !row.chargeId || row.completed) return { ...row, quantity: filterSupplyGoodPieces(seed, row.product, row.quantity, row.completed) };
-    const key = pooled ? row.product : `${row.product}:${row.chargeId}`, before = cumulative.get(key) ?? 0, after = before + row.quantity;
-    cumulative.set(key, after);
-    return { ...row, quantity: forecast(seed, row.product, after) - forecast(seed, row.product, before) };
-  });
-}
-function filterInputForShortage(seed, product, good) {
-  const zero = zeroBatchFilter(seed, product);
-  if (zero) {
-    if (!integer(good)) throw new Error("Sa\u011Flam par\xE7a ihtiyac\u0131 ge\xE7ersiz.");
-    const result = Number((BigInt(good) * filterInputFactor(zero) + PERCENT_SCALE - BigInt(1)) / PERCENT_SCALE);
-    if (!integer(result)) throw new Error("Gerekli giri\u015F adedi g\xFCvenli s\u0131n\u0131r\u0131 a\u015F\u0131yor.");
-    return result;
-  }
-  return seed.productionArea === "cubuk-filtre" && seed.monthlyCustomerDemand ? filterRequiredInput(product, good) : good;
-}
-function filterHistoryGoodPieces(seed, entry) {
-  if (seed.productionArea !== "cubuk-filtre" || !seed.monthlyCustomerDemand) return entry.completedQuantity;
-  const lots = (seed.wipLots ?? []).filter((l) => l.sourceHistoryEntryId === entry.id && l.availableQuantity > 0 && !["delivered", "scrapped"].includes(l.stage));
-  const linked = lots.reduce((s, l) => s + l.availableQuantity, 0);
-  if (linked > entry.completedQuantity) throw new Error(`${entry.product}: \u015Farj ve ar\u015Fiv miktarlar\u0131 uzla\u015Fm\u0131yor.`);
-  return lots.reduce((s, l) => s + filterSupplyGoodPieces(seed, l.product, l.availableQuantity, l.stage === "delivery-ready"), 0) + filterSupplyGoodPieces(seed, entry.product, entry.completedQuantity - linked);
-}
-
 // lib/production-interruptions.ts
 function validateProductionInterruption(input, quantity, startedAt, occurredAt) {
   if (!input || typeof input.produced !== "boolean") throw new Error("\xDCretim oldu mu? Evet veya Hay\u0131r se\xE7in.");
@@ -4746,120 +4268,6 @@ function assertProductionSwitchSnapshot(seed, batches, input) {
   } catch {
   }
   throw new Error("Mevcut i\u015F veya kuyruk de\u011Fi\u015Fti. Pencereyi kapat\u0131p g\xFCncel kay\u0131tla yeniden a\xE7\u0131n.");
-}
-
-// lib/filter-quality-calendar.ts
-var FILTER_QUALITY_RESOURCE = "CF-KALITE";
-function filterQualityReadyAt(seed, completed) {
-  if (!Number.isFinite(completed) || completed <= 0) throw new Error("Kalite bekleme ba\u015Flang\u0131c\u0131 ge\xE7ersiz.");
-  const fraction = completed - Math.floor(completed);
-  const resource = { id: FILTER_QUALITY_RESOURCE, shiftFactor: seed.filterQualityShifts ?? 1 };
-  for (let day = Math.floor(completed) + 1; day <= Math.floor(completed) + 3660; day++) {
-    if (machineDayCapacity(seed, resource, day).shifts > 0) return day + fraction;
-  }
-  throw new Error("Kalite bekleme takviminde a\xE7\u0131k \xE7al\u0131\u015Fma g\xFCn\xFC bulunamad\u0131.");
-}
-
-// lib/flow-settings.ts
-function validateFlowSettings(value) {
-  const fail = () => {
-    throw new Error("Ak\u0131\u015F ayarlar\u0131 ge\xE7ersiz. S\xFCreler 0\u201310080 dakika, vardiyalar 0\u20133 olmal\u0131; ayn\u0131 ge\xE7i\u015F i\xE7in yaln\u0131zca bir etkin kural kullan\u0131labilir.");
-  };
-  if (!value || typeof value !== "object") return fail();
-  const v = value;
-  const shifts = (n) => Number.isInteger(n) && n >= 0 && n <= 3;
-  const minutes = (n) => typeof n === "number" && Number.isFinite(n) && n >= 0 && n <= 10080;
-  if (v.version !== 1 || v.department !== "piston" || typeof v.enabled !== "boolean" || !shifts(v.defaultShifts) || !Array.isArray(v.rules) || v.rules.length > 100 || !Array.isArray(v.shiftOverrides) || v.shiftOverrides.length > 3660) return fail();
-  const dates = /* @__PURE__ */ new Set();
-  for (const item of v.shiftOverrides) {
-    if (!item || !Number.isInteger(item.date) || item.date <= 0 || item.date > 2958465 || !shifts(item.shifts) || dates.has(item.date)) return fail();
-    dates.add(item.date);
-  }
-  const ids = /* @__PURE__ */ new Set(), transitions = /* @__PURE__ */ new Set();
-  const order = ["turning", "drilling", "deburring", "gkm", "delivery"];
-  for (const rule of v.rules) {
-    if (!rule || typeof rule.id !== "string" || !rule.id.trim() || ids.has(rule.id) || !["piston", "center-pin"].includes(rule.family) || !["dynamic", "static"].includes(rule.mode) || typeof rule.active !== "boolean" || typeof rule.description !== "string" || rule.description.length > 500 || !minutes(rule.minutes) || order.indexOf(rule.from) < 0 || order.indexOf(rule.from) >= 4 || order.indexOf(rule.to) <= order.indexOf(rule.from) || rule.to === "delivery" && rule.mode !== "static") return fail();
-    ids.add(rule.id);
-    const key = `${rule.family}:${rule.from}:${rule.to}`;
-    if (rule.active && transitions.has(key)) return fail();
-    if (rule.active) transitions.add(key);
-  }
-  for (const process2 of ["drilling", "deburring", "gkm"]) {
-    const setup = v.setupMinutes?.[process2];
-    if (!setup || !["first", "sameProduct", "sameKey", "differentKey", "differentFamily"].every((key) => minutes(setup[key]))) return fail();
-  }
-  return structuredClone(v);
-}
-function flowRule(seed, family, from, to) {
-  return seed.productionArea !== "cubuk-filtre" && seed.flowSettings?.enabled ? seed.flowSettings.rules.find((rule) => rule.active && rule.family === family && rule.from === from && rule.to === to) : void 0;
-}
-function addDepartmentWorkMinutes(seed, start, minutes) {
-  if (!minutes) return start;
-  const settings = seed.flowSettings;
-  const shiftHours = Math.max(1, Math.min(24, seed.setupSettings?.shiftHours ?? 8));
-  let cursor = start, remaining = minutes;
-  for (let guard = 0; guard < 36600; guard += 1) {
-    const day = Math.floor(cursor);
-    const sunday = new Date(Date.UTC(1899, 11, 30) + day * 864e5).getUTCDay() === 0;
-    const holiday = seed.holidays.find((item) => Math.floor(item.serial) === day);
-    const override = settings.shiftOverrides.find((item) => item.date === day);
-    const shifts = override?.shifts ?? (holiday ? holiday.workingShifts ?? 0 : sunday ? 0 : settings.defaultShifts);
-    const end = day + Math.min(24, shifts * shiftHours) / 24;
-    const available = Math.max(0, end - cursor) * 1440;
-    if (available + 1e-7 >= remaining) return cursor + remaining / 1440;
-    remaining -= available;
-    cursor = day + 1;
-  }
-  throw new Error("Piston b\xF6l\xFCm\xFC i\xE7in \xE7al\u0131\u015F\u0131labilir bekleme saati bulunamad\u0131. Vardiya ve Mesai Bilgileri\u2019ni kontrol edin.");
-}
-
-// lib/delivery-calendar.ts
-var EXCEL_EPOCH = Date.UTC(1899, 11, 30);
-var DAY_MS2 = 864e5;
-var TURNING_DELIVERY_LEAD_WORKDAYS = 4;
-function dayOfWeek(serial2) {
-  return new Date(EXCEL_EPOCH + Math.floor(serial2) * DAY_MS2).getUTCDay();
-}
-function addDeliveryWorkdays(completionSerial, workdays) {
-  if (!Number.isFinite(completionSerial) || completionSerial <= 0) return completionSerial;
-  const fraction = completionSerial - Math.floor(completionSerial);
-  let serial2 = Math.floor(completionSerial);
-  let remaining = Math.max(0, Math.trunc(workdays));
-  while (remaining > 0) {
-    serial2 += 1;
-    if (dayOfWeek(serial2) !== 0) remaining -= 1;
-  }
-  return serial2 + fraction;
-}
-function isFactoryWorkday(seed, serialValue) {
-  const serial2 = Math.floor(serialValue);
-  const addedShift = (seed.calendarEvents ?? []).some(
-    (event) => event.kind === "shift" && event.shiftCount > 0 && serial2 >= Math.floor(event.start) && serial2 <= Math.floor(event.end)
-  );
-  if (addedShift) return true;
-  const holiday = seed.holidays.find((item) => Math.floor(item.serial) === serial2);
-  if (holiday) return (holiday.workingShifts ?? 0) > 0;
-  return dayOfWeek(serial2) !== 0;
-}
-function addFactoryWorkdays(seed, startValue, workdaysValue) {
-  if (!Number.isFinite(startValue) || startValue <= 0) return startValue;
-  const workdays = Math.max(0, Math.trunc(workdaysValue));
-  if (!workdays) return startValue;
-  let serial2 = Math.floor(startValue);
-  let remaining = workdays;
-  while (remaining > 0) {
-    serial2 += 1;
-    if (isFactoryWorkday(seed, serial2)) remaining -= 1;
-  }
-  return serial2;
-}
-function turningDeliveryReadyAt(completionSerial) {
-  return addDeliveryWorkdays(completionSerial, TURNING_DELIVERY_LEAD_WORKDAYS);
-}
-function routedDeliveryReadyAt(seed, routeCompletionSerial, family, lastProcess = "gkm") {
-  const rule = family ? flowRule(seed, family, lastProcess, "delivery") : void 0;
-  if (rule?.mode === "static") return addDepartmentWorkMinutes(seed, routeCompletionSerial, rule.minutes);
-  return seed.productionArea === "cubuk-filtre" ? seed.monthlyCustomerDemand ? filterQualityReadyAt(seed, routeCompletionSerial) : routeCompletionSerial + 0.5 : addFactoryWorkdays(seed, routeCompletionSerial, processWaitWorkdays(seed, lastProcess));
 }
 
 // lib/shared-charge.ts
@@ -5321,6 +4729,59 @@ function processPlacementIdentities(seed, batchId, allowInheritance = true) {
   return identities;
 }
 
+// lib/flow-settings.ts
+function validateFlowSettings(value) {
+  const fail = () => {
+    throw new Error("Ak\u0131\u015F ayarlar\u0131 ge\xE7ersiz. S\xFCreler 0\u201310080 dakika, vardiyalar 0\u20133 olmal\u0131; ayn\u0131 ge\xE7i\u015F i\xE7in yaln\u0131zca bir etkin kural kullan\u0131labilir.");
+  };
+  if (!value || typeof value !== "object") return fail();
+  const v = value;
+  const shifts = (n) => Number.isInteger(n) && n >= 0 && n <= 3;
+  const minutes = (n) => typeof n === "number" && Number.isFinite(n) && n >= 0 && n <= 10080;
+  if (v.version !== 1 || v.department !== "piston" || typeof v.enabled !== "boolean" || !shifts(v.defaultShifts) || !Array.isArray(v.rules) || v.rules.length > 100 || !Array.isArray(v.shiftOverrides) || v.shiftOverrides.length > 3660) return fail();
+  const dates = /* @__PURE__ */ new Set();
+  for (const item of v.shiftOverrides) {
+    if (!item || !Number.isInteger(item.date) || item.date <= 0 || item.date > 2958465 || !shifts(item.shifts) || dates.has(item.date)) return fail();
+    dates.add(item.date);
+  }
+  const ids = /* @__PURE__ */ new Set(), transitions = /* @__PURE__ */ new Set();
+  const order = ["turning", "drilling", "deburring", "gkm", "delivery"];
+  for (const rule of v.rules) {
+    if (!rule || typeof rule.id !== "string" || !rule.id.trim() || ids.has(rule.id) || !["piston", "center-pin"].includes(rule.family) || !["dynamic", "static"].includes(rule.mode) || typeof rule.active !== "boolean" || typeof rule.description !== "string" || rule.description.length > 500 || !minutes(rule.minutes) || order.indexOf(rule.from) < 0 || order.indexOf(rule.from) >= 4 || order.indexOf(rule.to) <= order.indexOf(rule.from) || rule.to === "delivery" && rule.mode !== "static") return fail();
+    ids.add(rule.id);
+    const key = `${rule.family}:${rule.from}:${rule.to}`;
+    if (rule.active && transitions.has(key)) return fail();
+    if (rule.active) transitions.add(key);
+  }
+  for (const process2 of ["drilling", "deburring", "gkm"]) {
+    const setup = v.setupMinutes?.[process2];
+    if (!setup || !["first", "sameProduct", "sameKey", "differentKey", "differentFamily"].every((key) => minutes(setup[key]))) return fail();
+  }
+  return structuredClone(v);
+}
+function flowRule(seed, family, from, to) {
+  return seed.productionArea !== "cubuk-filtre" && seed.flowSettings?.enabled ? seed.flowSettings.rules.find((rule) => rule.active && rule.family === family && rule.from === from && rule.to === to) : void 0;
+}
+function addDepartmentWorkMinutes(seed, start, minutes) {
+  if (!minutes) return start;
+  const settings = seed.flowSettings;
+  const shiftHours = Math.max(1, Math.min(24, seed.setupSettings?.shiftHours ?? 8));
+  let cursor = start, remaining = minutes;
+  for (let guard = 0; guard < 36600; guard += 1) {
+    const day = Math.floor(cursor);
+    const sunday = new Date(Date.UTC(1899, 11, 30) + day * 864e5).getUTCDay() === 0;
+    const holiday = seed.holidays.find((item) => Math.floor(item.serial) === day);
+    const override = settings.shiftOverrides.find((item) => item.date === day);
+    const shifts = override?.shifts ?? (holiday ? holiday.workingShifts ?? 0 : sunday ? 0 : settings.defaultShifts);
+    const end = day + Math.min(24, shifts * shiftHours) / 24;
+    const available = Math.max(0, end - cursor) * 1440;
+    if (available + 1e-7 >= remaining) return cursor + remaining / 1440;
+    remaining -= available;
+    cursor = day + 1;
+  }
+  throw new Error("Piston b\xF6l\xFCm\xFC i\xE7in \xE7al\u0131\u015F\u0131labilir bekleme saati bulunamad\u0131. Vardiya ve Mesai Bilgileri\u2019ni kontrol edin.");
+}
+
 // lib/process-flow.ts
 function curve(seed, resource, start, end, setupHours, quantity, capacityAt) {
   const windows = [];
@@ -5645,6 +5106,233 @@ function processQueueEntries(seed, jobs, operations) {
     rows.set(`${job.batchId}:${intent.process}`, { id: `${job.batchId}:${intent.process}`, batchId: job.batchId, product: job.product, workOrder: job.workOrder, quantity: job.quantity, process: intent.process, resourceId: intent.resourceId, scheduled: Boolean(op), operationId: op?.id, reason: op ? void 0 : step?.reason ?? "Kay\u0131tl\u0131 i\u015F i\xE7in tarih hesaplanamad\u0131; rota ve kapasiteyi kontrol edin.", queueOrder: intent.queueOrder ?? Number.MAX_SAFE_INTEGER, resumeAfterCurrent: Boolean(intent.resumeAfterCurrent) });
   }
   return [...rows.values()].sort((a, b) => Number(b.resumeAfterCurrent) - Number(a.resumeAfterCurrent) || a.queueOrder - b.queueOrder || a.id.localeCompare(b.id));
+}
+
+// lib/delivery-deduction.ts
+function stablePart(value) {
+  return value.replace(/[^a-zA-Z0-9_-]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 70);
+}
+function orderImportMetadataForSeed(seed) {
+  if (seed.orderImport?.id && seed.orderImport.sourceFile && seed.orderImport.importedAt) return { ...seed.orderImport };
+  const demand = seed.customerDemand;
+  if (!demand?.sourceFile || !demand.importedAt) return null;
+  return {
+    id: `demand-${stablePart(demand.snapshotDate)}-${stablePart(demand.importedAt)}-${stablePart(demand.sourceFile)}`,
+    sourceFile: demand.sourceFile,
+    importedAt: demand.importedAt
+  };
+}
+function effectiveDeliveryTimestamp(entry) {
+  if (entry.deliveredAtPrecision === "day" && entry.deliveredAt) return entry.deliveredAt.slice(0, 10);
+  if (entry.deliveredAtTime && Number.isFinite(Date.parse(entry.deliveredAtTime))) return new Date(entry.deliveredAtTime).toISOString();
+  const deliveryDate = entry.deliveredAt?.slice(0, 10) ?? "";
+  if (deliveryDate && entry.statusChangedAt && factoryDateInput(entry.statusChangedAt) === deliveryDate) {
+    return new Date(entry.statusChangedAt).toISOString();
+  }
+  if (deliveryDate) return (/* @__PURE__ */ new Date(`${deliveryDate}T00:00:00+03:00`)).toISOString();
+  return entry.statusChangedAt && Number.isFinite(Date.parse(entry.statusChangedAt)) ? new Date(entry.statusChangedAt).toISOString() : "";
+}
+function deliveryTimestampBounds(timestamp) {
+  const dayOnly = /^\d{4}-\d{2}-\d{2}$/.test(timestamp);
+  const lower = Date.parse(dayOnly ? `${timestamp}T00:00:00+03:00` : timestamp);
+  return [lower, dayOnly ? lower + 864e5 - 1 : lower];
+}
+var uncertainCutoff = () => new Error("Teslim saati bilinmeyen g\xFCn kesim aral\u0131\u011F\u0131n\u0131n i\xE7inde b\xF6l\xFCn\xFCyor. Tam g\xFCn\xFC kapsayan tarih aral\u0131\u011F\u0131n\u0131 se\xE7in veya ger\xE7ek teslim saatini do\u011Frulay\u0131n.");
+function isInsideFilter(timestamp, filter) {
+  const [value, latest] = deliveryTimestampBounds(timestamp);
+  const start = Date.parse(filter.startAt), end = Date.parse(filter.endAt);
+  if (![value, start, end].every(Number.isFinite)) return false;
+  const inside = (filter.includeStart ? value >= start : value > start) && latest <= end;
+  if (!inside && value !== latest && latest >= start && value <= end) throw uncertainCutoff();
+  return inside;
+}
+function validateFilter(filter) {
+  const start = Date.parse(filter.startAt);
+  const end = Date.parse(filter.endAt);
+  if (!Number.isFinite(start) || !Number.isFinite(end)) throw new Error("Teslimat ba\u015Flang\u0131\xE7 veya plan \xE7al\u0131\u015Fma zaman\u0131 ge\xE7ersiz.");
+  if (start > end) throw new Error("Teslimat ba\u015Flang\u0131\xE7 zaman\u0131 plan\u0131n \xE7al\u0131\u015Fma zaman\u0131ndan sonra olamaz.");
+}
+function deductDeliveries(input) {
+  validateFilter(input.filter);
+  if (input.filter.enabled && input.orderImport.shipmentsThrough && (Date.parse(input.filter.startAt) < Date.parse(input.orderImport.shipmentsThrough) || Date.parse(input.filter.startAt) === Date.parse(input.orderImport.shipmentsThrough) && input.filter.includeStart)) throw new Error("Bu tarihe kadar teslimatlar g\xFCnl\xFCk Excel bakiyesinden d\xFC\u015F\xFCld\xFC. Teslimat ba\u015Flang\u0131c\u0131n\u0131 dosya kesiminden sonra se\xE7in.");
+  const orders = input.orders.map((order) => ({ ...order, deliveryMilestones: order.deliveryMilestones?.map((milestone) => ({ ...milestone })) }));
+  const grossDemand = orders.reduce((sum, order) => sum + Math.max(0, order.quantity), 0);
+  const importedProducts = new Set([...input.importProducts].map((product) => product.trim().toUpperCase()).filter(Boolean));
+  const orderIndexesByProduct = /* @__PURE__ */ new Map();
+  orders.forEach((order, index) => {
+    const code3 = order.product.trim().toUpperCase();
+    orderIndexesByProduct.set(code3, [...orderIndexesByProduct.get(code3) ?? [], index]);
+  });
+  for (const indexes of orderIndexesByProduct.values()) {
+    indexes.sort((left, right) => orders[left].dueDate.localeCompare(orders[right].dueDate) || orders[left].sourceRow - orders[right].sourceRow);
+  }
+  const remainingByOrder = orders.map((order) => Math.max(0, order.quantity));
+  const deductedByOrder = orders.map(() => 0);
+  const seenIds = /* @__PURE__ */ new Set();
+  const candidates = input.filter.enabled ? (input.productionHistory ?? []).filter((entry) => entry.inventoryStatus === "delivered" && entry.completedQuantity > 0 && !seenIds.has(entry.id) && seenIds.add(entry.id)).map((entry) => ({ entry, deliveredAt: effectiveDeliveryTimestamp(entry) })).filter(({ deliveredAt }) => deliveredAt && isInsideFilter(deliveredAt, input.filter)).sort((left, right) => left.deliveredAt.localeCompare(right.deliveredAt) || left.entry.id.localeCompare(right.entry.id)) : [];
+  const items = [];
+  for (const { entry, deliveredAt } of candidates) {
+    const product = entry.product.trim().toUpperCase();
+    const indexes = orderIndexesByProduct.get(product) ?? [];
+    if (!importedProducts.has(product)) {
+      items.push({ entryId: entry.id, sourceEntryId: entry.sourceEntryId, product, workOrder: entry.workOrder, deliveredAt, quantity: entry.completedQuantity, deductedQuantity: 0, excessQuantity: 0, matchedOrderIds: [], status: "unmatched" });
+      continue;
+    }
+    if (!indexes.length) {
+      items.push({ entryId: entry.id, sourceEntryId: entry.sourceEntryId, product, workOrder: entry.workOrder, deliveredAt, quantity: entry.completedQuantity, deductedQuantity: 0, excessQuantity: 0, matchedOrderIds: [], status: "outside-scope" });
+      continue;
+    }
+    let remainingDelivery = entry.completedQuantity;
+    let deductedQuantity2 = 0;
+    const matchedOrderIds = [];
+    for (const index of indexes) {
+      if (remainingDelivery <= 0) break;
+      const deducted = Math.min(remainingDelivery, remainingByOrder[index]);
+      if (deducted <= 0) continue;
+      remainingByOrder[index] -= deducted;
+      deductedByOrder[index] += deducted;
+      remainingDelivery -= deducted;
+      deductedQuantity2 += deducted;
+      matchedOrderIds.push(orders[index].id);
+    }
+    items.push({
+      entryId: entry.id,
+      sourceEntryId: entry.sourceEntryId,
+      product,
+      workOrder: entry.workOrder,
+      deliveredAt,
+      quantity: entry.completedQuantity,
+      deductedQuantity: deductedQuantity2,
+      excessQuantity: remainingDelivery,
+      matchedOrderIds,
+      status: remainingDelivery > 0 ? "excess" : "matched"
+    });
+  }
+  const adjustedOrders = orders.flatMap((order, index) => {
+    const deduction = deductedByOrder[index];
+    const quantity = Math.max(0, order.quantity - deduction);
+    if (quantity <= 0) return [];
+    const milestones = orderDeliveryMilestones(order).map((milestone) => ({ ...milestone, quantity: Math.max(0, milestone.quantity - deduction) })).filter((milestone) => milestone.quantity > 0 && milestone.quantity < quantity);
+    return [{
+      ...order,
+      quantity,
+      allowPartial: milestones.length > 0,
+      partialDeliveryQuantity: milestones[0]?.quantity ?? 0,
+      partialDeliveryDate: milestones[0]?.date ?? "",
+      deliveryMilestones: milestones
+    }];
+  });
+  const deductedQuantity = deductedByOrder.reduce((sum, quantity) => sum + quantity, 0);
+  const excessDeliveryQuantity = items.reduce((sum, item) => sum + item.excessQuantity, 0);
+  const snapshot = {
+    import: { ...input.orderImport },
+    filter: { ...input.filter },
+    grossDemand,
+    deductedQuantity,
+    plannedDemand: Math.max(0, grossDemand - deductedQuantity),
+    excessDeliveryQuantity,
+    items
+  };
+  const products = [...new Set(orders.map((order) => order.product.trim().toUpperCase()))].map((product) => {
+    const indexes = orderIndexesByProduct.get(product) ?? [];
+    const productGross = indexes.reduce((sum, index) => sum + orders[index].quantity, 0);
+    const productDeducted = indexes.reduce((sum, index) => sum + deductedByOrder[index], 0);
+    return {
+      product,
+      orderIds: indexes.map((index) => orders[index].id),
+      grossDemand: productGross,
+      deductedQuantity: productDeducted,
+      plannedDemand: Math.max(0, productGross - productDeducted),
+      excessDeliveryQuantity: items.filter((item) => item.product === product).reduce((sum, item) => sum + item.excessQuantity, 0)
+    };
+  });
+  return {
+    adjustedOrders,
+    snapshot,
+    products,
+    unmatchedItems: items.filter((item) => item.status === "unmatched")
+  };
+}
+function calculateDeliveryDeduction(input) {
+  const importProducts = [...input.importProducts];
+  const selected = deductDeliveries({ ...input, importProducts });
+  const coverageStart = input.orderImport.shipmentsThrough ?? input.orderImport.importedAt;
+  const importedAt = Date.parse(coverageStart);
+  if (!Number.isFinite(importedAt)) throw new Error("Excel y\xFCkleme zaman\u0131 ge\xE7ersiz; teslimat kapsam\u0131 do\u011Frulanamad\u0131.");
+  const earlierStart = input.filter.enabled && Date.parse(input.filter.startAt) < importedAt;
+  const inclusive = deductDeliveries({ ...input, importProducts, filter: {
+    ...input.filter,
+    enabled: true,
+    startAt: earlierStart ? input.filter.startAt : coverageStart,
+    includeStart: earlierStart ? input.filter.includeStart : !input.orderImport.shipmentsThrough
+  } });
+  const selectedIds = new Set(selected.snapshot.items.map((item) => item.entryId));
+  return {
+    ...selected,
+    excludedItems: inclusive.snapshot.items.filter((item) => !selectedIds.has(item.entryId) && item.matchedOrderIds.length > 0),
+    includingExcludedProducts: inclusive.products
+  };
+}
+
+// lib/filter-quality-calendar.ts
+var FILTER_QUALITY_RESOURCE = "CF-KALITE";
+function filterQualityReadyAt(seed, completed) {
+  if (!Number.isFinite(completed) || completed <= 0) throw new Error("Kalite bekleme ba\u015Flang\u0131c\u0131 ge\xE7ersiz.");
+  const fraction = completed - Math.floor(completed);
+  const resource = { id: FILTER_QUALITY_RESOURCE, shiftFactor: seed.filterQualityShifts ?? 1 };
+  for (let day = Math.floor(completed) + 1; day <= Math.floor(completed) + 3660; day++) {
+    if (machineDayCapacity(seed, resource, day).shifts > 0) return day + fraction;
+  }
+  throw new Error("Kalite bekleme takviminde a\xE7\u0131k \xE7al\u0131\u015Fma g\xFCn\xFC bulunamad\u0131.");
+}
+
+// lib/delivery-calendar.ts
+var EXCEL_EPOCH = Date.UTC(1899, 11, 30);
+var DAY_MS2 = 864e5;
+var TURNING_DELIVERY_LEAD_WORKDAYS = 4;
+function dayOfWeek(serial2) {
+  return new Date(EXCEL_EPOCH + Math.floor(serial2) * DAY_MS2).getUTCDay();
+}
+function addDeliveryWorkdays(completionSerial, workdays) {
+  if (!Number.isFinite(completionSerial) || completionSerial <= 0) return completionSerial;
+  const fraction = completionSerial - Math.floor(completionSerial);
+  let serial2 = Math.floor(completionSerial);
+  let remaining = Math.max(0, Math.trunc(workdays));
+  while (remaining > 0) {
+    serial2 += 1;
+    if (dayOfWeek(serial2) !== 0) remaining -= 1;
+  }
+  return serial2 + fraction;
+}
+function isFactoryWorkday(seed, serialValue) {
+  const serial2 = Math.floor(serialValue);
+  const addedShift = (seed.calendarEvents ?? []).some(
+    (event) => event.kind === "shift" && event.shiftCount > 0 && serial2 >= Math.floor(event.start) && serial2 <= Math.floor(event.end)
+  );
+  if (addedShift) return true;
+  const holiday = seed.holidays.find((item) => Math.floor(item.serial) === serial2);
+  if (holiday) return (holiday.workingShifts ?? 0) > 0;
+  return dayOfWeek(serial2) !== 0;
+}
+function addFactoryWorkdays(seed, startValue, workdaysValue) {
+  if (!Number.isFinite(startValue) || startValue <= 0) return startValue;
+  const workdays = Math.max(0, Math.trunc(workdaysValue));
+  if (!workdays) return startValue;
+  let serial2 = Math.floor(startValue);
+  let remaining = workdays;
+  while (remaining > 0) {
+    serial2 += 1;
+    if (isFactoryWorkday(seed, serial2)) remaining -= 1;
+  }
+  return serial2;
+}
+function turningDeliveryReadyAt(completionSerial) {
+  return addDeliveryWorkdays(completionSerial, TURNING_DELIVERY_LEAD_WORKDAYS);
+}
+function routedDeliveryReadyAt(seed, routeCompletionSerial, family, lastProcess = "gkm") {
+  const rule = family ? flowRule(seed, family, lastProcess, "delivery") : void 0;
+  if (rule?.mode === "static") return addDepartmentWorkMinutes(seed, routeCompletionSerial, rule.minutes);
+  return seed.productionArea === "cubuk-filtre" ? seed.monthlyCustomerDemand ? filterQualityReadyAt(seed, routeCompletionSerial) : routeCompletionSerial + 0.5 : addFactoryWorkdays(seed, routeCompletionSerial, processWaitWorkdays(seed, lastProcess));
 }
 
 // lib/weekly-plan-status.ts
@@ -7969,6 +7657,991 @@ function buildDownstreamProcessPlan(seed, result, includeInterruptedCandidates =
   return plan;
 }
 
+// data/product-setup-families.json
+var product_setup_families_default = {
+  "center-pin": [
+    "R902747824",
+    "R902970729",
+    "R902719738",
+    "R902719052",
+    "R902719743",
+    "R902719740",
+    "R902719739",
+    "R902970277",
+    "R902725682",
+    "R902970039",
+    "R902375400",
+    "R902748350",
+    "R902719742",
+    "R902729941",
+    "R902970964",
+    "R902719741",
+    "R902719765",
+    "R902719764",
+    "R902744004",
+    "R902719763",
+    "R902719766",
+    "R902719767",
+    "R902729695"
+  ],
+  piston: [
+    "R902745143",
+    "R902745138",
+    "R902747620",
+    "R902745121",
+    "R902745149",
+    "R902745145",
+    "R902747621",
+    "R902970515",
+    "R902970275",
+    "R902745163",
+    "R902745169",
+    "R902745119",
+    "R902745133",
+    "R902719812",
+    "R902745116",
+    "R902745129",
+    "R902745135",
+    "R902745117",
+    "R902745123",
+    "R902745127",
+    "R902745161",
+    "R902970516",
+    "R902745147",
+    "R902745131",
+    "R902970513",
+    "R902970276",
+    "R902745165",
+    "R902970862",
+    "R902970233",
+    "R902970514",
+    "R902970517",
+    "R902970863"
+  ]
+};
+
+// lib/setup-families.ts
+var FAMILY_VALUES = /* @__PURE__ */ new Set(["center-pin", "piston", "cubuk-filtre"]);
+var catalog = { ...product_setup_families_default, "cubuk-filtre": [] };
+var familyByProduct = /* @__PURE__ */ new Map();
+for (const family of ["center-pin", "piston"]) {
+  for (const rawProduct of catalog[family]) {
+    const product = rawProduct.trim().toUpperCase();
+    const existing = familyByProduct.get(product);
+    if (existing && existing !== family) throw new Error(`${product} hem ${existing} hem ${family} setup ailesinde tan\u0131ml\u0131.`);
+    familyByProduct.set(product, family);
+  }
+}
+function normalizeProductSetupFamily(value) {
+  return typeof value === "string" && FAMILY_VALUES.has(value) ? value : void 0;
+}
+function catalogProductSetupFamily(productCode) {
+  return familyByProduct.get(productCode.trim().toUpperCase());
+}
+function resolvedProductSetupFamily(productCode, storedFamily) {
+  return normalizeProductSetupFamily(storedFamily) ?? catalogProductSetupFamily(productCode);
+}
+
+// lib/cpm-provenance.ts
+var VALID_SOURCES = /* @__PURE__ */ new Set(["cpm-auto", "cpm-assisted", "manual"]);
+function isValidScalar(value) {
+  if (typeof value === "number") return Number.isFinite(value);
+  if (typeof value === "string") return value.length <= 200;
+  return false;
+}
+function isValidTimestamp(value) {
+  return typeof value === "string" && value.length > 0 && value.length <= 64 && Number.isFinite(Date.parse(value));
+}
+function cleanOptionalText(value, maxLen) {
+  if (value === void 0) return void 0;
+  if (typeof value !== "string" || value.length > maxLen) {
+    throw new Error("CPM kaynak metni ge\xE7ersiz.");
+  }
+  return value;
+}
+function validateCpmFieldProvenance(value) {
+  if (!value || typeof value !== "object" || Array.isArray(value)) {
+    throw new Error("CPM kaynak bilgisi ge\xE7ersiz.");
+  }
+  const obj = value;
+  const allowedKeys = /* @__PURE__ */ new Set(["source", "cpmCapturedAt", "cpmValue", "manualEditedAt", "manualEditedBy", "previousManualEntry"]);
+  for (const key of Object.keys(obj)) {
+    if (!allowedKeys.has(key)) throw new Error("CPM kaynak bilgisinde beklenmeyen alan var.");
+  }
+  if (typeof obj.source !== "string" || !VALID_SOURCES.has(obj.source)) {
+    throw new Error("CPM kaynak t\xFCr\xFC ge\xE7ersiz.");
+  }
+  if (obj.cpmCapturedAt !== void 0 && !isValidTimestamp(obj.cpmCapturedAt)) {
+    throw new Error("CPM okuma zaman\u0131 ge\xE7ersiz.");
+  }
+  if (obj.cpmValue !== void 0 && !isValidScalar(obj.cpmValue)) {
+    throw new Error("CPM kaynak de\u011Feri ge\xE7ersiz.");
+  }
+  if (obj.manualEditedAt !== void 0 && !isValidTimestamp(obj.manualEditedAt)) {
+    throw new Error("Manuel d\xFCzenleme zaman\u0131 ge\xE7ersiz.");
+  }
+  const manualEditedBy = cleanOptionalText(obj.manualEditedBy, 120);
+  let previousManualEntry;
+  if (obj.previousManualEntry !== void 0) {
+    const prev = obj.previousManualEntry;
+    if (!prev || typeof prev !== "object" || Array.isArray(prev)) {
+      throw new Error("\xD6nceki manuel giri\u015F bilgisi ge\xE7ersiz.");
+    }
+    const prevObj = prev;
+    const prevAllowed = /* @__PURE__ */ new Set(["value", "enteredAt", "enteredBy", "note", "supersededAt"]);
+    for (const key of Object.keys(prevObj)) {
+      if (!prevAllowed.has(key)) throw new Error("\xD6nceki manuel giri\u015F bilgisinde beklenmeyen alan var.");
+    }
+    if (!isValidScalar(prevObj.value) || !isValidTimestamp(prevObj.enteredAt)) {
+      throw new Error("\xD6nceki manuel giri\u015F de\u011Feri veya zaman\u0131 ge\xE7ersiz.");
+    }
+    if (prevObj.supersededAt !== void 0 && !isValidTimestamp(prevObj.supersededAt)) {
+      throw new Error("\xD6nceki manuel giri\u015F de\u011Fi\u015Fim zaman\u0131 ge\xE7ersiz.");
+    }
+    previousManualEntry = {
+      value: prevObj.value,
+      enteredAt: prevObj.enteredAt,
+      ...cleanOptionalText(prevObj.enteredBy, 120) !== void 0 ? { enteredBy: prevObj.enteredBy } : {},
+      ...cleanOptionalText(prevObj.note, 200) !== void 0 ? { note: prevObj.note } : {},
+      ...prevObj.supersededAt !== void 0 ? { supersededAt: prevObj.supersededAt } : {}
+    };
+  }
+  return {
+    source: obj.source,
+    ...obj.cpmCapturedAt !== void 0 ? { cpmCapturedAt: obj.cpmCapturedAt } : {},
+    ...obj.cpmValue !== void 0 ? { cpmValue: obj.cpmValue } : {},
+    ...obj.manualEditedAt !== void 0 ? { manualEditedAt: obj.manualEditedAt } : {},
+    ...manualEditedBy !== void 0 ? { manualEditedBy } : {},
+    ...previousManualEntry !== void 0 ? { previousManualEntry } : {}
+  };
+}
+function resolveCpmPrecedence(params) {
+  const { currentValue, currentProvenance, incomingCpmValue, incomingCpmAt, legacyEnteredAtFallback } = params;
+  const cpmMs = Date.parse(incomingCpmAt);
+  if (!Number.isFinite(cpmMs)) {
+    return { shouldAdopt: false, nextValue: currentValue, nextProvenance: currentProvenance };
+  }
+  if (currentProvenance?.source === "manual" && currentProvenance.manualEditedAt) {
+    const manualMs = Date.parse(currentProvenance.manualEditedAt);
+    if (Number.isFinite(manualMs) && cpmMs <= manualMs) {
+      return { shouldAdopt: false, nextValue: currentValue, nextProvenance: currentProvenance };
+    }
+    if (Number.isFinite(manualMs) && cpmMs > manualMs) {
+      const previousManualEntry = currentValue !== null && currentValue !== void 0 ? {
+        value: currentValue,
+        enteredAt: currentProvenance.manualEditedAt,
+        ...currentProvenance.manualEditedBy ? { enteredBy: currentProvenance.manualEditedBy } : {},
+        supersededAt: incomingCpmAt
+      } : currentProvenance.previousManualEntry;
+      return {
+        shouldAdopt: true,
+        nextValue: incomingCpmValue,
+        nextProvenance: {
+          source: "cpm-auto",
+          cpmCapturedAt: incomingCpmAt,
+          cpmValue: incomingCpmValue,
+          ...previousManualEntry ? { previousManualEntry } : {}
+        }
+      };
+    }
+  }
+  const prevCpmMs = currentProvenance?.cpmCapturedAt ? Date.parse(currentProvenance.cpmCapturedAt) : -Infinity;
+  if (Number.isFinite(prevCpmMs) && cpmMs < prevCpmMs) {
+    return { shouldAdopt: false, nextValue: currentValue, nextProvenance: currentProvenance };
+  }
+  if (currentValue === incomingCpmValue && currentProvenance?.source === "cpm-auto") {
+    return { shouldAdopt: false, nextValue: currentValue, nextProvenance: currentProvenance };
+  }
+  if (currentProvenance === void 0 && currentValue !== null && currentValue !== void 0 && currentValue !== incomingCpmValue) {
+    return {
+      shouldAdopt: true,
+      nextValue: incomingCpmValue,
+      nextProvenance: {
+        source: "cpm-auto",
+        cpmCapturedAt: incomingCpmAt,
+        cpmValue: incomingCpmValue,
+        previousManualEntry: {
+          value: currentValue,
+          enteredAt: legacyEnteredAtFallback || incomingCpmAt,
+          note: "\xD6nceki kay\u0131t",
+          supersededAt: incomingCpmAt
+        }
+      }
+    };
+  }
+  return {
+    shouldAdopt: true,
+    nextValue: incomingCpmValue,
+    nextProvenance: {
+      source: "cpm-auto",
+      cpmCapturedAt: incomingCpmAt,
+      cpmValue: incomingCpmValue,
+      ...currentProvenance?.previousManualEntry ? { previousManualEntry: currentProvenance.previousManualEntry } : {}
+    }
+  };
+}
+function recordManualFieldEdit(prev, _manualValue, enteredAt, enteredBy, note) {
+  const previousManualEntry = prev?.previousManualEntry ? { ...prev.previousManualEntry, ...note ? { note } : {} } : void 0;
+  return {
+    source: "manual",
+    manualEditedAt: enteredAt,
+    ...enteredBy ? { manualEditedBy: enteredBy } : {},
+    ...prev?.cpmCapturedAt ? { cpmCapturedAt: prev.cpmCapturedAt } : {},
+    ...prev?.cpmValue !== void 0 ? { cpmValue: prev.cpmValue } : {},
+    ...previousManualEntry ? { previousManualEntry } : {}
+  };
+}
+function cpmSnapshotIstanbulDate(capturedAt, maxDate = factoryDateInput()) {
+  const parsed = Date.parse(capturedAt);
+  const candidate = Number.isFinite(parsed) ? factoryDateInput(parsed) : maxDate;
+  return candidate > maxDate ? maxDate : candidate;
+}
+
+// lib/cpm.ts
+function getWarehouseTransferredQty(cpmWo) {
+  const raw = cpmWo?.warehouseTransferredQty;
+  return typeof raw === "number" && Number.isFinite(raw) && raw > 0 ? raw : 0;
+}
+function warehouse145hEvidence(wo, capturedAt) {
+  const docs = wo?.warehouse145hDocuments;
+  const review = { status: "review", quantity: null, lines: [] };
+  if (wo?.warehouse145hStatus === "schema-mismatch") return { ...review, status: "schema-mismatch" };
+  if (wo?.warehouse145hStatus === "review" || wo?.otherStockMovements?.some((m) => m.source.trim().toUpperCase() === "145H")) return review;
+  if (wo?.warehouse145hStatus !== "read" || !docs) return { ...review, status: "unavailable" };
+  if (!docs.length) return { status: "empty", quantity: 0, lines: [] };
+  if (!Number.isFinite(Date.parse(capturedAt)) || docs.length > 64) return review;
+  const unique2 = /* @__PURE__ */ new Map();
+  for (const doc of docs) {
+    const date = doc.documentAt;
+    const day = date?.slice(0, 10);
+    const ms = Date.parse(date?.length === 10 ? date + "T00:00:00+03:00" : date);
+    if (!doc.source?.trim() || doc.source.trim().toUpperCase() === "145H" || doc.cancellationCode !== "0" || !doc.lineId?.trim() || doc.destination !== "145H" || !doc.trace?.trim() || !doc.product?.trim() || doc.trace.trim() !== wo.uretimNo.trim() || doc.product.trim().toUpperCase() !== wo.product.trim().toUpperCase() || !Number.isSafeInteger(doc.quantity) || !doc.quantity || Math.abs(doc.quantity) > 1e9 || !/^\d{4}-\d{2}-\d{2}(?:T\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?(?:Z|[+-]\d{2}:\d{2}))?$/.test(date) || !Number.isFinite(ms) || ms > Date.parse(capturedAt) || !Number.isFinite(Date.parse(day)) || new Date(day).toISOString().slice(0, 10) !== day) return review;
+    const key = doc.lineId.trim();
+    const existing = unique2.get(key);
+    if (existing && (existing.source !== doc.source || existing.documentAt !== date || existing.quantity !== doc.quantity)) return review;
+    unique2.set(key, doc);
+  }
+  const lines = [...unique2.values()].sort((a, b) => a.documentAt.localeCompare(b.documentAt));
+  const quantity = lines.reduce((sum, doc) => sum + doc.quantity, 0);
+  return { status: lines.some((d) => d.quantity < 0) ? "review" : "confirmed", quantity, lines };
+}
+var TURNING_WORK_CENTERS = /* @__PURE__ */ new Set(["010", "011", "013"]);
+function turningStageList(wo) {
+  if (!wo) return [];
+  return (wo.stages ?? []).filter((s) => TURNING_WORK_CENTERS.has(s.workCenterCode));
+}
+function resolveCpmStageBreakdown(stage) {
+  const baseScrap = Math.max(0, stage.scrapQty ?? 0);
+  if (typeof stage.goodQty === "number" && typeof stage.totalProducedQty === "number") {
+    const goodQty2 = Math.max(0, stage.goodQty);
+    const totalProducedQty = Math.max(0, stage.totalProducedQty);
+    const inferredScrap = Math.max(0, totalProducedQty - goodQty2);
+    const scrapQty = Math.max(baseScrap, inferredScrap);
+    return {
+      totalProducedQty: Math.max(totalProducedQty, goodQty2 + scrapQty),
+      goodQty: goodQty2,
+      scrapQty
+    };
+  }
+  if (typeof stage.goodQty === "number") {
+    const goodQty2 = Math.max(0, stage.goodQty);
+    return { totalProducedQty: goodQty2 + baseScrap, goodQty: goodQty2, scrapQty: baseScrap };
+  }
+  if (typeof stage.totalProducedQty === "number") {
+    const totalProducedQty = Math.max(0, stage.totalProducedQty);
+    return { totalProducedQty, goodQty: Math.max(0, totalProducedQty - baseScrap), scrapQty: baseScrap };
+  }
+  const goodQty = Math.max(0, stage.producedQty ?? 0);
+  return {
+    totalProducedQty: goodQty + baseScrap,
+    goodQty,
+    scrapQty: baseScrap
+  };
+}
+function resolveCpmTurningBreakdown(wo) {
+  if (!wo) return { totalProducedQty: 0, goodQty: 0, scrapQty: 0 };
+  const stages = turningStageList(wo);
+  const stageScrap = stages.reduce((sum, s) => sum + resolveCpmStageBreakdown(s).scrapQty, 0);
+  const machineOutScrap = (wo.turningMachineOutputs ?? []).reduce(
+    (sum, o) => sum + resolveCpmStageBreakdown(o).scrapQty,
+    0
+  );
+  const rawScrap = Math.max(0, wo.turningScrapQty ?? 0, stageScrap, machineOutScrap);
+  if (typeof wo.turningGoodQty === "number" && typeof wo.turningTotalProducedQty === "number") {
+    const goodQty2 = Math.max(0, wo.turningGoodQty);
+    const baseTotal = Math.max(0, wo.turningTotalProducedQty);
+    const scrapQty = Math.max(rawScrap, Math.max(0, baseTotal - goodQty2));
+    return {
+      totalProducedQty: Math.max(baseTotal, goodQty2 + scrapQty),
+      goodQty: goodQty2,
+      scrapQty
+    };
+  }
+  if (stages.length > 0 && stages.some((s) => typeof s.goodQty === "number" || typeof s.totalProducedQty === "number")) {
+    const stageTotal = stages.reduce((sum, s) => sum + resolveCpmStageBreakdown(s).totalProducedQty, 0);
+    const goodQty2 = stages.reduce((sum, s) => sum + resolveCpmStageBreakdown(s).goodQty, 0);
+    const scrapQty = Math.max(rawScrap, Math.max(0, stageTotal - goodQty2));
+    return {
+      totalProducedQty: Math.max(stageTotal, goodQty2 + scrapQty),
+      goodQty: goodQty2,
+      scrapQty
+    };
+  }
+  const stageGoodSum = stages.reduce((sum, s) => sum + resolveCpmStageBreakdown(s).goodQty, 0);
+  const goodQty = Math.max(
+    0,
+    typeof wo.turningGoodQty === "number" ? wo.turningGoodQty : typeof wo.turningProducedQty === "number" ? wo.turningProducedQty : stageGoodSum
+  );
+  return {
+    totalProducedQty: goodQty + rawScrap,
+    goodQty,
+    scrapQty: rawScrap
+  };
+}
+function areaMismatchesSnapshot(seed, snapshot) {
+  return Boolean(snapshot && (seed.productionArea ?? "torna") !== snapshot.area);
+}
+var CPM_EFFECTIVE_SHIFT_SECONDS = 25200 * 0.85;
+function compareParameters(seed, snapshot, mode = "audit") {
+  const machineWarnings = [];
+  const bomDiffs = [];
+  const cycleDiffs = [];
+  const unassignedCycleRows = [];
+  let bomExactMatches = 0;
+  let cycleCheckedCount = 0;
+  let assignedCycleCheckedCount = 0;
+  if (!snapshot || areaMismatchesSnapshot(seed, snapshot)) {
+    return {
+      machineWarnings,
+      bomDiffs,
+      cycleDiffs,
+      assignedCycleDiffs: [],
+      unassignedCycleRows,
+      bomExactMatches,
+      cycleCheckedCount,
+      assignedCycleCheckedCount
+    };
+  }
+  const cpmResByErp = /* @__PURE__ */ new Map();
+  const cpmResByName = /* @__PURE__ */ new Map();
+  for (const r of snapshot.parameters.resources) {
+    if (r.erpWorkCenterCode) cpmResByErp.set(r.erpWorkCenterCode.trim(), r);
+    if (r.resourceName) cpmResByName.set(r.resourceName.trim().toUpperCase(), r);
+  }
+  const machinesById = new Map((seed.machines ?? []).map((m) => [m.id, m]));
+  for (const res of seed.processMasterData?.resources ?? []) {
+    const mach = machinesById.get(res.id);
+    const erp = (res.erpWorkCenterCode ?? "").trim();
+    const byErp = erp ? cpmResByErp.get(erp) : void 0;
+    if (mach && mach.name.trim().toUpperCase() !== res.name.trim().toUpperCase()) {
+      const byMachName = cpmResByName.get(mach.name.trim().toUpperCase());
+      machineWarnings.push({
+        resourceId: res.id,
+        machineListName: mach.name,
+        processMasterName: res.name,
+        processMasterErpCode: erp,
+        cpmResourceCode: byMachName?.resourceCode ?? byErp?.resourceCode ?? null,
+        cpmResourceName: byMachName?.resourceName ?? byErp?.resourceName ?? null,
+        cpmErpCode: byMachName?.erpWorkCenterCode ?? byErp?.erpWorkCenterCode ?? null,
+        reason: "Tezgah listesi ad\u0131 ile Proses ana verisi ad\u0131/ERP kodu \xE7eli\u015Fiyor."
+      });
+    } else if (res.active && erp && !erp.startsWith("Fason") && !byErp) {
+      machineWarnings.push({
+        resourceId: res.id,
+        machineListName: mach?.name ?? res.name,
+        processMasterName: res.name,
+        processMasterErpCode: erp,
+        cpmResourceCode: null,
+        cpmResourceName: null,
+        cpmErpCode: null,
+        reason: "ERP i\u015F merkezi kodu CPM kaynak kartlar\u0131nda bulunamad\u0131."
+      });
+    }
+  }
+  const cpmBomMap = new Map(snapshot.parameters.bomWeights.map((b) => [b.product, b]));
+  for (const w of seed.productWeights ?? []) {
+    const cpm = cpmBomMap.get(w.product);
+    if (!cpm) {
+      bomDiffs.push({
+        product: w.product,
+        appMaterialCode: w.materialCode,
+        appGrams: w.grams,
+        cpmMaterialCode: null,
+        cpmGrams: null,
+        status: "missing-cpm"
+      });
+      continue;
+    }
+    if (cpm.materialCode.toUpperCase() !== (w.materialCode ?? "").toUpperCase()) {
+      bomDiffs.push({
+        product: w.product,
+        appMaterialCode: w.materialCode,
+        appGrams: w.grams,
+        cpmMaterialCode: cpm.materialCode,
+        cpmGrams: cpm.grams,
+        status: "code-diff"
+      });
+    } else if (w.grams === null || Math.abs(cpm.grams - w.grams) > 0.5) {
+      bomDiffs.push({
+        product: w.product,
+        appMaterialCode: w.materialCode,
+        appGrams: w.grams,
+        cpmMaterialCode: cpm.materialCode,
+        cpmGrams: cpm.grams,
+        status: "weight-diff"
+      });
+    } else {
+      bomExactMatches += 1;
+    }
+  }
+  const productsByUpper = new Map((seed.products ?? []).map((p) => [p.product.trim().toUpperCase(), p]));
+  const prefsByUpper = new Map((seed.preferences ?? []).map((r) => [r.key.trim().toUpperCase(), r.machines]));
+  const pmProductsByUpper = new Map(
+    (seed.processMasterData?.products ?? []).map((pp) => [pp.product.trim().toUpperCase(), pp])
+  );
+  const turningParameterStatus = (machineId, product) => {
+    const code3 = product.trim().toUpperCase();
+    const prod = productsByUpper.get(code3);
+    if (!prod) return "active";
+    const assigned = prefsByUpper.get(code3) ?? prod.eligibleMachines ?? prod.alternativeMachines;
+    if (!assigned) return "active";
+    if (!assigned.includes(machineId)) return "unassigned";
+    if (prod.inactiveMachineIds?.includes(machineId)) return "passive";
+    return "active";
+  };
+  const downstreamParameterStatus = (process2, resourceId, product) => {
+    const code3 = product.trim().toUpperCase();
+    const pp = pmProductsByUpper.get(code3);
+    if (!pp) return "active";
+    const step = pp.processes?.find((s) => s.process === process2);
+    if (!step) return "unassigned";
+    if (Array.isArray(step.resourcePriority) && step.resourcePriority.length > 0 && !step.resourcePriority.includes(resourceId)) {
+      return "unassigned";
+    }
+    if (step.inactiveResourceIds?.includes(resourceId)) return "passive";
+    return "active";
+  };
+  const cpmCycleMap = /* @__PURE__ */ new Map();
+  const inactiveCodes = new Set(snapshot.parameters.resources.filter((r) => !r.active).map((r) => r.resourceCode.trim()));
+  for (const ct of snapshot.parameters.cycleTimes) {
+    const code3 = ct.product.trim().toUpperCase();
+    if (!code3 || !Number.isFinite(ct.cycleSeconds) || ct.cycleSeconds <= 0) continue;
+    const prefix = code3 + "|" + ct.workCenterCode.trim() + "|";
+    const erp = ct.erpWorkCenterCode?.trim();
+    const name = ct.resourceName?.trim().toUpperCase();
+    const keys = [erp, name && "NAME:" + name];
+    for (const key of keys) {
+      if (!key) continue;
+      const prev = cpmCycleMap.get(prefix + key);
+      const blocked = inactiveCodes.has(ct.resourceCode.trim()) || prev !== void 0 && prev !== ct.cycleSeconds;
+      cpmCycleMap.set(prefix + key, mode === "sync" && blocked ? 0 : ct.cycleSeconds);
+    }
+  }
+  const checkRate = (process2, wcCode, resourceId, lookupKeys, product, appRate, multiplier, rawStatus) => {
+    if (!appRate || appRate <= 0) return;
+    const code3 = product.trim().toUpperCase();
+    let sec;
+    for (const key of lookupKeys) {
+      const candidate = cpmCycleMap.get(`${code3}|${wcCode}|${key}`);
+      if (mode === "sync" && candidate === 0) return;
+      if (candidate && candidate > 0) {
+        sec = candidate;
+        break;
+      }
+    }
+    if (!sec || sec <= 0) return;
+    const isActive = rawStatus === "active";
+    cycleCheckedCount += 1;
+    if (isActive) assignedCycleCheckedCount += 1;
+    const implied = Math.floor(CPM_EFFECTIVE_SHIFT_SECONDS * multiplier / sec);
+    const pct = Math.round((implied - appRate) / appRate * 1e3) / 10;
+    const appImpliedCycleSeconds = Math.round(CPM_EFFECTIVE_SHIFT_SECONDS * multiplier / appRate * 10) / 10;
+    const cycleDiffSeconds = Math.round((sec - appImpliedCycleSeconds) * 10) / 10;
+    const parameterStatus = rawStatus === "restricted" ? "unassigned" : rawStatus;
+    if (mode === "sync" ? implied !== appRate : Math.abs(pct) > 5) {
+      cycleDiffs.push({
+        process: process2,
+        resourceId,
+        product,
+        appUnitsPerShift: appRate,
+        appImpliedCycleSeconds,
+        cpmCycleSeconds: sec,
+        cycleDiffSeconds,
+        multiplier,
+        cpmImpliedUnitsPerShift: implied,
+        percentDiff: pct,
+        definedInParameters: isActive,
+        parameterStatus
+      });
+    }
+  };
+  const resErpById = new Map((seed.processMasterData?.resources ?? []).map((r) => [r.id, (r.erpWorkCenterCode ?? "").trim()]));
+  for (const machine of seed.machines ?? []) {
+    const keys = [`NAME:${machine.name.trim().toUpperCase()}`];
+    const erp = resErpById.get(machine.id);
+    if (mode === "sync") {
+      const name = machine.name.trim().toUpperCase();
+      const named = cpmResByName.get(name);
+      if (erp && named?.erpWorkCenterCode && named.erpWorkCenterCode.trim() !== erp) continue;
+      const byErp = erp && cpmResByErp.get(erp);
+      if (byErp && byErp.resourceName.trim().toUpperCase() !== name && seed.machines.some((m) => m.id !== machine.id && m.name.trim().toUpperCase() === byErp.resourceName.trim().toUpperCase())) continue;
+      if (erp) keys[0] = erp;
+      else if (!name || seed.machines.filter((m) => m.name.trim().toUpperCase() === name).length !== 1) continue;
+    } else if (erp) keys.push(erp);
+    for (const [product, rate] of Object.entries(machine.rates ?? {})) {
+      checkRate(
+        "turning",
+        "010",
+        machine.id,
+        keys,
+        product,
+        rate,
+        1,
+        turningParameterStatus(machine.id, product)
+      );
+    }
+  }
+  for (const pp of seed.processMasterData?.products ?? []) {
+    for (const step of pp.processes ?? []) {
+      const wc = step.process === "drilling" ? "040" : step.process === "deburring" ? "060" : step.process === "gkm" ? "290" : "";
+      if (!wc) continue;
+      const proc = step.process;
+      for (const [rid, rate] of Object.entries(step.unitsPerShift ?? {})) {
+        const erp = resErpById.get(rid);
+        if (!erp) continue;
+        const mult = proc === "drilling" ? rid === "D-01" ? 4 : 2 : proc === "deburring" ? 2 : 1;
+        checkRate(proc, wc, rid, [erp], pp.product, rate, mult, downstreamParameterStatus(proc, rid, pp.product));
+      }
+    }
+  }
+  cycleDiffs.sort((a, b) => Math.abs(b.percentDiff) - Math.abs(a.percentDiff));
+  const assignedCycleDiffs = cycleDiffs.filter((d) => d.definedInParameters !== false);
+  const turningMachinesByName = new Map(
+    (seed.machines ?? []).filter((m) => m.name.trim()).map((m) => [m.name.trim().toUpperCase(), m])
+  );
+  const turningMachineByErp = /* @__PURE__ */ new Map();
+  const pmResByProcErp = /* @__PURE__ */ new Map();
+  const pmResByProcName = /* @__PURE__ */ new Map();
+  for (const r of seed.processMasterData?.resources ?? []) {
+    if (r.process === "turning" && r.erpWorkCenterCode?.trim()) {
+      const m = machinesById.get(r.id);
+      if (m) turningMachineByErp.set(r.erpWorkCenterCode.trim().toUpperCase(), m);
+      continue;
+    }
+    if (r.process === "drilling" || r.process === "deburring" || r.process === "gkm") {
+      if (r.erpWorkCenterCode?.trim()) {
+        const k = `${r.process}|${r.erpWorkCenterCode.trim().toUpperCase()}`;
+        const list = pmResByProcErp.get(k) ?? [];
+        list.push(r);
+        pmResByProcErp.set(k, list);
+      }
+      if (r.name?.trim()) {
+        const k = `${r.process}|${r.name.trim().toUpperCase()}`;
+        const list = pmResByProcName.get(k) ?? [];
+        list.push(r);
+        pmResByProcName.set(k, list);
+      }
+    }
+  }
+  const seenUnassigned = /* @__PURE__ */ new Set();
+  for (const ct of snapshot.parameters.cycleTimes ?? []) {
+    if (!Number.isFinite(ct.cycleSeconds) || ct.cycleSeconds <= 0) continue;
+    const code3 = ct.product.trim().toUpperCase();
+    if (!code3) continue;
+    const wc = ct.workCenterCode.trim();
+    const proc = wc === "010" ? "turning" : wc === "040" ? "drilling" : wc === "060" ? "deburring" : wc === "290" ? "gkm" : null;
+    if (!proc) continue;
+    if (proc === "turning") {
+      const prod = productsByUpper.get(code3);
+      if (!prod) continue;
+      const machine = (ct.resourceName?.trim() ? turningMachinesByName.get(ct.resourceName.trim().toUpperCase()) : void 0) ?? (ct.erpWorkCenterCode?.trim() ? turningMachineByErp.get(ct.erpWorkCenterCode.trim().toUpperCase()) : void 0);
+      if (!machine) continue;
+      const status = turningParameterStatus(machine.id, code3);
+      if (status === "active") continue;
+      const dedupKey = `turning|${machine.id}|${code3}`;
+      if (seenUnassigned.has(dedupKey)) continue;
+      seenUnassigned.add(dedupKey);
+      const legacyRateRaw = machine.rates?.[code3] ?? machine.rates?.[prod.product] ?? null;
+      const legacyAppUnitsPerShift = typeof legacyRateRaw === "number" && Number.isFinite(legacyRateRaw) && legacyRateRaw > 0 ? legacyRateRaw : null;
+      const legacyAppCycleSeconds = legacyAppUnitsPerShift !== null ? Math.round(CPM_EFFECTIVE_SHIFT_SECONDS / legacyAppUnitsPerShift * 10) / 10 : null;
+      unassignedCycleRows.push({
+        process: "turning",
+        resourceId: machine.id,
+        resourceName: machine.name,
+        product: prod.product,
+        parameterStatus: status,
+        cpmCycleSeconds: ct.cycleSeconds,
+        multiplier: 1,
+        cpmImpliedUnitsPerShift: Math.floor(CPM_EFFECTIVE_SHIFT_SECONDS / ct.cycleSeconds),
+        legacyAppUnitsPerShift,
+        legacyAppCycleSeconds
+      });
+    } else {
+      const pp = pmProductsByUpper.get(code3);
+      if (!pp) continue;
+      const erpMatches = ct.erpWorkCenterCode?.trim() ? pmResByProcErp.get(`${proc}|${ct.erpWorkCenterCode.trim().toUpperCase()}`) ?? [] : [];
+      const nameMatches = ct.resourceName?.trim() ? pmResByProcName.get(`${proc}|${ct.resourceName.trim().toUpperCase()}`) ?? [] : [];
+      const res = erpMatches.length === 1 ? erpMatches[0] : erpMatches.length > 1 ? erpMatches.find((r) => r.name.trim().toUpperCase() === ct.resourceName.trim().toUpperCase()) ?? erpMatches[0] : nameMatches[0];
+      if (!res) continue;
+      const status = downstreamParameterStatus(proc, res.id, code3);
+      if (status === "active") continue;
+      const dedupKey = `${proc}|${res.id}|${code3}`;
+      if (seenUnassigned.has(dedupKey)) continue;
+      seenUnassigned.add(dedupKey);
+      const step = pp.processes?.find((s) => s.process === proc);
+      const mult = proc === "drilling" ? res.id === "D-01" ? 4 : 2 : proc === "deburring" ? 2 : 1;
+      const legacyRateRaw = step?.unitsPerShift?.[res.id] ?? null;
+      const legacyAppUnitsPerShift = typeof legacyRateRaw === "number" && Number.isFinite(legacyRateRaw) && legacyRateRaw > 0 ? legacyRateRaw : null;
+      const legacyAppCycleSeconds = legacyAppUnitsPerShift !== null ? Math.round(CPM_EFFECTIVE_SHIFT_SECONDS * mult / legacyAppUnitsPerShift * 10) / 10 : null;
+      unassignedCycleRows.push({
+        process: proc,
+        resourceId: res.id,
+        resourceName: res.name,
+        product: pp.product,
+        parameterStatus: status,
+        cpmCycleSeconds: ct.cycleSeconds,
+        multiplier: mult,
+        cpmImpliedUnitsPerShift: Math.floor(CPM_EFFECTIVE_SHIFT_SECONDS * mult / ct.cycleSeconds),
+        legacyAppUnitsPerShift,
+        legacyAppCycleSeconds
+      });
+    }
+  }
+  unassignedCycleRows.sort(
+    (a, b) => a.product.localeCompare(b.product, "tr") || a.process.localeCompare(b.process) || a.resourceId.localeCompare(b.resourceId, "tr")
+  );
+  return {
+    machineWarnings,
+    bomDiffs,
+    cycleDiffs,
+    assignedCycleDiffs,
+    unassignedCycleRows,
+    bomExactMatches,
+    cycleCheckedCount,
+    assignedCycleCheckedCount
+  };
+}
+
+// lib/production-archive.ts
+function productionHistoryLots(seed, entry) {
+  const matching = (seed.wipLots ?? []).filter((lot) => lot.product === entry.product && lot.workOrder === entry.workOrder);
+  if (entry.inventoryStatus === "delivered" && entry.wipAllocations) return matching.filter((lot) => entry.wipAllocations.some((item) => item.lotId === lot.id));
+  const direct = matching.filter((lot) => lot.sourceHistoryEntryId === entry.id);
+  return direct.length ? direct : matching.filter((lot) => lot.sourceHistoryEntryId === entry.sourceEntryId);
+}
+
+// lib/daily-demand.ts
+function assertFilterMonthlyPlan(plan, known) {
+  const twelve = (values) => Array.isArray(values) && values.length === 12;
+  if (!Number.isInteger(plan.year) || plan.year < 2e3 || plan.year > 2100 || !twelve(plan.workingDays) || plan.workingDays.some((days) => !(days >= 0 && days <= 31) || days * 2 % 1 !== 0)) throw new Error("\xC7al\u0131\u015Fma G\xFCnleri: y\u0131l veya ayl\u0131k i\u015F g\xFCn\xFC ge\xE7ersiz.");
+  if (plan.months !== void 0) {
+    if (!twelve(plan.months) || plan.months.some((month) => typeof month !== "string" || !/^\d{4}-(0[1-9]|1[0-2])$/.test(month))) {
+      throw new Error("\xC7al\u0131\u015Fma G\xFCnleri: ay ba\u015Fl\u0131klar\u0131 ge\xE7ersiz.");
+    }
+    const startYear = Number(plan.months[0].slice(0, 4)), startMonth = Number(plan.months[0].slice(5, 7));
+    if (startYear !== plan.year || startYear < 2e3 || startYear > 2100) throw new Error("\xC7al\u0131\u015Fma G\xFCnleri: ay ba\u015Fl\u0131\u011F\u0131 y\u0131l\u0131 ge\xE7ersiz.");
+    for (let i = 0; i < 12; i++) {
+      const total = startYear * 12 + (startMonth - 1) + i;
+      const expected = `${String(Math.floor(total / 12)).padStart(4, "0")}-${String(total % 12 + 1).padStart(2, "0")}`;
+      if (plan.months[i] !== expected || Math.floor(total / 12) > 2100) throw new Error("\xC7al\u0131\u015Fma G\xFCnleri: aylar ard\u0131\u015F\u0131k 12 ay olmal\u0131d\u0131r.");
+    }
+  }
+  if (!Array.isArray(plan.rows) || !plan.rows.length || plan.rows.length > 60) throw new Error("\xC7al\u0131\u015Fma G\xFCnleri: \xFCr\xFCn sat\u0131r\u0131 bulunamad\u0131.");
+  for (const row of plan.rows) {
+    if (!known.has(row.product) || !["internal", "external"].includes(row.kind) || !twelve(row.quantities) || row.quantities.some((n) => !Number.isSafeInteger(n) || n < 0)) throw new Error(`\xC7al\u0131\u015Fma G\xFCnleri: ${row.label || "sat\u0131r"} \xFCr\xFCn\xFC, t\xFCr\xFC veya ayl\u0131k adedi ge\xE7ersiz.`);
+  }
+}
+
+// lib/filter-monthly-demand.ts
+var FILTER_315 = "F.00V.P01.315";
+function filterMonthlyMonths(plan) {
+  if (Array.isArray(plan.months) && plan.months.length === 12) return plan.months;
+  return Array.from({ length: 12 }, (_, index) => `${plan.year}-${String(index + 1).padStart(2, "0")}`);
+}
+function filterMonthlyDateBounds(months) {
+  const firstMonth = months[0];
+  const lastMonth = months[months.length - 1];
+  const lastYear = Number(lastMonth.slice(0, 4));
+  const lastMonthNum = Number(lastMonth.slice(5, 7));
+  const lastDay = new Date(Date.UTC(lastYear, lastMonthNum, 0)).toISOString().slice(0, 10);
+  return { first: `${firstMonth}-01`, last: lastDay };
+}
+var FILTER_EXPECTED_GOOD_PERCENT = { "F.00V.P01.309": 96, [FILTER_315]: 96 };
+var integer = (n) => Number.isSafeInteger(n) && n >= 0;
+var dateValid = (s) => typeof s === "string" && /^\d{4}-\d{2}-\d{2}$/.test(s) && Number.isFinite(Date.parse(s)) && new Date(s).toISOString().slice(0, 10) === s;
+var serial = (s) => (Date.parse(`${s}T00:00:00Z`) - Date.UTC(1899, 11, 30)) / 864e5;
+var iso = (n) => new Date(Date.UTC(1899, 11, 30) + n * 864e5).toISOString().slice(0, 10);
+function filterGoodPieces(product, physical) {
+  if (!integer(physical)) throw new Error("Fiziksel adet ge\xE7ersiz.");
+  const percent = FILTER_EXPECTED_GOOD_PERCENT[product];
+  return percent === void 0 ? physical : Number(BigInt(physical) * BigInt(percent) / BigInt(100));
+}
+function filterRequiredInput(product, good) {
+  if (!integer(good)) throw new Error("Sa\u011Flam par\xE7a ihtiyac\u0131 ge\xE7ersiz.");
+  const percent = FILTER_EXPECTED_GOOD_PERCENT[product];
+  const result = percent === void 0 ? good : Number((BigInt(good) * BigInt(100) + BigInt(percent - 1)) / BigInt(percent));
+  if (!integer(result)) throw new Error("Gerekli giri\u015F adedi g\xFCvenli s\u0131n\u0131r\u0131 a\u015F\u0131yor.");
+  return result;
+}
+var FILTER_MONTHLY_RULES = [
+  { product: "F.00V.C15.100", label: "C100-DRS", inputs: ["501-RBTR", "003-RBCD"], percent: 103, unit: 15e3, output: 15e3 },
+  { product: "F.00V.C15.002", label: "002-DRS", inputs: ["001-RBCD", "001-NaP", "001-CtP"], percent: 104, unit: 1e3, output: 1e3 },
+  { product: "2.433.084.081", label: "081-DRS", inputs: ["481-HoP", "481-CtP/NaP", "424-HoP/CtP"], percent: 104, unit: 1e3, output: 1100 }
+];
+function defaultFilterMonthlyFormula(product) {
+  const rule = FILTER_MONTHLY_RULES.find((item) => item.product === product);
+  return rule ? { percent: rule.percent, unit: rule.unit, output: rule.output } : void 0;
+}
+function formatFilterMonthlyRule(formula) {
+  return `ceil(sum \xD7 ${formula.percent}/100 \xF7 ${formula.unit}) \xD7 ${formula.output}`;
+}
+function computeFilterMonthlyFormulaQuantities(row) {
+  const defaultRule = defaultFilterMonthlyFormula(row.product);
+  if (row.inputs.some((input) => input.quantities.length !== 12 || input.quantities.some((n) => !integer(n)))) {
+    throw new Error("Kaynak adet tam say\u0131 ve s\u0131f\u0131r veya daha b\xFCy\xFCk olmal\u0131d\u0131r.");
+  }
+  if (!defaultRule) return [...row.inputs[0].quantities];
+  const formula = row.formula ?? defaultRule;
+  if (!integer(formula.percent) || formula.percent < 1 || formula.percent > 1e3 || !integer(formula.unit) || formula.unit < 1 || !integer(formula.output) || formula.output < 1) {
+    throw new Error("Form\xFCl parametreleri ge\xE7ersiz: katsay\u0131 %1\u20131000, b\xF6len ve \xE7arpan pozitif tam say\u0131 olmal\u0131d\u0131r.");
+  }
+  const quantities = Array.from({ length: 12 }, (_, month) => {
+    const total = row.inputs.reduce((sum, input) => sum + BigInt(input.quantities[month]), BigInt(0));
+    return Number((total * BigInt(formula.percent) + BigInt(100 * formula.unit - 1)) / BigInt(100 * formula.unit) * BigInt(formula.output));
+  });
+  if (quantities.some((n) => !integer(n))) throw new Error("Hesaplanan adet g\xFCvenli s\u0131n\u0131r\u0131 a\u015F\u0131yor.");
+  return quantities;
+}
+function recalculateFilterMonthlyRows(rows) {
+  return rows.map((row) => {
+    const defaultRule = defaultFilterMonthlyFormula(row.product);
+    const formulaQuantities = computeFilterMonthlyFormulaQuantities(row);
+    if (!defaultRule) return { ...row, quantities: formulaQuantities };
+    const overrides = row.manualOverrides;
+    if (overrides !== void 0) {
+      if (!Array.isArray(overrides) || overrides.length !== 12 || overrides.some((value) => value !== null && !integer(value))) {
+        throw new Error("Elle girilen ayl\u0131k adet tam say\u0131 ve s\u0131f\u0131r veya daha b\xFCy\xFCk olmal\u0131d\u0131r.");
+      }
+    }
+    const effectiveFormula = row.formula ?? defaultRule;
+    const isDefaultFormula = effectiveFormula.percent === defaultRule.percent && effectiveFormula.unit === defaultRule.unit && effectiveFormula.output === defaultRule.output;
+    const hasOverride = Boolean(overrides?.some((value) => value !== null));
+    const quantities = formulaQuantities.map((value, month) => overrides?.[month] != null ? overrides[month] : value);
+    const nextRow = {
+      ...row,
+      rule: formatFilterMonthlyRule(effectiveFormula),
+      quantities
+    };
+    if (isDefaultFormula) delete nextRow.formula;
+    else nextRow.formula = { ...effectiveFormula };
+    if (hasOverride) nextRow.manualOverrides = [...overrides];
+    else delete nextRow.manualOverrides;
+    return nextRow;
+  });
+}
+function filterDeliveryBaselineFor(seed, year) {
+  return seed.filterMonthlyDeliveryBaselines?.find((item) => item.year === year) ?? (seed.monthlyCustomerDemand?.year === year ? seed.monthlyCustomerDemand.deliveryBaseline : void 0) ?? (seed.filterInitialStockSetup?.deliveryBaseline?.year === year ? seed.filterInitialStockSetup.deliveryBaseline : void 0);
+}
+function promoteFilterMonthlyEvidence(seed) {
+  if (seed.productionArea !== "cubuk-filtre") return;
+  const monthly = seed.monthlyCustomerDemand;
+  if (!seed.filterInitialStockSetup && monthly?.stockReconciliation) seed.filterInitialStockSetup = structuredClone({ ...monthly.stockReconciliation, sourceRows: monthly.stockReconciliation.sourceRows ?? monthly.openingStock?.rows });
+  const baseline = monthly?.deliveryBaseline ?? (monthly && seed.orderImport?.shipmentsThrough ? { year: monthly.year, snapshotDate: monthly.snapshotDate, importedAt: monthly.importedAt, shipmentsThrough: seed.orderImport.shipmentsThrough, handovers: monthly.handovers } : seed.filterInitialStockSetup?.deliveryBaseline);
+  if (baseline && !seed.filterMonthlyDeliveryBaselines?.some((item) => item.year === baseline.year)) seed.filterMonthlyDeliveryBaselines = [...seed.filterMonthlyDeliveryBaselines ?? [], structuredClone(baseline)];
+}
+function isCalendarYearFilterMonthly(plan) {
+  return !Array.isArray(plan.months) || plan.months.length !== 12 || plan.months[0] === `${plan.year}-01` && plan.months[11] === `${plan.year}-12`;
+}
+function enumerateFilterMonthlyRange(startDate, endDate, year) {
+  if (!dateValid(startDate) || !dateValid(endDate) || startDate > endDate) return null;
+  if (year !== void 0 && (startDate < `${year}-01-01` || endDate > `${year + 1}-12-31`)) return null;
+  const sy = Number(startDate.slice(0, 4)), sm = Number(startDate.slice(5, 7));
+  const ey = Number(endDate.slice(0, 4)), em = Number(endDate.slice(5, 7));
+  const count = (ey - sy) * 12 + (em - sm) + 1;
+  if (count < 1 || count > 12) return null;
+  const months = [];
+  let y = sy, m = sm;
+  for (let i = 0; i < count; i++) {
+    months.push(`${y}-${String(m).padStart(2, "0")}`);
+    m += 1;
+    if (m > 12) {
+      m = 1;
+      y += 1;
+    }
+  }
+  return months;
+}
+function buildFilterMonthlyOrders(seed, data) {
+  if (seed.productionArea !== "cubuk-filtre" || data.format !== "filter-monthly") throw new Error("Ayl\u0131k dosya yaln\u0131z \xC7ubuk Filtre alan\u0131na uygulanabilir.");
+  assertFilterMonthlyPlan(data, new Set(seed.products.map((p) => p.product)));
+  const planMonths = filterMonthlyMonths(data);
+  const calendarRollover = isCalendarYearFilterMonthly(data);
+  const startMonth = data.startDate.slice(0, 7), endMonth = data.endDate.slice(0, 7);
+  let activeMonths;
+  let allowedYears;
+  if (calendarRollover) {
+    const ranged = enumerateFilterMonthlyRange(data.startDate, data.endDate, data.year);
+    if (![data.startDate, data.endDate, data.snapshotDate].every(dateValid) || !ranged) throw new Error("Ayl\u0131k sipari\u015F tarihlerini ve y\u0131l\u0131 kontrol edin.");
+    activeMonths = ranged;
+    allowedYears = /* @__PURE__ */ new Set([String(data.year), String(data.year + 1)]);
+  } else {
+    const { first, last } = filterMonthlyDateBounds(planMonths);
+    if (![data.startDate, data.endDate, data.snapshotDate].every(dateValid) || data.startDate > data.endDate || data.startDate < first || data.endDate > last) throw new Error("Ayl\u0131k sipari\u015F tarihlerini ve y\u0131l\u0131 kontrol edin.");
+    activeMonths = planMonths.filter((month) => month >= startMonth && month <= endMonth);
+    allowedYears = new Set(planMonths.map((month) => month.slice(0, 4)));
+  }
+  if (!Array.isArray(data.handovers) || data.handovers.length > 720 || !Array.isArray(data.exceptions) || data.exceptions.length > 1e3) throw new Error("Teslimat veya tarihli ihtiya\xE7 listesi ge\xE7ersiz.");
+  const products = new Set(data.rows.map((r) => r.product));
+  if (products.size !== data.rows.length) throw new Error("Ayl\u0131k \xFCr\xFCn tekrarl\u0131.");
+  for (const row of data.rows) {
+    if (row.formula !== void 0 || row.manualOverrides !== void 0) {
+      if (!defaultFilterMonthlyFormula(row.product)) throw new Error("Form\xFCl veya elle adet yaln\u0131z DRS hesaplanan sat\u0131rlarda kullan\u0131labilir.");
+      recalculateFilterMonthlyRows([row]);
+    }
+  }
+  const manualDelivery = Boolean(data.manualDeliveryMode);
+  const handovers = /* @__PURE__ */ new Map();
+  for (const h of data.handovers) {
+    const key = `${h.product}:${h.month}`;
+    const validMonth = /^\d{4}-(0[1-9]|1[0-2])$/.test(h.month) && allowedYears.has(h.month.slice(0, 4));
+    const futureDisallowed = h.quantity > 0 && h.month > data.snapshotDate.slice(0, 7) && !(manualDelivery && h.month >= startMonth && h.month <= endMonth);
+    if (!products.has(h.product) || !validMonth || !integer(h.quantity) || handovers.has(key) || futureDisallowed) throw new Error("Teslim edilen adet, ay veya \xFCr\xFCn ge\xE7ersiz / tekrarl\u0131.");
+    handovers.set(key, h.quantity);
+  }
+  if (data.openingStock) {
+    if (!dateValid(data.openingStock.cutoffDate) || !Array.isArray(data.openingStock.rows) || data.openingStock.rows.length > 100) throw new Error("Stok kayna\u011F\u0131 ge\xE7ersiz.");
+    const seen = /* @__PURE__ */ new Set();
+    for (const row of data.openingStock.rows) {
+      if (seen.has(row.product) || !seed.products.some((p) => p.product === row.product) || [row.delivered, row.visual, row.heat, row.milling, row.grinding].some((n) => n !== null && !integer(n))) throw new Error("Stok kayna\u011F\u0131 \xFCr\xFCn / adet ge\xE7ersiz.");
+      seen.add(row.product);
+    }
+  }
+  const exceptionKeys = /* @__PURE__ */ new Set();
+  for (const e of data.exceptions) {
+    const key = `${e.product}:${e.date}`;
+    if (!products.has(e.product) || !dateValid(e.date) || e.date < data.startDate || e.date > data.endDate || !integer(e.quantity) || exceptionKeys.has(key)) throw new Error("Tarihli ihtiya\xE7 ge\xE7ersiz / tekrarl\u0131.");
+    exceptionKeys.add(key);
+  }
+  const rows = [];
+  const dailyRows = [];
+  for (const row of data.rows) for (const month of activeMonths) {
+    const m = calendarRollover ? Number(month.slice(5, 7)) - 1 : planMonths.indexOf(month);
+    const ordered = row.quantities[m], key = `${row.product}:${month}`;
+    if (ordered > 0 && month <= data.snapshotDate.slice(0, 7) && !handovers.has(key)) throw new Error(`${row.label} ${month}: tamamlanan teslimat\u0131 girin; yoksa 0 ile do\u011Frulay\u0131n.`);
+    const delivered = handovers.get(key) ?? 0;
+    const remaining = Math.max(0, ordered - delivered);
+    rows.push({ product: row.product, month, ordered, delivered, remaining });
+    const exceptions = data.exceptions.filter((e) => e.product === row.product && e.date.startsWith(month));
+    const assigned = exceptions.reduce((s, e) => s + e.quantity, 0);
+    if (!integer(assigned) || assigned > remaining) throw new Error(`${row.label} ${month}: tarihli adet ayl\u0131k kalan ihtiyac\u0131 a\u015F\u0131yor.`);
+    dailyRows.push(...exceptions.filter((e) => e.quantity > 0));
+    const days = [];
+    const monthYear = Number(month.slice(0, 4)), monthNum = Number(month.slice(5, 7));
+    const end = Math.min(serial(data.endDate), serial(new Date(Date.UTC(monthYear, monthNum, 0)).toISOString().slice(0, 10)));
+    for (let day = Math.max(serial(`${month}-01`), serial(data.startDate)); day <= end; day++) {
+      const date = iso(day);
+      if (exceptions.some((e) => e.date === date)) continue;
+      const weight = machineDayCapacity(seed, { id: "CF-DEMAND", shiftFactor: 2 }, day).shifts;
+      if (weight > 0) days.push({ date, weight });
+    }
+    const residual = remaining - assigned, total = days.reduce((s, d) => s + d.weight, 0);
+    if (residual > 0 && total === 0) throw new Error(`${row.label} ${month}: kalan ihtiyac\u0131 da\u011F\u0131tacak \xE7al\u0131\u015Fma g\xFCn\xFC yok.`);
+    let cumulativeWeight = 0, previous = 0;
+    for (const day of days) {
+      cumulativeWeight += day.weight;
+      const cumulative = Number(BigInt(residual) * BigInt(cumulativeWeight) / BigInt(total));
+      const quantity = cumulative - previous;
+      previous = cumulative;
+      if (quantity > 0) dailyRows.push({ product: row.product, date: day.date, quantity });
+    }
+  }
+  dailyRows.sort((a, b) => a.date.localeCompare(b.date) || a.product.localeCompare(b.product));
+  const orders = [];
+  for (const product of products) {
+    const days = dailyRows.filter((r) => r.product === product);
+    if (!days.length) continue;
+    let quantity = 0;
+    const milestones = days.map((d) => ({ id: `monthly-${product}-${d.date}`, date: d.date, quantity: quantity += d.quantity }));
+    if (!integer(quantity)) throw new Error("Y\u0131ll\u0131k ihtiya\xE7 g\xFCvenli adet s\u0131n\u0131r\u0131n\u0131 a\u015F\u0131yor.");
+    orders.push({
+      id: `monthly-${product}`,
+      product,
+      sourceRow: data.rows.find((r) => r.product === product).sourceRow,
+      quantity,
+      savedPlanned: 0,
+      savedDifference: 0,
+      savedMachines: [],
+      dueDate: milestones.at(-1).date,
+      allowPartial: true,
+      partialDeliveryQuantity: 0,
+      partialDeliveryDate: "",
+      deliveryMilestones: milestones
+    });
+  }
+  return { orders, rows, dailyRows };
+}
+var PERCENT_SCALE = BigInt(1e8);
+function zeroBatchFilter(seed, product) {
+  if (seed.productionArea !== "cubuk-filtre" || FILTER_EXPECTED_GOOD_PERCENT[product] !== void 0) return void 0;
+  return seed.products.find((item) => item.product === product && item.batchSize === 0);
+}
+function filterInputFactor(item) {
+  const rates = [item.setupScrapPercent ?? 0, item.productionScrapPercent ?? 0];
+  if (rates.some((n) => !Number.isFinite(n) || n < 0) || rates[0] + rates[1] >= 100)
+    throw new Error("\xC7ubuk Filtre \u0131skarta oranlar\u0131n\u0131 kontrol edin.");
+  return PERCENT_SCALE + rates.reduce((sum, rate) => sum + BigInt(Math.round(rate * 1e6)), BigInt(0));
+}
+function filterSupplyGoodPieces(seed, product, physical, completed = false) {
+  return seed.productionArea === "cubuk-filtre" && seed.monthlyCustomerDemand && !completed ? filterGoodPieces(product, physical) : physical;
+}
+function filterTurningGoodPieces(seed, product, physical) {
+  const zero = zeroBatchFilter(seed, product);
+  if (!zero) return filterSupplyGoodPieces(seed, product, physical);
+  if (!integer(physical)) throw new Error("Fiziksel adet ge\xE7ersiz.");
+  return Number(BigInt(physical) * PERCENT_SCALE / filterInputFactor(zero));
+}
+function filterCommittedSupply(seed, batches) {
+  const rows = [];
+  if (!seed.customerDemand) for (const [product, quantity] of Object.entries(seed.openingStock ?? {})) rows.push({ id: `opening:${product}`, product, quantity, completed: true });
+  for (const [index, row] of (seed.processStockSettings?.opening ?? []).entries()) rows.push({ id: `stock:${index}`, product: row.product, quantity: row.quantity, completed: row.groupId === "warehouse" });
+  for (const machine of seed.machines) if (machine.currentJob.quantity > 0) rows.push({ id: `current:${machine.id}`, product: machine.currentJob.product, quantity: machine.currentJob.quantity, chargeId: machine.currentJob.sharedCharge?.id });
+  for (const entry of seed.productionHistory ?? []) if ((entry.inventoryStatus ?? "semi-finished") === "semi-finished") {
+    const lots = (seed.wipLots ?? []).filter((lot) => lot.sourceHistoryEntryId === entry.id && lot.availableQuantity > 0 && !["delivered", "scrapped"].includes(lot.stage));
+    const linked = lots.reduce((sum, lot) => sum + lot.availableQuantity, 0);
+    if (linked > entry.completedQuantity) throw new Error(`${entry.product}: \u015Farj ve ar\u015Fiv miktarlar\u0131 uzla\u015Fm\u0131yor.`);
+    for (const lot of lots) rows.push({ id: `wip:${lot.id}`, product: lot.product, quantity: lot.availableQuantity, completed: lot.stage === "delivery-ready", chargeId: lot.sharedCharge?.id });
+    if (entry.completedQuantity > linked) rows.push({ id: `history:${entry.id}`, product: entry.product, quantity: entry.completedQuantity - linked, chargeId: entry.sharedCharge?.id });
+  }
+  for (const batch of batches) if (batch.status === "planned" && batch.quantity > 0) rows.push({ id: `batch:${batch.id}`, product: batch.product, quantity: batch.quantity, chargeId: batch.sharedCharge?.id, planned: true });
+  const cumulative = /* @__PURE__ */ new Map();
+  return rows.sort((a, b) => Number(Boolean(a.planned)) - Number(Boolean(b.planned)) || a.id.localeCompare(b.id)).map((row) => {
+    const turning = row.planned || row.id.startsWith("current:");
+    const pooled = turning && zeroBatchFilter(seed, row.product);
+    const forecast = turning ? filterTurningGoodPieces : filterSupplyGoodPieces;
+    if (!pooled && !row.chargeId || row.completed) return { ...row, quantity: filterSupplyGoodPieces(seed, row.product, row.quantity, row.completed) };
+    const key = pooled ? row.product : `${row.product}:${row.chargeId}`, before = cumulative.get(key) ?? 0, after = before + row.quantity;
+    cumulative.set(key, after);
+    return { ...row, quantity: forecast(seed, row.product, after) - forecast(seed, row.product, before) };
+  });
+}
+function filterInputForShortage(seed, product, good) {
+  const zero = zeroBatchFilter(seed, product);
+  if (zero) {
+    if (!integer(good)) throw new Error("Sa\u011Flam par\xE7a ihtiyac\u0131 ge\xE7ersiz.");
+    const result = Number((BigInt(good) * filterInputFactor(zero) + PERCENT_SCALE - BigInt(1)) / PERCENT_SCALE);
+    if (!integer(result)) throw new Error("Gerekli giri\u015F adedi g\xFCvenli s\u0131n\u0131r\u0131 a\u015F\u0131yor.");
+    return result;
+  }
+  return seed.productionArea === "cubuk-filtre" && seed.monthlyCustomerDemand ? filterRequiredInput(product, good) : good;
+}
+function filterHistoryGoodPieces(seed, entry) {
+  if (seed.productionArea !== "cubuk-filtre" || !seed.monthlyCustomerDemand) return entry.completedQuantity;
+  const lots = (seed.wipLots ?? []).filter((l) => l.sourceHistoryEntryId === entry.id && l.availableQuantity > 0 && !["delivered", "scrapped"].includes(l.stage));
+  const linked = lots.reduce((s, l) => s + l.availableQuantity, 0);
+  if (linked > entry.completedQuantity) throw new Error(`${entry.product}: \u015Farj ve ar\u015Fiv miktarlar\u0131 uzla\u015Fm\u0131yor.`);
+  return lots.reduce((s, l) => s + filterSupplyGoodPieces(seed, l.product, l.availableQuantity, l.stage === "delivery-ready"), 0) + filterSupplyGoodPieces(seed, entry.product, entry.completedQuantity - linked);
+}
+
 // lib/delivery-readiness.ts
 function datedEvents(seed, result, processPlan) {
   const representedBatchIds = /* @__PURE__ */ new Set([
@@ -8407,91 +9080,6 @@ function assertParameterTransitionDecided(before, after, batches = after.manualB
   if (problems.length) {
     throw new Error(`Parametreler: Pasif yap\u0131lan atamada kuyruktaki i\u015Fler i\xE7in karar gerekiyor. ${problems.slice(0, 5).join("; ")}${problems.length > 5 ? ` ve ${problems.length - 5} i\u015F daha` : ""}. \u201CPasif yapmadan \xF6nce etkilenen i\u015Fler\u201D penceresinden her i\u015F i\xE7in karar verin.`);
   }
-}
-
-// data/product-setup-families.json
-var product_setup_families_default = {
-  "center-pin": [
-    "R902747824",
-    "R902970729",
-    "R902719738",
-    "R902719052",
-    "R902719743",
-    "R902719740",
-    "R902719739",
-    "R902970277",
-    "R902725682",
-    "R902970039",
-    "R902375400",
-    "R902748350",
-    "R902719742",
-    "R902729941",
-    "R902970964",
-    "R902719741",
-    "R902719765",
-    "R902719764",
-    "R902744004",
-    "R902719763",
-    "R902719766",
-    "R902719767",
-    "R902729695"
-  ],
-  piston: [
-    "R902745143",
-    "R902745138",
-    "R902747620",
-    "R902745121",
-    "R902745149",
-    "R902745145",
-    "R902747621",
-    "R902970515",
-    "R902970275",
-    "R902745163",
-    "R902745169",
-    "R902745119",
-    "R902745133",
-    "R902719812",
-    "R902745116",
-    "R902745129",
-    "R902745135",
-    "R902745117",
-    "R902745123",
-    "R902745127",
-    "R902745161",
-    "R902970516",
-    "R902745147",
-    "R902745131",
-    "R902970513",
-    "R902970276",
-    "R902745165",
-    "R902970862",
-    "R902970233",
-    "R902970514",
-    "R902970517",
-    "R902970863"
-  ]
-};
-
-// lib/setup-families.ts
-var FAMILY_VALUES = /* @__PURE__ */ new Set(["center-pin", "piston", "cubuk-filtre"]);
-var catalog = { ...product_setup_families_default, "cubuk-filtre": [] };
-var familyByProduct = /* @__PURE__ */ new Map();
-for (const family of ["center-pin", "piston"]) {
-  for (const rawProduct of catalog[family]) {
-    const product = rawProduct.trim().toUpperCase();
-    const existing = familyByProduct.get(product);
-    if (existing && existing !== family) throw new Error(`${product} hem ${existing} hem ${family} setup ailesinde tan\u0131ml\u0131.`);
-    familyByProduct.set(product, family);
-  }
-}
-function normalizeProductSetupFamily(value) {
-  return typeof value === "string" && FAMILY_VALUES.has(value) ? value : void 0;
-}
-function catalogProductSetupFamily(productCode) {
-  return familyByProduct.get(productCode.trim().toUpperCase());
-}
-function resolvedProductSetupFamily(productCode, storedFamily) {
-  return normalizeProductSetupFamily(storedFamily) ?? catalogProductSetupFamily(productCode);
 }
 
 // lib/parameters.ts
@@ -10550,14 +11138,6 @@ function applyProcessLeadStages(seed, start, stages) {
   return cursor;
 }
 
-// lib/production-archive.ts
-function productionHistoryLots(seed, entry) {
-  const matching = (seed.wipLots ?? []).filter((lot) => lot.product === entry.product && lot.workOrder === entry.workOrder);
-  if (entry.inventoryStatus === "delivered" && entry.wipAllocations) return matching.filter((lot) => entry.wipAllocations.some((item) => item.lotId === lot.id));
-  const direct = matching.filter((lot) => lot.sourceHistoryEntryId === entry.id);
-  return direct.length ? direct : matching.filter((lot) => lot.sourceHistoryEntryId === entry.sourceEntryId);
-}
-
 // lib/wip-ledger.ts
 var terminalStages = /* @__PURE__ */ new Set(["delivered", "scrapped"]);
 function isoNow(value) {
@@ -11925,161 +12505,6 @@ var product_weights_default = {
 // lib/product-weights.ts
 function initialProductWeights() {
   return structuredClone(product_weights_default.rows);
-}
-
-// lib/cpm-provenance.ts
-var VALID_SOURCES = /* @__PURE__ */ new Set(["cpm-auto", "cpm-assisted", "manual"]);
-function isValidScalar(value) {
-  if (typeof value === "number") return Number.isFinite(value);
-  if (typeof value === "string") return value.length <= 200;
-  return false;
-}
-function isValidTimestamp(value) {
-  return typeof value === "string" && value.length > 0 && value.length <= 64 && Number.isFinite(Date.parse(value));
-}
-function cleanOptionalText(value, maxLen) {
-  if (value === void 0) return void 0;
-  if (typeof value !== "string" || value.length > maxLen) {
-    throw new Error("CPM kaynak metni ge\xE7ersiz.");
-  }
-  return value;
-}
-function validateCpmFieldProvenance(value) {
-  if (!value || typeof value !== "object" || Array.isArray(value)) {
-    throw new Error("CPM kaynak bilgisi ge\xE7ersiz.");
-  }
-  const obj = value;
-  const allowedKeys = /* @__PURE__ */ new Set(["source", "cpmCapturedAt", "cpmValue", "manualEditedAt", "manualEditedBy", "previousManualEntry"]);
-  for (const key of Object.keys(obj)) {
-    if (!allowedKeys.has(key)) throw new Error("CPM kaynak bilgisinde beklenmeyen alan var.");
-  }
-  if (typeof obj.source !== "string" || !VALID_SOURCES.has(obj.source)) {
-    throw new Error("CPM kaynak t\xFCr\xFC ge\xE7ersiz.");
-  }
-  if (obj.cpmCapturedAt !== void 0 && !isValidTimestamp(obj.cpmCapturedAt)) {
-    throw new Error("CPM okuma zaman\u0131 ge\xE7ersiz.");
-  }
-  if (obj.cpmValue !== void 0 && !isValidScalar(obj.cpmValue)) {
-    throw new Error("CPM kaynak de\u011Feri ge\xE7ersiz.");
-  }
-  if (obj.manualEditedAt !== void 0 && !isValidTimestamp(obj.manualEditedAt)) {
-    throw new Error("Manuel d\xFCzenleme zaman\u0131 ge\xE7ersiz.");
-  }
-  const manualEditedBy = cleanOptionalText(obj.manualEditedBy, 120);
-  let previousManualEntry;
-  if (obj.previousManualEntry !== void 0) {
-    const prev = obj.previousManualEntry;
-    if (!prev || typeof prev !== "object" || Array.isArray(prev)) {
-      throw new Error("\xD6nceki manuel giri\u015F bilgisi ge\xE7ersiz.");
-    }
-    const prevObj = prev;
-    const prevAllowed = /* @__PURE__ */ new Set(["value", "enteredAt", "enteredBy", "note", "supersededAt"]);
-    for (const key of Object.keys(prevObj)) {
-      if (!prevAllowed.has(key)) throw new Error("\xD6nceki manuel giri\u015F bilgisinde beklenmeyen alan var.");
-    }
-    if (!isValidScalar(prevObj.value) || !isValidTimestamp(prevObj.enteredAt)) {
-      throw new Error("\xD6nceki manuel giri\u015F de\u011Feri veya zaman\u0131 ge\xE7ersiz.");
-    }
-    if (prevObj.supersededAt !== void 0 && !isValidTimestamp(prevObj.supersededAt)) {
-      throw new Error("\xD6nceki manuel giri\u015F de\u011Fi\u015Fim zaman\u0131 ge\xE7ersiz.");
-    }
-    previousManualEntry = {
-      value: prevObj.value,
-      enteredAt: prevObj.enteredAt,
-      ...cleanOptionalText(prevObj.enteredBy, 120) !== void 0 ? { enteredBy: prevObj.enteredBy } : {},
-      ...cleanOptionalText(prevObj.note, 200) !== void 0 ? { note: prevObj.note } : {},
-      ...prevObj.supersededAt !== void 0 ? { supersededAt: prevObj.supersededAt } : {}
-    };
-  }
-  return {
-    source: obj.source,
-    ...obj.cpmCapturedAt !== void 0 ? { cpmCapturedAt: obj.cpmCapturedAt } : {},
-    ...obj.cpmValue !== void 0 ? { cpmValue: obj.cpmValue } : {},
-    ...obj.manualEditedAt !== void 0 ? { manualEditedAt: obj.manualEditedAt } : {},
-    ...manualEditedBy !== void 0 ? { manualEditedBy } : {},
-    ...previousManualEntry !== void 0 ? { previousManualEntry } : {}
-  };
-}
-function resolveCpmPrecedence(params) {
-  const { currentValue, currentProvenance, incomingCpmValue, incomingCpmAt, legacyEnteredAtFallback } = params;
-  const cpmMs = Date.parse(incomingCpmAt);
-  if (!Number.isFinite(cpmMs)) {
-    return { shouldAdopt: false, nextValue: currentValue, nextProvenance: currentProvenance };
-  }
-  if (currentProvenance?.source === "manual" && currentProvenance.manualEditedAt) {
-    const manualMs = Date.parse(currentProvenance.manualEditedAt);
-    if (Number.isFinite(manualMs) && cpmMs <= manualMs) {
-      return { shouldAdopt: false, nextValue: currentValue, nextProvenance: currentProvenance };
-    }
-    if (Number.isFinite(manualMs) && cpmMs > manualMs) {
-      const previousManualEntry = currentValue !== null && currentValue !== void 0 ? {
-        value: currentValue,
-        enteredAt: currentProvenance.manualEditedAt,
-        ...currentProvenance.manualEditedBy ? { enteredBy: currentProvenance.manualEditedBy } : {},
-        supersededAt: incomingCpmAt
-      } : currentProvenance.previousManualEntry;
-      return {
-        shouldAdopt: true,
-        nextValue: incomingCpmValue,
-        nextProvenance: {
-          source: "cpm-auto",
-          cpmCapturedAt: incomingCpmAt,
-          cpmValue: incomingCpmValue,
-          ...previousManualEntry ? { previousManualEntry } : {}
-        }
-      };
-    }
-  }
-  const prevCpmMs = currentProvenance?.cpmCapturedAt ? Date.parse(currentProvenance.cpmCapturedAt) : -Infinity;
-  if (Number.isFinite(prevCpmMs) && cpmMs < prevCpmMs) {
-    return { shouldAdopt: false, nextValue: currentValue, nextProvenance: currentProvenance };
-  }
-  if (currentValue === incomingCpmValue && currentProvenance?.source === "cpm-auto") {
-    return { shouldAdopt: false, nextValue: currentValue, nextProvenance: currentProvenance };
-  }
-  if (currentProvenance === void 0 && currentValue !== null && currentValue !== void 0 && currentValue !== incomingCpmValue) {
-    return {
-      shouldAdopt: true,
-      nextValue: incomingCpmValue,
-      nextProvenance: {
-        source: "cpm-auto",
-        cpmCapturedAt: incomingCpmAt,
-        cpmValue: incomingCpmValue,
-        previousManualEntry: {
-          value: currentValue,
-          enteredAt: legacyEnteredAtFallback || incomingCpmAt,
-          note: "\xD6nceki kay\u0131t",
-          supersededAt: incomingCpmAt
-        }
-      }
-    };
-  }
-  return {
-    shouldAdopt: true,
-    nextValue: incomingCpmValue,
-    nextProvenance: {
-      source: "cpm-auto",
-      cpmCapturedAt: incomingCpmAt,
-      cpmValue: incomingCpmValue,
-      ...currentProvenance?.previousManualEntry ? { previousManualEntry: currentProvenance.previousManualEntry } : {}
-    }
-  };
-}
-function recordManualFieldEdit(prev, _manualValue, enteredAt, enteredBy, note) {
-  const previousManualEntry = prev?.previousManualEntry ? { ...prev.previousManualEntry, ...note ? { note } : {} } : void 0;
-  return {
-    source: "manual",
-    manualEditedAt: enteredAt,
-    ...enteredBy ? { manualEditedBy: enteredBy } : {},
-    ...prev?.cpmCapturedAt ? { cpmCapturedAt: prev.cpmCapturedAt } : {},
-    ...prev?.cpmValue !== void 0 ? { cpmValue: prev.cpmValue } : {},
-    ...previousManualEntry ? { previousManualEntry } : {}
-  };
-}
-function cpmSnapshotIstanbulDate(capturedAt, maxDate = factoryDateInput()) {
-  const parsed = Date.parse(capturedAt);
-  const candidate = Number.isFinite(parsed) ? factoryDateInput(parsed) : maxDate;
-  return candidate > maxDate ? maxDate : candidate;
 }
 
 // lib/raw-material-settings.ts
@@ -13683,431 +14108,6 @@ function saveChargeJourneyNote(seed, input, updatedAt = (/* @__PURE__ */ new Dat
   if (!saved.reason) delete saved.reason;
   seed.chargeJourneyNotes = [...retained, saved];
   return saved;
-}
-
-// lib/cpm.ts
-function getWarehouseTransferredQty(cpmWo) {
-  const raw = cpmWo?.warehouseTransferredQty;
-  return typeof raw === "number" && Number.isFinite(raw) && raw > 0 ? raw : 0;
-}
-function warehouse145hEvidence(wo, capturedAt) {
-  const docs = wo?.warehouse145hDocuments;
-  const review = { status: "review", quantity: null, lines: [] };
-  if (wo?.warehouse145hStatus === "schema-mismatch") return { ...review, status: "schema-mismatch" };
-  if (wo?.warehouse145hStatus === "review" || wo?.otherStockMovements?.some((m) => m.source.trim().toUpperCase() === "145H")) return review;
-  if (wo?.warehouse145hStatus !== "read" || !docs) return { ...review, status: "unavailable" };
-  if (!docs.length) return { status: "empty", quantity: 0, lines: [] };
-  if (!Number.isFinite(Date.parse(capturedAt)) || docs.length > 64) return review;
-  const unique2 = /* @__PURE__ */ new Map();
-  for (const doc of docs) {
-    const date = doc.documentAt;
-    const day = date?.slice(0, 10);
-    const ms = Date.parse(date?.length === 10 ? date + "T00:00:00+03:00" : date);
-    if (!doc.source?.trim() || doc.source.trim().toUpperCase() === "145H" || doc.cancellationCode !== "0" || !doc.lineId?.trim() || doc.destination !== "145H" || !doc.trace?.trim() || !doc.product?.trim() || doc.trace.trim() !== wo.uretimNo.trim() || doc.product.trim().toUpperCase() !== wo.product.trim().toUpperCase() || !Number.isSafeInteger(doc.quantity) || !doc.quantity || Math.abs(doc.quantity) > 1e9 || !/^\d{4}-\d{2}-\d{2}(?:T\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?(?:Z|[+-]\d{2}:\d{2}))?$/.test(date) || !Number.isFinite(ms) || ms > Date.parse(capturedAt) || !Number.isFinite(Date.parse(day)) || new Date(day).toISOString().slice(0, 10) !== day) return review;
-    const key = doc.lineId.trim();
-    const existing = unique2.get(key);
-    if (existing && (existing.source !== doc.source || existing.documentAt !== date || existing.quantity !== doc.quantity)) return review;
-    unique2.set(key, doc);
-  }
-  const lines = [...unique2.values()].sort((a, b) => a.documentAt.localeCompare(b.documentAt));
-  const quantity = lines.reduce((sum, doc) => sum + doc.quantity, 0);
-  return { status: lines.some((d) => d.quantity < 0) ? "review" : "confirmed", quantity, lines };
-}
-var TURNING_WORK_CENTERS = /* @__PURE__ */ new Set(["010", "011", "013"]);
-function turningStageList(wo) {
-  if (!wo) return [];
-  return (wo.stages ?? []).filter((s) => TURNING_WORK_CENTERS.has(s.workCenterCode));
-}
-function resolveCpmStageBreakdown(stage) {
-  const baseScrap = Math.max(0, stage.scrapQty ?? 0);
-  if (typeof stage.goodQty === "number" && typeof stage.totalProducedQty === "number") {
-    const goodQty2 = Math.max(0, stage.goodQty);
-    const totalProducedQty = Math.max(0, stage.totalProducedQty);
-    const inferredScrap = Math.max(0, totalProducedQty - goodQty2);
-    const scrapQty = Math.max(baseScrap, inferredScrap);
-    return {
-      totalProducedQty: Math.max(totalProducedQty, goodQty2 + scrapQty),
-      goodQty: goodQty2,
-      scrapQty
-    };
-  }
-  if (typeof stage.goodQty === "number") {
-    const goodQty2 = Math.max(0, stage.goodQty);
-    return { totalProducedQty: goodQty2 + baseScrap, goodQty: goodQty2, scrapQty: baseScrap };
-  }
-  if (typeof stage.totalProducedQty === "number") {
-    const totalProducedQty = Math.max(0, stage.totalProducedQty);
-    return { totalProducedQty, goodQty: Math.max(0, totalProducedQty - baseScrap), scrapQty: baseScrap };
-  }
-  const goodQty = Math.max(0, stage.producedQty ?? 0);
-  return {
-    totalProducedQty: goodQty + baseScrap,
-    goodQty,
-    scrapQty: baseScrap
-  };
-}
-function resolveCpmTurningBreakdown(wo) {
-  if (!wo) return { totalProducedQty: 0, goodQty: 0, scrapQty: 0 };
-  const stages = turningStageList(wo);
-  const stageScrap = stages.reduce((sum, s) => sum + resolveCpmStageBreakdown(s).scrapQty, 0);
-  const machineOutScrap = (wo.turningMachineOutputs ?? []).reduce(
-    (sum, o) => sum + resolveCpmStageBreakdown(o).scrapQty,
-    0
-  );
-  const rawScrap = Math.max(0, wo.turningScrapQty ?? 0, stageScrap, machineOutScrap);
-  if (typeof wo.turningGoodQty === "number" && typeof wo.turningTotalProducedQty === "number") {
-    const goodQty2 = Math.max(0, wo.turningGoodQty);
-    const baseTotal = Math.max(0, wo.turningTotalProducedQty);
-    const scrapQty = Math.max(rawScrap, Math.max(0, baseTotal - goodQty2));
-    return {
-      totalProducedQty: Math.max(baseTotal, goodQty2 + scrapQty),
-      goodQty: goodQty2,
-      scrapQty
-    };
-  }
-  if (stages.length > 0 && stages.some((s) => typeof s.goodQty === "number" || typeof s.totalProducedQty === "number")) {
-    const stageTotal = stages.reduce((sum, s) => sum + resolveCpmStageBreakdown(s).totalProducedQty, 0);
-    const goodQty2 = stages.reduce((sum, s) => sum + resolveCpmStageBreakdown(s).goodQty, 0);
-    const scrapQty = Math.max(rawScrap, Math.max(0, stageTotal - goodQty2));
-    return {
-      totalProducedQty: Math.max(stageTotal, goodQty2 + scrapQty),
-      goodQty: goodQty2,
-      scrapQty
-    };
-  }
-  const stageGoodSum = stages.reduce((sum, s) => sum + resolveCpmStageBreakdown(s).goodQty, 0);
-  const goodQty = Math.max(
-    0,
-    typeof wo.turningGoodQty === "number" ? wo.turningGoodQty : typeof wo.turningProducedQty === "number" ? wo.turningProducedQty : stageGoodSum
-  );
-  return {
-    totalProducedQty: goodQty + rawScrap,
-    goodQty,
-    scrapQty: rawScrap
-  };
-}
-function areaMismatchesSnapshot(seed, snapshot) {
-  return Boolean(snapshot && (seed.productionArea ?? "torna") !== snapshot.area);
-}
-var CPM_EFFECTIVE_SHIFT_SECONDS = 25200 * 0.85;
-function compareParameters(seed, snapshot, mode = "audit") {
-  const machineWarnings = [];
-  const bomDiffs = [];
-  const cycleDiffs = [];
-  const unassignedCycleRows = [];
-  let bomExactMatches = 0;
-  let cycleCheckedCount = 0;
-  let assignedCycleCheckedCount = 0;
-  if (!snapshot || areaMismatchesSnapshot(seed, snapshot)) {
-    return {
-      machineWarnings,
-      bomDiffs,
-      cycleDiffs,
-      assignedCycleDiffs: [],
-      unassignedCycleRows,
-      bomExactMatches,
-      cycleCheckedCount,
-      assignedCycleCheckedCount
-    };
-  }
-  const cpmResByErp = /* @__PURE__ */ new Map();
-  const cpmResByName = /* @__PURE__ */ new Map();
-  for (const r of snapshot.parameters.resources) {
-    if (r.erpWorkCenterCode) cpmResByErp.set(r.erpWorkCenterCode.trim(), r);
-    if (r.resourceName) cpmResByName.set(r.resourceName.trim().toUpperCase(), r);
-  }
-  const machinesById = new Map((seed.machines ?? []).map((m) => [m.id, m]));
-  for (const res of seed.processMasterData?.resources ?? []) {
-    const mach = machinesById.get(res.id);
-    const erp = (res.erpWorkCenterCode ?? "").trim();
-    const byErp = erp ? cpmResByErp.get(erp) : void 0;
-    if (mach && mach.name.trim().toUpperCase() !== res.name.trim().toUpperCase()) {
-      const byMachName = cpmResByName.get(mach.name.trim().toUpperCase());
-      machineWarnings.push({
-        resourceId: res.id,
-        machineListName: mach.name,
-        processMasterName: res.name,
-        processMasterErpCode: erp,
-        cpmResourceCode: byMachName?.resourceCode ?? byErp?.resourceCode ?? null,
-        cpmResourceName: byMachName?.resourceName ?? byErp?.resourceName ?? null,
-        cpmErpCode: byMachName?.erpWorkCenterCode ?? byErp?.erpWorkCenterCode ?? null,
-        reason: "Tezgah listesi ad\u0131 ile Proses ana verisi ad\u0131/ERP kodu \xE7eli\u015Fiyor."
-      });
-    } else if (res.active && erp && !erp.startsWith("Fason") && !byErp) {
-      machineWarnings.push({
-        resourceId: res.id,
-        machineListName: mach?.name ?? res.name,
-        processMasterName: res.name,
-        processMasterErpCode: erp,
-        cpmResourceCode: null,
-        cpmResourceName: null,
-        cpmErpCode: null,
-        reason: "ERP i\u015F merkezi kodu CPM kaynak kartlar\u0131nda bulunamad\u0131."
-      });
-    }
-  }
-  const cpmBomMap = new Map(snapshot.parameters.bomWeights.map((b) => [b.product, b]));
-  for (const w of seed.productWeights ?? []) {
-    const cpm = cpmBomMap.get(w.product);
-    if (!cpm) {
-      bomDiffs.push({
-        product: w.product,
-        appMaterialCode: w.materialCode,
-        appGrams: w.grams,
-        cpmMaterialCode: null,
-        cpmGrams: null,
-        status: "missing-cpm"
-      });
-      continue;
-    }
-    if (cpm.materialCode.toUpperCase() !== (w.materialCode ?? "").toUpperCase()) {
-      bomDiffs.push({
-        product: w.product,
-        appMaterialCode: w.materialCode,
-        appGrams: w.grams,
-        cpmMaterialCode: cpm.materialCode,
-        cpmGrams: cpm.grams,
-        status: "code-diff"
-      });
-    } else if (w.grams === null || Math.abs(cpm.grams - w.grams) > 0.5) {
-      bomDiffs.push({
-        product: w.product,
-        appMaterialCode: w.materialCode,
-        appGrams: w.grams,
-        cpmMaterialCode: cpm.materialCode,
-        cpmGrams: cpm.grams,
-        status: "weight-diff"
-      });
-    } else {
-      bomExactMatches += 1;
-    }
-  }
-  const productsByUpper = new Map((seed.products ?? []).map((p) => [p.product.trim().toUpperCase(), p]));
-  const prefsByUpper = new Map((seed.preferences ?? []).map((r) => [r.key.trim().toUpperCase(), r.machines]));
-  const pmProductsByUpper = new Map(
-    (seed.processMasterData?.products ?? []).map((pp) => [pp.product.trim().toUpperCase(), pp])
-  );
-  const turningParameterStatus = (machineId, product) => {
-    const code3 = product.trim().toUpperCase();
-    const prod = productsByUpper.get(code3);
-    if (!prod) return "active";
-    const assigned = prefsByUpper.get(code3) ?? prod.eligibleMachines ?? prod.alternativeMachines;
-    if (!assigned) return "active";
-    if (!assigned.includes(machineId)) return "unassigned";
-    if (prod.inactiveMachineIds?.includes(machineId)) return "passive";
-    return "active";
-  };
-  const downstreamParameterStatus = (process2, resourceId, product) => {
-    const code3 = product.trim().toUpperCase();
-    const pp = pmProductsByUpper.get(code3);
-    if (!pp) return "active";
-    const step = pp.processes?.find((s) => s.process === process2);
-    if (!step) return "unassigned";
-    if (Array.isArray(step.resourcePriority) && step.resourcePriority.length > 0 && !step.resourcePriority.includes(resourceId)) {
-      return "unassigned";
-    }
-    if (step.inactiveResourceIds?.includes(resourceId)) return "passive";
-    return "active";
-  };
-  const cpmCycleMap = /* @__PURE__ */ new Map();
-  const inactiveCodes = new Set(snapshot.parameters.resources.filter((r) => !r.active).map((r) => r.resourceCode.trim()));
-  for (const ct of snapshot.parameters.cycleTimes) {
-    const code3 = ct.product.trim().toUpperCase();
-    if (!code3 || !Number.isFinite(ct.cycleSeconds) || ct.cycleSeconds <= 0) continue;
-    const prefix = code3 + "|" + ct.workCenterCode.trim() + "|";
-    const erp = ct.erpWorkCenterCode?.trim();
-    const name = ct.resourceName?.trim().toUpperCase();
-    const keys = [erp, name && "NAME:" + name];
-    for (const key of keys) {
-      if (!key) continue;
-      const prev = cpmCycleMap.get(prefix + key);
-      const blocked = inactiveCodes.has(ct.resourceCode.trim()) || prev !== void 0 && prev !== ct.cycleSeconds;
-      cpmCycleMap.set(prefix + key, mode === "sync" && blocked ? 0 : ct.cycleSeconds);
-    }
-  }
-  const checkRate = (process2, wcCode, resourceId, lookupKeys, product, appRate, multiplier, rawStatus) => {
-    if (!appRate || appRate <= 0) return;
-    const code3 = product.trim().toUpperCase();
-    let sec;
-    for (const key of lookupKeys) {
-      const candidate = cpmCycleMap.get(`${code3}|${wcCode}|${key}`);
-      if (mode === "sync" && candidate === 0) return;
-      if (candidate && candidate > 0) {
-        sec = candidate;
-        break;
-      }
-    }
-    if (!sec || sec <= 0) return;
-    const isActive = rawStatus === "active";
-    cycleCheckedCount += 1;
-    if (isActive) assignedCycleCheckedCount += 1;
-    const implied = Math.floor(CPM_EFFECTIVE_SHIFT_SECONDS * multiplier / sec);
-    const pct = Math.round((implied - appRate) / appRate * 1e3) / 10;
-    const appImpliedCycleSeconds = Math.round(CPM_EFFECTIVE_SHIFT_SECONDS * multiplier / appRate * 10) / 10;
-    const cycleDiffSeconds = Math.round((sec - appImpliedCycleSeconds) * 10) / 10;
-    const parameterStatus = rawStatus === "restricted" ? "unassigned" : rawStatus;
-    if (mode === "sync" ? implied !== appRate : Math.abs(pct) > 5) {
-      cycleDiffs.push({
-        process: process2,
-        resourceId,
-        product,
-        appUnitsPerShift: appRate,
-        appImpliedCycleSeconds,
-        cpmCycleSeconds: sec,
-        cycleDiffSeconds,
-        multiplier,
-        cpmImpliedUnitsPerShift: implied,
-        percentDiff: pct,
-        definedInParameters: isActive,
-        parameterStatus
-      });
-    }
-  };
-  const resErpById = new Map((seed.processMasterData?.resources ?? []).map((r) => [r.id, (r.erpWorkCenterCode ?? "").trim()]));
-  for (const machine of seed.machines ?? []) {
-    const keys = [`NAME:${machine.name.trim().toUpperCase()}`];
-    const erp = resErpById.get(machine.id);
-    if (mode === "sync") {
-      const name = machine.name.trim().toUpperCase();
-      const named = cpmResByName.get(name);
-      if (erp && named?.erpWorkCenterCode && named.erpWorkCenterCode.trim() !== erp) continue;
-      const byErp = erp && cpmResByErp.get(erp);
-      if (byErp && byErp.resourceName.trim().toUpperCase() !== name && seed.machines.some((m) => m.id !== machine.id && m.name.trim().toUpperCase() === byErp.resourceName.trim().toUpperCase())) continue;
-      if (erp) keys[0] = erp;
-      else if (!name || seed.machines.filter((m) => m.name.trim().toUpperCase() === name).length !== 1) continue;
-    } else if (erp) keys.push(erp);
-    for (const [product, rate] of Object.entries(machine.rates ?? {})) {
-      checkRate(
-        "turning",
-        "010",
-        machine.id,
-        keys,
-        product,
-        rate,
-        1,
-        turningParameterStatus(machine.id, product)
-      );
-    }
-  }
-  for (const pp of seed.processMasterData?.products ?? []) {
-    for (const step of pp.processes ?? []) {
-      const wc = step.process === "drilling" ? "040" : step.process === "deburring" ? "060" : step.process === "gkm" ? "290" : "";
-      if (!wc) continue;
-      const proc = step.process;
-      for (const [rid, rate] of Object.entries(step.unitsPerShift ?? {})) {
-        const erp = resErpById.get(rid);
-        if (!erp) continue;
-        const mult = proc === "drilling" ? rid === "D-01" ? 4 : 2 : proc === "deburring" ? 2 : 1;
-        checkRate(proc, wc, rid, [erp], pp.product, rate, mult, downstreamParameterStatus(proc, rid, pp.product));
-      }
-    }
-  }
-  cycleDiffs.sort((a, b) => Math.abs(b.percentDiff) - Math.abs(a.percentDiff));
-  const assignedCycleDiffs = cycleDiffs.filter((d) => d.definedInParameters !== false);
-  const turningMachinesByName = new Map(
-    (seed.machines ?? []).filter((m) => m.name.trim()).map((m) => [m.name.trim().toUpperCase(), m])
-  );
-  const turningMachineByErp = /* @__PURE__ */ new Map();
-  const pmResByProcErp = /* @__PURE__ */ new Map();
-  const pmResByProcName = /* @__PURE__ */ new Map();
-  for (const r of seed.processMasterData?.resources ?? []) {
-    if (r.process === "turning" && r.erpWorkCenterCode?.trim()) {
-      const m = machinesById.get(r.id);
-      if (m) turningMachineByErp.set(r.erpWorkCenterCode.trim().toUpperCase(), m);
-      continue;
-    }
-    if (r.process === "drilling" || r.process === "deburring" || r.process === "gkm") {
-      if (r.erpWorkCenterCode?.trim()) {
-        const k = `${r.process}|${r.erpWorkCenterCode.trim().toUpperCase()}`;
-        const list = pmResByProcErp.get(k) ?? [];
-        list.push(r);
-        pmResByProcErp.set(k, list);
-      }
-      if (r.name?.trim()) {
-        const k = `${r.process}|${r.name.trim().toUpperCase()}`;
-        const list = pmResByProcName.get(k) ?? [];
-        list.push(r);
-        pmResByProcName.set(k, list);
-      }
-    }
-  }
-  const seenUnassigned = /* @__PURE__ */ new Set();
-  for (const ct of snapshot.parameters.cycleTimes ?? []) {
-    if (!Number.isFinite(ct.cycleSeconds) || ct.cycleSeconds <= 0) continue;
-    const code3 = ct.product.trim().toUpperCase();
-    if (!code3) continue;
-    const wc = ct.workCenterCode.trim();
-    const proc = wc === "010" ? "turning" : wc === "040" ? "drilling" : wc === "060" ? "deburring" : wc === "290" ? "gkm" : null;
-    if (!proc) continue;
-    if (proc === "turning") {
-      const prod = productsByUpper.get(code3);
-      if (!prod) continue;
-      const machine = (ct.resourceName?.trim() ? turningMachinesByName.get(ct.resourceName.trim().toUpperCase()) : void 0) ?? (ct.erpWorkCenterCode?.trim() ? turningMachineByErp.get(ct.erpWorkCenterCode.trim().toUpperCase()) : void 0);
-      if (!machine) continue;
-      const status = turningParameterStatus(machine.id, code3);
-      if (status === "active") continue;
-      const dedupKey = `turning|${machine.id}|${code3}`;
-      if (seenUnassigned.has(dedupKey)) continue;
-      seenUnassigned.add(dedupKey);
-      const legacyRateRaw = machine.rates?.[code3] ?? machine.rates?.[prod.product] ?? null;
-      const legacyAppUnitsPerShift = typeof legacyRateRaw === "number" && Number.isFinite(legacyRateRaw) && legacyRateRaw > 0 ? legacyRateRaw : null;
-      const legacyAppCycleSeconds = legacyAppUnitsPerShift !== null ? Math.round(CPM_EFFECTIVE_SHIFT_SECONDS / legacyAppUnitsPerShift * 10) / 10 : null;
-      unassignedCycleRows.push({
-        process: "turning",
-        resourceId: machine.id,
-        resourceName: machine.name,
-        product: prod.product,
-        parameterStatus: status,
-        cpmCycleSeconds: ct.cycleSeconds,
-        multiplier: 1,
-        cpmImpliedUnitsPerShift: Math.floor(CPM_EFFECTIVE_SHIFT_SECONDS / ct.cycleSeconds),
-        legacyAppUnitsPerShift,
-        legacyAppCycleSeconds
-      });
-    } else {
-      const pp = pmProductsByUpper.get(code3);
-      if (!pp) continue;
-      const erpMatches = ct.erpWorkCenterCode?.trim() ? pmResByProcErp.get(`${proc}|${ct.erpWorkCenterCode.trim().toUpperCase()}`) ?? [] : [];
-      const nameMatches = ct.resourceName?.trim() ? pmResByProcName.get(`${proc}|${ct.resourceName.trim().toUpperCase()}`) ?? [] : [];
-      const res = erpMatches.length === 1 ? erpMatches[0] : erpMatches.length > 1 ? erpMatches.find((r) => r.name.trim().toUpperCase() === ct.resourceName.trim().toUpperCase()) ?? erpMatches[0] : nameMatches[0];
-      if (!res) continue;
-      const status = downstreamParameterStatus(proc, res.id, code3);
-      if (status === "active") continue;
-      const dedupKey = `${proc}|${res.id}|${code3}`;
-      if (seenUnassigned.has(dedupKey)) continue;
-      seenUnassigned.add(dedupKey);
-      const step = pp.processes?.find((s) => s.process === proc);
-      const mult = proc === "drilling" ? res.id === "D-01" ? 4 : 2 : proc === "deburring" ? 2 : 1;
-      const legacyRateRaw = step?.unitsPerShift?.[res.id] ?? null;
-      const legacyAppUnitsPerShift = typeof legacyRateRaw === "number" && Number.isFinite(legacyRateRaw) && legacyRateRaw > 0 ? legacyRateRaw : null;
-      const legacyAppCycleSeconds = legacyAppUnitsPerShift !== null ? Math.round(CPM_EFFECTIVE_SHIFT_SECONDS * mult / legacyAppUnitsPerShift * 10) / 10 : null;
-      unassignedCycleRows.push({
-        process: proc,
-        resourceId: res.id,
-        resourceName: res.name,
-        product: pp.product,
-        parameterStatus: status,
-        cpmCycleSeconds: ct.cycleSeconds,
-        multiplier: mult,
-        cpmImpliedUnitsPerShift: Math.floor(CPM_EFFECTIVE_SHIFT_SECONDS * mult / ct.cycleSeconds),
-        legacyAppUnitsPerShift,
-        legacyAppCycleSeconds
-      });
-    }
-  }
-  unassignedCycleRows.sort(
-    (a, b) => a.product.localeCompare(b.product, "tr") || a.process.localeCompare(b.process) || a.resourceId.localeCompare(b.resourceId, "tr")
-  );
-  return {
-    machineWarnings,
-    bomDiffs,
-    cycleDiffs,
-    assignedCycleDiffs,
-    unassignedCycleRows,
-    bomExactMatches,
-    cycleCheckedCount,
-    assignedCycleCheckedCount
-  };
 }
 
 // lib/cpm-pilot-scope.ts

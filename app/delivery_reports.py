@@ -35,6 +35,10 @@ def _turning_snapshot(seed: dict) -> dict | None:
     if production_area.get() != "torna" or seed.get("productionArea") == "cubuk-filtre":
         return None
     orders = {str(b.get("workOrder") or "").strip() for b in seed.get("manualBatches") or [] if isinstance(b, dict)}
+    balances = {str(lot.get("workOrder") or "").strip() for lot in seed.get("wipLots") or []
+                if isinstance(lot, dict) and lot.get("stage") in ("delivery-ready", "on-hold")}
+    balances.discard("")
+    orders.update(balances)
     orders.discard("")
     if not orders:
         return None
@@ -49,11 +53,27 @@ def _turning_snapshot(seed: dict) -> dict | None:
         return None
     fields = ("uretimNo", "product", "currentStage", "turningProducedQty", "turningGoodQty",
               "turningTotalProducedQty", "turningScrapQty", "turningLastRunAt")
-    return {
-        "area": "torna", "capturedAt": snapshot["capturedAt"],
-        "workOrders": [{k: w.get(k) for k in fields} for w in snapshot["workOrders"]
-                       if str(w.get("uretimNo") or "").strip() in orders],
-    }
+    # Include conflicting document owners even outside the plan. Omit unrelated CPM details.
+    def number(w):
+        return str(w.get("uretimNo") or "").strip()
+
+    def lines(w):
+        return {str(doc.get("lineId") or "").strip() for doc in w.get("warehouse145hDocuments") or []}
+
+    referenced = {line for w in snapshot["workOrders"] if number(w) in balances for line in lines(w) if line}
+    selected = []
+    for w in snapshot["workOrders"]:
+        related = bool(referenced.intersection(lines(w)))
+        if number(w) not in orders and not related:
+            continue
+        row = {k: w.get(k) for k in fields}
+        if number(w) in balances or related:
+            for key in ("warehouse145hDocuments", "warehouse145hStatus", "otherStockMovements"):
+                row[key] = w.get(key)
+            row["stages"] = [{"workCenterCode": "290", "goodQty": stage.get("goodQty")}
+                             for stage in w.get("stages") or [] if stage.get("workCenterCode") == "290"]
+        selected.append(row)
+    return {"area": "torna", "capturedAt": snapshot["capturedAt"], "workOrders": selected}
 
 
 def run_delivery_runtime(seed: dict, scope: dict, today: str) -> tuple[dict, str]:

@@ -1,5 +1,14 @@
 [
   {
+    "id": "2026-12-16-piston-sevk-farki",
+    "title": "Piston sevkinden sonra küçük farklar",
+    "created_at": "2026-12-16T10:01:00Z",
+    "bullets": [
+      "145H sevki GKM sağlam adedinin %95 ile %100 arasındaysa aynı üretim kaydındaki küçük farklar kapanır. Arşivde hazır ve blokeli adetleri ayrı görebilirsiniz.",
+      "Örneğin 951 sağlam adetten 949’u sevk edildiyse kalan 2 adet teslimat planına tekrar girmez. Sevk 949 kalır."
+    ]
+  },
+  {
     "id": "2026-12-16-cpm-vardiya-gkm",
     "title": "Piston vardiya hızları ve GKM adetleri",
     "created_at": "2026-12-16T09:02:10Z",
