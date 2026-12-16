@@ -823,6 +823,10 @@ def test_cpm_ingest_server_auto_sync_is_atomic_and_idempotent(cpm_env, monkeypat
     payload["workOrders"] = []
     payload["productStocks"] = []
 
+    # Keep the plan-neutral raw-material control separate from the rate change below.
+    drilling_cycles = payload["parameters"]["cycleTimes"]
+    payload["parameters"]["cycleTimes"] = []
+
     ingest_res = client.post("/api/cpm/collector/ingest", json=payload, headers=token_hdr)
     assert ingest_res.status_code == 200, ingest_res.text
     ingest_body = ingest_res.json()
@@ -870,6 +874,24 @@ def test_cpm_ingest_server_auto_sync_is_atomic_and_idempotent(cpm_env, monkeypat
     assert replay_body["autoSync"]["status"] == "skipped"
     assert replay_body["autoSync"]["reason"] == "already-synced"
     assert client.get("/api/planning-state", headers=_auth_headers()).json()["updatedAt"] == applied_revision
+
+    # Only a newer capture changes the configured rate. A delayed retry cannot undo it.
+    payload["capturedAt"] = "2026-11-26T11:45:00+03:00"
+    payload["parameters"]["cycleTimes"] = [*drilling_cycles, {
+        "product": "R902745116", "version": "010", "workCenterCode": "010",
+        "resourceCode": "248", "resourceName": "CITIZEN 4",
+        "erpWorkCenterCode": "01-16-02-005", "cycleSeconds": 100,
+    }]
+    synced = client.post("/api/cpm/collector/ingest", json=payload, headers=token_hdr).json()["autoSync"]
+    assert "cycle-rates" in synced["appliedSteps"], synced
+    payload["capturedAt"] = "2026-11-26T11:36:00+03:00"
+    payload["parameters"]["cycleTimes"][-1]["cycleSeconds"] = 50
+    delayed = client.post("/api/cpm/collector/ingest", json=payload, headers=token_hdr).json()["autoSync"]
+    assert "cycle-rates" not in delayed["appliedSteps"]
+    saved = client.get("/api/planning-state", headers=_auth_headers()).json()["seed"]
+    machine = next(m for m in saved["machines"] if m["id"] == "C-04")
+    assert machine["rates"]["R902745116"] == 214
+    assert saved["planNeedsRecalculation"] is True
 
     # Guard checks for manual syncCpmRawMaterials command
     op_cmd = client.post(

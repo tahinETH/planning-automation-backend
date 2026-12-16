@@ -195,6 +195,10 @@ def test_turning_shift_rate_guidance_is_retrievable_with_visible_units():
     assert any("Varsayılan vardiyalık üretim" in source for source in topic["userSources"])
     assert "implementationNotes" not in topic and "sources" not in topic
     assert "machineShiftRates" not in topic["body"]
+    assert "214 adet/vardiya" in topic["body"]
+    cpm = ToolSession(None, False).execute("read_knowledge", '{"topic_id":"cpm-comparison"}')
+    assert "1.950 uygun ve 18 ıskarta" in cpm["body"]
+    assert "sevk belgesi değildir" in cpm["body"]
 
 
 def test_delivery_coverage_guidance_exposes_operator_choices_without_implementation_details():

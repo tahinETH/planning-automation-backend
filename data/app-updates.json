@@ -1,5 +1,14 @@
 [
   {
+    "id": "2026-12-16-cpm-vardiya-gkm",
+    "title": "Piston vardiya hızları ve GKM adetleri",
+    "created_at": "2026-12-16T09:02:10Z",
+    "bullets": [
+      "CPM çevrim süresi değişince ortak planda vardiyalık üretim adedi güncellenir. Elle girdiğiniz hızı korumak için Parametreler ekranında Sabitle seçeneğini kullanın.",
+      "GKM sayımı eski bir otomatik kapanış farkını doğrularsa program bu adedi geri alır. Teslime hazır adette GKM ıskartası bir kez düşülür."
+    ]
+  },
+  {
     "id": "2026-12-15-torna-baslangic",
     "title": "Teslimat planında Torna başlangıcı kontrolü",
     "created_at": "2026-12-15T19:44:00Z",

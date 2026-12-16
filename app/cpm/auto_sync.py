@@ -13,7 +13,7 @@ from ..planning_delta import build_delta, state_hash
 from ..production_area import area_available, area_database_path, production_area
 from .config import CpmConfig, SUPPORTED_CPM_AREAS
 from .models import CpmPistonSnapshotPayload
-from .store import has_completed_auto_sync, record_auto_sync_run
+from .store import has_completed_auto_sync, is_latest_capture, record_auto_sync_run
 
 
 _ACTOR_ID = "system:cpm-auto-sync"
@@ -83,6 +83,7 @@ def sync_planning_state_from_cpm_snapshot(
                     "seed": current["seed"],
                     "snapshot": snapshot_dict,
                     "pilotMode": pilot_mode,
+                    "latestCpmSnapshot": is_latest_capture(config, payload.area, snapshot_id),
                 }
             )
             applied_steps = [str(step) for step in (outcome.get("appliedSteps") or [])]

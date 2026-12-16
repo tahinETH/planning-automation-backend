@@ -821,6 +821,17 @@ def get_status(config: CpmConfig, area: str) -> dict[str, Any]:
     }
 
 
+def is_latest_capture(config: CpmConfig, area: str, snapshot_id: str) -> bool:
+    """A delayed collector retry must not roll rates or final counts back."""
+    with open_store(config) as conn:
+        row = conn.execute(
+            """SELECT id, julianday(captured_at) AS captured FROM cpm_snapshots
+               WHERE area = ? ORDER BY captured DESC, rowid DESC LIMIT 1""",
+            (area,),
+        ).fetchone()
+    return bool(row and row["captured"] is not None and row["id"] == snapshot_id)
+
+
 def get_latest_snapshot(config: CpmConfig, area: str) -> dict[str, Any]:
     status = get_status(config, area)
     if not status["supported"]:

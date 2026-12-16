@@ -7238,6 +7238,13 @@ function startProcessCurrentJob(seed, result, operationId, requestedStart, confi
   ];
   return current;
 }
+function processRemainingEnd(seed, current, resource, remainingQuantity, remainingAsOf) {
+  const calendar = processCalendarSeed(seed, resource.id);
+  const capacity = { id: resource.id, shiftFactor: resource.defaultShifts, finishOffset: 0 };
+  const runHours = remainingQuantity / current.unitsPerShift * getSetupSettings(seed).shiftHours;
+  const setupEnd = addMachineCapacityHours(calendar, capacity, current.start, current.setupHours).end;
+  return addMachineCapacityHours(calendar, capacity, Math.max(setupEnd, remainingAsOf), runHours).end;
+}
 function updateProcessCurrentJob(seed, resourceId, input) {
   const current = (seed.processCurrentJobs ?? []).find((item) => item.resourceId === resourceId);
   if (!current) throw new Error(`${resourceId} \xFCzerinde d\xFCzenlenecek mevcut i\u015F bulunamad\u0131.`);
@@ -7248,8 +7255,8 @@ function updateProcessCurrentJob(seed, resourceId, input) {
   const resource = seed.processMasterData?.resources.find((item) => item.id === resourceId && item.process === current.process);
   if (!resource || !resource.active || resource.defaultShifts <= 0) throw new Error(`${resourceId} i\xE7in aktif vardiya kapasitesi bulunamad\u0131.`);
   if (input.remainingAsOf === void 0 && seed.productionArea === "cubuk-filtre") {
-    const runHours2 = input.remainingQuantity / current.unitsPerShift * getSetupSettings(seed).shiftHours;
-    const timeline = addMachineCapacityHours(processCalendarSeed(seed, resource.id), { id: resource.id, shiftFactor: resource.defaultShifts, finishOffset: 0 }, current.start, current.setupHours + runHours2);
+    const runHours = input.remainingQuantity / current.unitsPerShift * getSetupSettings(seed).shiftHours;
+    const timeline = addMachineCapacityHours(processCalendarSeed(seed, resource.id), { id: resource.id, shiftFactor: resource.defaultShifts, finishOffset: 0 }, current.start, current.setupHours + runHours);
     Object.assign(current, { originalQuantity: input.originalQuantity, remainingQuantity: input.remainingQuantity, start: timeline.start, end: timeline.end, updatedAt: (/* @__PURE__ */ new Date()).toISOString() });
     seed.processOperationOverrides = [
       ...(seed.processOperationOverrides ?? []).filter((item) => !(item.batchId === current.batchId && item.process === current.process)),
@@ -7261,11 +7268,7 @@ function updateProcessCurrentJob(seed, resourceId, input) {
   if (!Number.isFinite(remainingAsOf) || remainingAsOf <= 0) throw new Error("Kalan miktar\u0131n ge\xE7erli oldu\u011Fu tarih ve saat ge\xE7ersiz.");
   if (remainingAsOf < current.start - 1e-8) throw new Error("Kalan miktar\u0131n tarihi mevcut i\u015Fin fiili ba\u015Flang\u0131c\u0131ndan \xF6nce olamaz.");
   if (input.remainingAsOf !== void 0 && remainingAsOf > factoryNowSerial() + 1 / 1440) throw new Error("Kalan miktar\u0131n tarihi gelecekte olamaz.");
-  const calendar = processCalendarSeed(seed, resource.id);
-  const capacity = { id: resource.id, shiftFactor: resource.defaultShifts, finishOffset: 0 };
-  const runHours = input.remainingQuantity / current.unitsPerShift * getSetupSettings(seed).shiftHours;
-  const setupEnd = addMachineCapacityHours(calendar, capacity, current.start, current.setupHours).end;
-  const end = addMachineCapacityHours(calendar, capacity, Math.max(setupEnd, remainingAsOf), runHours).end;
+  const end = processRemainingEnd(seed, current, resource, input.remainingQuantity, remainingAsOf);
   Object.assign(current, {
     originalQuantity: input.originalQuantity,
     remainingQuantity: input.remainingQuantity,
@@ -8490,6 +8493,9 @@ function catalogProductSetupFamily(productCode) {
 function resolvedProductSetupFamily(productCode, storedFamily) {
   return normalizeProductSetupFamily(storedFamily) ?? catalogProductSetupFamily(productCode);
 }
+
+// lib/parameters.ts
+var STANDARD_DAILY_SHIFTS = 3;
 
 // lib/cubuk-filtre-parameters.ts
 function validateFilterShipment(seed, code3, quantity) {
@@ -9931,6 +9937,19 @@ function setAllMachineQueueLocks(result, locked) {
   if (typeof locked !== "boolean") throw new Error("Kuyruk kilidi se\xE7imi ge\xE7ersiz.");
   return { ...result, createdAt: (/* @__PURE__ */ new Date()).toISOString(), batches: result.batches.map((batch) => batch.status === "planned" ? { ...batch, locked } : { ...batch }) };
 }
+function refreshTurningRateForecast(seed, machine) {
+  const job = machine.currentJob;
+  const remaining = job.remainingQuantity ?? job.quantity;
+  if (!(remaining > 0 && machine.shiftFactor > 0 && machineCapacityFactor(machine) > 0)) return;
+  const hours = machineRunHours(seed, machine, job.product, remaining);
+  const oldEnd = job.end;
+  job.end = addMachineCapacityHours(seed, machine, Math.max(job.start, job.remainingAsOf ?? job.start), hours).end;
+  job.dailyRate = machine.rates[job.product.toUpperCase()] * machine.shiftFactor * machineCapacityFactor(machine);
+  if (machine.availableStart <= oldEnd) machine.availableStart = job.end;
+  if (machine.operationalAvailableStart !== void 0 && machine.operationalAvailableStart <= oldEnd) {
+    machine.operationalAvailableStart = job.end;
+  }
+}
 function updateMachineCurrentJob(seed, result, machineId, input, remainingAsOf) {
   const nextSeed = JSON.parse(JSON.stringify(seed));
   const machine = nextSeed.machines.find((item) => item.id === machineId);
@@ -11221,6 +11240,45 @@ function syncWipWithHistoryEdit(seed, entry, actualQuantity, completedAt, record
   }
   lot.updatedAt = changedAt;
   appendMovement(seed, { lotId: lot.id, kind: "quantity-corrected", quantity: Math.abs(delta), fromStage: lot.stage, toStage: lot.stage, occurredAt: completedAt, recordedAt: changedAt, note: `Fiili adet ${entry.completedQuantity} \u2192 ${actualQuantity} olarak d\xFCzeltildi; ge\xE7mi\u015F proses kay\u0131tlar\u0131 korundu.` });
+}
+function restoreCpmGkmInput(seed, lot, gross, occurredAt) {
+  const difference = gross - lot.availableQuantity;
+  const history = seed.productionHistory?.find((h) => h.id === lot.sourceHistoryEntryId);
+  if (!Number.isSafeInteger(difference) || difference <= 0 || lot.deliveredQuantity || history?.inventoryStatus !== "semi-finished" || history.completedQuantity !== gross || history.workOrder !== lot.workOrder || history.product !== lot.product) return false;
+  const recordedAt = (/* @__PURE__ */ new Date()).toISOString();
+  const parent = seed.wipLots?.find((l) => l.id === lot.parentLotId);
+  if (parent?.cpmBalanceReview && parent.stage === "on-hold" && parent.availableQuantity === difference && parent.sourceHistoryEntryId === history.id && parent.workOrder === lot.workOrder && parent.product === lot.product && !parent.deliveredQuantity && !parent.scrappedQuantity && parent.originalQuantity === difference && parent.cpmProvenance?.source !== "manual" && !activeLotInterruptions(seed, parent).length && !seed.processCurrentJobs?.some((j) => j.wipLotId === parent.id) && seed.wipLots?.filter((l) => l.parentLotId === parent.id).length === 1 && !lot.scrappedQuantity && lot.originalQuantity === lot.availableQuantity) {
+    lot.originalQuantity += difference;
+    lot.parentLotId = parent.parentLotId;
+    seed.wipLots = seed.wipLots.filter((l) => l.id !== parent.id);
+    appendMovement(seed, {
+      lotId: parent.id,
+      kind: "split",
+      quantity: difference,
+      fromStage: parent.stage,
+      toStage: lot.stage,
+      occurredAt,
+      recordedAt,
+      note: "CPM GKM sonucu ile bakiyenin aktar\u0131ld\u0131\u011F\u0131 kay\u0131t: " + lot.id
+    });
+  } else {
+    const corrections = (seed.wipMovements ?? []).filter((m) => m.lotId === lot.id && m.kind === "scrapped");
+    if (lot.originalQuantity !== gross || lot.scrappedQuantity !== difference || !corrections.length || corrections.some((m) => !["drilling", "deburring"].includes(m.process ?? "") || m.note !== "CPM tolerans kapan\u0131\u015F\u0131: " + m.quantity + " adet (0 fiili \u0131skarta)" || m.occurredAt > occurredAt) || corrections.reduce((sum, m) => sum + m.quantity, 0) !== difference) return false;
+    lot.scrappedQuantity -= difference;
+  }
+  lot.availableQuantity += difference;
+  lot.updatedAt = recordedAt;
+  appendMovement(seed, {
+    lotId: lot.id,
+    kind: "restored",
+    quantity: difference,
+    fromStage: lot.stage,
+    toStage: lot.stage,
+    occurredAt,
+    recordedAt,
+    note: "CPM GKM br\xFCt adedi eski CPM kapan\u0131\u015F fark\u0131n\u0131 do\u011Frulad\u0131."
+  });
+  return true;
 }
 
 // lib/manual-archive-receipt.ts
@@ -13728,6 +13786,329 @@ function resolveCpmTurningBreakdown(wo) {
     scrapQty: rawScrap
   };
 }
+function areaMismatchesSnapshot(seed, snapshot) {
+  return Boolean(snapshot && (seed.productionArea ?? "torna") !== snapshot.area);
+}
+var CPM_EFFECTIVE_SHIFT_SECONDS = 25200 * 0.85;
+function compareParameters(seed, snapshot, mode = "audit") {
+  const machineWarnings = [];
+  const bomDiffs = [];
+  const cycleDiffs = [];
+  const unassignedCycleRows = [];
+  let bomExactMatches = 0;
+  let cycleCheckedCount = 0;
+  let assignedCycleCheckedCount = 0;
+  if (!snapshot || areaMismatchesSnapshot(seed, snapshot)) {
+    return {
+      machineWarnings,
+      bomDiffs,
+      cycleDiffs,
+      assignedCycleDiffs: [],
+      unassignedCycleRows,
+      bomExactMatches,
+      cycleCheckedCount,
+      assignedCycleCheckedCount
+    };
+  }
+  const cpmResByErp = /* @__PURE__ */ new Map();
+  const cpmResByName = /* @__PURE__ */ new Map();
+  for (const r of snapshot.parameters.resources) {
+    if (r.erpWorkCenterCode) cpmResByErp.set(r.erpWorkCenterCode.trim(), r);
+    if (r.resourceName) cpmResByName.set(r.resourceName.trim().toUpperCase(), r);
+  }
+  const machinesById = new Map((seed.machines ?? []).map((m) => [m.id, m]));
+  for (const res of seed.processMasterData?.resources ?? []) {
+    const mach = machinesById.get(res.id);
+    const erp = (res.erpWorkCenterCode ?? "").trim();
+    const byErp = erp ? cpmResByErp.get(erp) : void 0;
+    if (mach && mach.name.trim().toUpperCase() !== res.name.trim().toUpperCase()) {
+      const byMachName = cpmResByName.get(mach.name.trim().toUpperCase());
+      machineWarnings.push({
+        resourceId: res.id,
+        machineListName: mach.name,
+        processMasterName: res.name,
+        processMasterErpCode: erp,
+        cpmResourceCode: byMachName?.resourceCode ?? byErp?.resourceCode ?? null,
+        cpmResourceName: byMachName?.resourceName ?? byErp?.resourceName ?? null,
+        cpmErpCode: byMachName?.erpWorkCenterCode ?? byErp?.erpWorkCenterCode ?? null,
+        reason: "Tezgah listesi ad\u0131 ile Proses ana verisi ad\u0131/ERP kodu \xE7eli\u015Fiyor."
+      });
+    } else if (res.active && erp && !erp.startsWith("Fason") && !byErp) {
+      machineWarnings.push({
+        resourceId: res.id,
+        machineListName: mach?.name ?? res.name,
+        processMasterName: res.name,
+        processMasterErpCode: erp,
+        cpmResourceCode: null,
+        cpmResourceName: null,
+        cpmErpCode: null,
+        reason: "ERP i\u015F merkezi kodu CPM kaynak kartlar\u0131nda bulunamad\u0131."
+      });
+    }
+  }
+  const cpmBomMap = new Map(snapshot.parameters.bomWeights.map((b) => [b.product, b]));
+  for (const w of seed.productWeights ?? []) {
+    const cpm = cpmBomMap.get(w.product);
+    if (!cpm) {
+      bomDiffs.push({
+        product: w.product,
+        appMaterialCode: w.materialCode,
+        appGrams: w.grams,
+        cpmMaterialCode: null,
+        cpmGrams: null,
+        status: "missing-cpm"
+      });
+      continue;
+    }
+    if (cpm.materialCode.toUpperCase() !== (w.materialCode ?? "").toUpperCase()) {
+      bomDiffs.push({
+        product: w.product,
+        appMaterialCode: w.materialCode,
+        appGrams: w.grams,
+        cpmMaterialCode: cpm.materialCode,
+        cpmGrams: cpm.grams,
+        status: "code-diff"
+      });
+    } else if (w.grams === null || Math.abs(cpm.grams - w.grams) > 0.5) {
+      bomDiffs.push({
+        product: w.product,
+        appMaterialCode: w.materialCode,
+        appGrams: w.grams,
+        cpmMaterialCode: cpm.materialCode,
+        cpmGrams: cpm.grams,
+        status: "weight-diff"
+      });
+    } else {
+      bomExactMatches += 1;
+    }
+  }
+  const productsByUpper = new Map((seed.products ?? []).map((p) => [p.product.trim().toUpperCase(), p]));
+  const prefsByUpper = new Map((seed.preferences ?? []).map((r) => [r.key.trim().toUpperCase(), r.machines]));
+  const pmProductsByUpper = new Map(
+    (seed.processMasterData?.products ?? []).map((pp) => [pp.product.trim().toUpperCase(), pp])
+  );
+  const turningParameterStatus = (machineId, product) => {
+    const code3 = product.trim().toUpperCase();
+    const prod = productsByUpper.get(code3);
+    if (!prod) return "active";
+    const assigned = prefsByUpper.get(code3) ?? prod.eligibleMachines ?? prod.alternativeMachines;
+    if (!assigned) return "active";
+    if (!assigned.includes(machineId)) return "unassigned";
+    if (prod.inactiveMachineIds?.includes(machineId)) return "passive";
+    return "active";
+  };
+  const downstreamParameterStatus = (process2, resourceId, product) => {
+    const code3 = product.trim().toUpperCase();
+    const pp = pmProductsByUpper.get(code3);
+    if (!pp) return "active";
+    const step = pp.processes?.find((s) => s.process === process2);
+    if (!step) return "unassigned";
+    if (Array.isArray(step.resourcePriority) && step.resourcePriority.length > 0 && !step.resourcePriority.includes(resourceId)) {
+      return "unassigned";
+    }
+    if (step.inactiveResourceIds?.includes(resourceId)) return "passive";
+    return "active";
+  };
+  const cpmCycleMap = /* @__PURE__ */ new Map();
+  const inactiveCodes = new Set(snapshot.parameters.resources.filter((r) => !r.active).map((r) => r.resourceCode.trim()));
+  for (const ct of snapshot.parameters.cycleTimes) {
+    const code3 = ct.product.trim().toUpperCase();
+    if (!code3 || !Number.isFinite(ct.cycleSeconds) || ct.cycleSeconds <= 0) continue;
+    const prefix = code3 + "|" + ct.workCenterCode.trim() + "|";
+    const erp = ct.erpWorkCenterCode?.trim();
+    const name = ct.resourceName?.trim().toUpperCase();
+    const keys = [erp, name && "NAME:" + name];
+    for (const key of keys) {
+      if (!key) continue;
+      const prev = cpmCycleMap.get(prefix + key);
+      const blocked = inactiveCodes.has(ct.resourceCode.trim()) || prev !== void 0 && prev !== ct.cycleSeconds;
+      cpmCycleMap.set(prefix + key, mode === "sync" && blocked ? 0 : ct.cycleSeconds);
+    }
+  }
+  const checkRate = (process2, wcCode, resourceId, lookupKeys, product, appRate, multiplier, rawStatus) => {
+    if (!appRate || appRate <= 0) return;
+    const code3 = product.trim().toUpperCase();
+    let sec;
+    for (const key of lookupKeys) {
+      const candidate = cpmCycleMap.get(`${code3}|${wcCode}|${key}`);
+      if (mode === "sync" && candidate === 0) return;
+      if (candidate && candidate > 0) {
+        sec = candidate;
+        break;
+      }
+    }
+    if (!sec || sec <= 0) return;
+    const isActive = rawStatus === "active";
+    cycleCheckedCount += 1;
+    if (isActive) assignedCycleCheckedCount += 1;
+    const implied = Math.floor(CPM_EFFECTIVE_SHIFT_SECONDS * multiplier / sec);
+    const pct = Math.round((implied - appRate) / appRate * 1e3) / 10;
+    const appImpliedCycleSeconds = Math.round(CPM_EFFECTIVE_SHIFT_SECONDS * multiplier / appRate * 10) / 10;
+    const cycleDiffSeconds = Math.round((sec - appImpliedCycleSeconds) * 10) / 10;
+    const parameterStatus = rawStatus === "restricted" ? "unassigned" : rawStatus;
+    if (mode === "sync" ? implied !== appRate : Math.abs(pct) > 5) {
+      cycleDiffs.push({
+        process: process2,
+        resourceId,
+        product,
+        appUnitsPerShift: appRate,
+        appImpliedCycleSeconds,
+        cpmCycleSeconds: sec,
+        cycleDiffSeconds,
+        multiplier,
+        cpmImpliedUnitsPerShift: implied,
+        percentDiff: pct,
+        definedInParameters: isActive,
+        parameterStatus
+      });
+    }
+  };
+  const resErpById = new Map((seed.processMasterData?.resources ?? []).map((r) => [r.id, (r.erpWorkCenterCode ?? "").trim()]));
+  for (const machine of seed.machines ?? []) {
+    const keys = [`NAME:${machine.name.trim().toUpperCase()}`];
+    const erp = resErpById.get(machine.id);
+    if (mode === "sync") {
+      const name = machine.name.trim().toUpperCase();
+      const named = cpmResByName.get(name);
+      if (erp && named?.erpWorkCenterCode && named.erpWorkCenterCode.trim() !== erp) continue;
+      const byErp = erp && cpmResByErp.get(erp);
+      if (byErp && byErp.resourceName.trim().toUpperCase() !== name && seed.machines.some((m) => m.id !== machine.id && m.name.trim().toUpperCase() === byErp.resourceName.trim().toUpperCase())) continue;
+      if (erp) keys[0] = erp;
+      else if (!name || seed.machines.filter((m) => m.name.trim().toUpperCase() === name).length !== 1) continue;
+    } else if (erp) keys.push(erp);
+    for (const [product, rate] of Object.entries(machine.rates ?? {})) {
+      checkRate(
+        "turning",
+        "010",
+        machine.id,
+        keys,
+        product,
+        rate,
+        1,
+        turningParameterStatus(machine.id, product)
+      );
+    }
+  }
+  for (const pp of seed.processMasterData?.products ?? []) {
+    for (const step of pp.processes ?? []) {
+      const wc = step.process === "drilling" ? "040" : step.process === "deburring" ? "060" : step.process === "gkm" ? "290" : "";
+      if (!wc) continue;
+      const proc = step.process;
+      for (const [rid, rate] of Object.entries(step.unitsPerShift ?? {})) {
+        const erp = resErpById.get(rid);
+        if (!erp) continue;
+        const mult = proc === "drilling" ? rid === "D-01" ? 4 : 2 : proc === "deburring" ? 2 : 1;
+        checkRate(proc, wc, rid, [erp], pp.product, rate, mult, downstreamParameterStatus(proc, rid, pp.product));
+      }
+    }
+  }
+  cycleDiffs.sort((a, b) => Math.abs(b.percentDiff) - Math.abs(a.percentDiff));
+  const assignedCycleDiffs = cycleDiffs.filter((d) => d.definedInParameters !== false);
+  const turningMachinesByName = new Map(
+    (seed.machines ?? []).filter((m) => m.name.trim()).map((m) => [m.name.trim().toUpperCase(), m])
+  );
+  const turningMachineByErp = /* @__PURE__ */ new Map();
+  const pmResByProcErp = /* @__PURE__ */ new Map();
+  const pmResByProcName = /* @__PURE__ */ new Map();
+  for (const r of seed.processMasterData?.resources ?? []) {
+    if (r.process === "turning" && r.erpWorkCenterCode?.trim()) {
+      const m = machinesById.get(r.id);
+      if (m) turningMachineByErp.set(r.erpWorkCenterCode.trim().toUpperCase(), m);
+      continue;
+    }
+    if (r.process === "drilling" || r.process === "deburring" || r.process === "gkm") {
+      if (r.erpWorkCenterCode?.trim()) {
+        const k = `${r.process}|${r.erpWorkCenterCode.trim().toUpperCase()}`;
+        const list = pmResByProcErp.get(k) ?? [];
+        list.push(r);
+        pmResByProcErp.set(k, list);
+      }
+      if (r.name?.trim()) {
+        const k = `${r.process}|${r.name.trim().toUpperCase()}`;
+        const list = pmResByProcName.get(k) ?? [];
+        list.push(r);
+        pmResByProcName.set(k, list);
+      }
+    }
+  }
+  const seenUnassigned = /* @__PURE__ */ new Set();
+  for (const ct of snapshot.parameters.cycleTimes ?? []) {
+    if (!Number.isFinite(ct.cycleSeconds) || ct.cycleSeconds <= 0) continue;
+    const code3 = ct.product.trim().toUpperCase();
+    if (!code3) continue;
+    const wc = ct.workCenterCode.trim();
+    const proc = wc === "010" ? "turning" : wc === "040" ? "drilling" : wc === "060" ? "deburring" : wc === "290" ? "gkm" : null;
+    if (!proc) continue;
+    if (proc === "turning") {
+      const prod = productsByUpper.get(code3);
+      if (!prod) continue;
+      const machine = (ct.resourceName?.trim() ? turningMachinesByName.get(ct.resourceName.trim().toUpperCase()) : void 0) ?? (ct.erpWorkCenterCode?.trim() ? turningMachineByErp.get(ct.erpWorkCenterCode.trim().toUpperCase()) : void 0);
+      if (!machine) continue;
+      const status = turningParameterStatus(machine.id, code3);
+      if (status === "active") continue;
+      const dedupKey = `turning|${machine.id}|${code3}`;
+      if (seenUnassigned.has(dedupKey)) continue;
+      seenUnassigned.add(dedupKey);
+      const legacyRateRaw = machine.rates?.[code3] ?? machine.rates?.[prod.product] ?? null;
+      const legacyAppUnitsPerShift = typeof legacyRateRaw === "number" && Number.isFinite(legacyRateRaw) && legacyRateRaw > 0 ? legacyRateRaw : null;
+      const legacyAppCycleSeconds = legacyAppUnitsPerShift !== null ? Math.round(CPM_EFFECTIVE_SHIFT_SECONDS / legacyAppUnitsPerShift * 10) / 10 : null;
+      unassignedCycleRows.push({
+        process: "turning",
+        resourceId: machine.id,
+        resourceName: machine.name,
+        product: prod.product,
+        parameterStatus: status,
+        cpmCycleSeconds: ct.cycleSeconds,
+        multiplier: 1,
+        cpmImpliedUnitsPerShift: Math.floor(CPM_EFFECTIVE_SHIFT_SECONDS / ct.cycleSeconds),
+        legacyAppUnitsPerShift,
+        legacyAppCycleSeconds
+      });
+    } else {
+      const pp = pmProductsByUpper.get(code3);
+      if (!pp) continue;
+      const erpMatches = ct.erpWorkCenterCode?.trim() ? pmResByProcErp.get(`${proc}|${ct.erpWorkCenterCode.trim().toUpperCase()}`) ?? [] : [];
+      const nameMatches = ct.resourceName?.trim() ? pmResByProcName.get(`${proc}|${ct.resourceName.trim().toUpperCase()}`) ?? [] : [];
+      const res = erpMatches.length === 1 ? erpMatches[0] : erpMatches.length > 1 ? erpMatches.find((r) => r.name.trim().toUpperCase() === ct.resourceName.trim().toUpperCase()) ?? erpMatches[0] : nameMatches[0];
+      if (!res) continue;
+      const status = downstreamParameterStatus(proc, res.id, code3);
+      if (status === "active") continue;
+      const dedupKey = `${proc}|${res.id}|${code3}`;
+      if (seenUnassigned.has(dedupKey)) continue;
+      seenUnassigned.add(dedupKey);
+      const step = pp.processes?.find((s) => s.process === proc);
+      const mult = proc === "drilling" ? res.id === "D-01" ? 4 : 2 : proc === "deburring" ? 2 : 1;
+      const legacyRateRaw = step?.unitsPerShift?.[res.id] ?? null;
+      const legacyAppUnitsPerShift = typeof legacyRateRaw === "number" && Number.isFinite(legacyRateRaw) && legacyRateRaw > 0 ? legacyRateRaw : null;
+      const legacyAppCycleSeconds = legacyAppUnitsPerShift !== null ? Math.round(CPM_EFFECTIVE_SHIFT_SECONDS * mult / legacyAppUnitsPerShift * 10) / 10 : null;
+      unassignedCycleRows.push({
+        process: proc,
+        resourceId: res.id,
+        resourceName: res.name,
+        product: pp.product,
+        parameterStatus: status,
+        cpmCycleSeconds: ct.cycleSeconds,
+        multiplier: mult,
+        cpmImpliedUnitsPerShift: Math.floor(CPM_EFFECTIVE_SHIFT_SECONDS * mult / ct.cycleSeconds),
+        legacyAppUnitsPerShift,
+        legacyAppCycleSeconds
+      });
+    }
+  }
+  unassignedCycleRows.sort(
+    (a, b) => a.product.localeCompare(b.product, "tr") || a.process.localeCompare(b.process) || a.resourceId.localeCompare(b.resourceId, "tr")
+  );
+  return {
+    machineWarnings,
+    bomDiffs,
+    cycleDiffs,
+    assignedCycleDiffs,
+    unassignedCycleRows,
+    bomExactMatches,
+    cycleCheckedCount,
+    assignedCycleCheckedCount
+  };
+}
 
 // lib/cpm-pilot-scope.ts
 var CPM_PHASE1_PILOT_TURNING_MACHINE_IDS = ["C-01", "C-10", "C-13"];
@@ -13785,8 +14166,8 @@ function isCpmTurningMachineInPilot(area, machineId, scope = CPM_PHASE1_PILOT_SC
   const allowed = scope.turningMachineIdsByArea[resolvedArea(area)];
   if (allowed === null) return true;
   if (!Array.isArray(allowed) || allowed.length === 0) return false;
-  const norm = machineId.trim().toUpperCase();
-  return allowed.some((id) => id.trim().toUpperCase() === norm);
+  const norm2 = machineId.trim().toUpperCase();
+  return allowed.some((id) => id.trim().toUpperCase() === norm2);
 }
 function isCpmRawMaterialSyncEnabled(area, scope = CPM_PHASE1_PILOT_SCOPE) {
   return scope.rawMaterialSyncAreas.includes(resolvedArea(area));
@@ -13899,8 +14280,8 @@ function readNonPistonMachineActivities(snapshot) {
 function collectMachineMatchTokens(seed, snapshot, machine) {
   const tokens = /* @__PURE__ */ new Set();
   const add = (val) => {
-    const norm = (val ?? "").trim().toUpperCase();
-    if (norm) tokens.add(norm);
+    const norm2 = (val ?? "").trim().toUpperCase();
+    if (norm2) tokens.add(norm2);
   };
   add(machine.id);
   add(machine.name);
@@ -14834,8 +15215,8 @@ function detectOpenCpmWorkOrdersForQueue(seed, result, snapshot, options) {
   }
   const usedWorkOrders = /* @__PURE__ */ new Set();
   const addUsed = (value) => {
-    const norm = (value ?? "").trim().toUpperCase();
-    if (norm) usedWorkOrders.add(norm);
+    const norm2 = (value ?? "").trim().toUpperCase();
+    if (norm2) usedWorkOrders.add(norm2);
   };
   for (const m of seed.machines) addUsed(m.currentJob?.workOrder);
   for (const b of result.batches) addUsed(b.workOrder);
@@ -18666,6 +19047,51 @@ function applyCpmDownstreamMachineSync(seed, result, actions, nowSerial = factor
     completedCount
   };
 }
+function reconcileCpmGkmOutput(seed, result, snapshot, nowSerial) {
+  if ((seed.productionArea ?? "torna") !== "torna" || snapshot.area !== "torna") return null;
+  let working = seed;
+  const byOrder = /* @__PURE__ */ new Map();
+  for (const wo of snapshot.workOrders) {
+    const key = wo.uretimNo.trim().toUpperCase();
+    if (key.startsWith("320-")) byOrder.set(key, [...byOrder.get(key) ?? [], wo]);
+  }
+  for (const source of seed.wipLots ?? []) {
+    if (source.availableQuantity <= 0 || source.deliveredQuantity || source.manualReceipt || source.sharedCharge || !isCpmDownstreamSyncProcess(source.nextProcess) || source.stage === "on-hold" || source.stage === "unclassified" || source.cpmProvenance?.source === "manual" || !source.scrappedQuantity && !source.parentLotId || activeLotInterruptions(working, source).length) continue;
+    const key = source.workOrder.trim().toUpperCase();
+    const orders = byOrder.get(key);
+    if (orders?.length !== 1 || orders[0].product.trim().toUpperCase() !== source.product.trim().toUpperCase()) continue;
+    const wo = orders[0];
+    const peers = (working.wipLots ?? []).filter((l) => l.workOrder.trim().toUpperCase() === key);
+    if (peers.some((l) => l.deliveredQuantity || l.completedSteps.some((s) => s.process === "gkm") || l.availableQuantity && l.id !== source.id && !(l.id === source.parentLotId && l.cpmBalanceReview))) continue;
+    const stages = aggregateWorkOrderDownstreamStages(wo, working, snapshot);
+    const gkm = stages.find((s) => s.process === "gkm");
+    if (!gkm || gkm.goodQty <= 0 || wo.stages.filter((s) => s.workCenterCode === "290").length !== 1) continue;
+    const gross = gkm.goodQty + gkm.scrapQty;
+    const at = toSerialIfValid(gkm.lastRunAt);
+    if (gross <= source.availableQuantity || !at || at > nowSerial || parseMs(gkm.lastRunAt) > parseMs(snapshot.capturedAt) || at < wipCompletionEarliestAt(working, source)) continue;
+    let trial = structuredClone(working);
+    const lot = trial.wipLots.find((l) => l.id === source.id);
+    if (!restoreCpmGkmInput(trial, lot, gross, at)) continue;
+    const scoped = { ...snapshot, workOrders: [wo] };
+    for (let i = 0; i < 3; i++) {
+      const open = trial.wipLots.find((l) => l.id === source.id);
+      if (!open?.nextProcess) break;
+      const stage = stages.find((s) => s.process === open.nextProcess);
+      if (!stage || !stage.lastRunAt || parseMs(stage.lastRunAt) > parseMs(gkm.lastRunAt) || stage.process !== "gkm" && stage.goodQty !== gross) break;
+      const action = detectCpmDownstreamMachineSync(trial, result, scoped, nowSerial).actions.find((a) => a.kind === "complete-job" && a.wipLotId === source.id && a.process === open.nextProcess);
+      if (!action) break;
+      const outcome = applyCpmDownstreamMachineSync(trial, result, [action], nowSerial);
+      if (!outcome.completedCount) break;
+      trial = outcome.seed;
+      if (action.process === "gkm") {
+        trial.planNeedsRecalculation = true;
+        working = trial;
+        break;
+      }
+    }
+  }
+  return working === seed ? null : working;
+}
 
 // lib/cpm-wip-sync.ts
 var CPM_WAREHOUSE_145_DELIVERY_MIN_RATIO = 0.7;
@@ -21598,6 +22024,85 @@ function rebaseScenarioPlan(seed, savedResult) {
   return { result, overflows };
 }
 
+// lib/cpm-parameter-autofill.ts
+var PROTECTED_CPM_PRODUCTS = /* @__PURE__ */ new Set(["R0027199"]);
+var norm = (value) => (value ?? "").trim().toUpperCase();
+function ratePinKey(machineId, product) {
+  return `${machineId.trim()}:${norm(product)}`;
+}
+function isRatePinned(seed, machineId, product) {
+  const keys = seed?.pinnedRateKeys;
+  if (!keys?.length) return false;
+  const target = ratePinKey(machineId, product).toUpperCase();
+  return keys.some((entry) => entry.trim().toUpperCase() === target);
+}
+function writeCycleRate(draft, diff) {
+  const impliedRate = diff.cpmImpliedUnitsPerShift;
+  if (diff.process === "turning") {
+    const machine = (draft.machines ?? []).find((m) => m.id === diff.resourceId);
+    if (machine) {
+      machine.rates[diff.product] = impliedRate;
+    }
+    const prod = (draft.products ?? []).find((p) => norm(p.product) === norm(diff.product));
+    if (prod && prod.generalMachine === diff.resourceId) {
+      prod.shiftRate = impliedRate;
+      prod.dailyRate = impliedRate * STANDARD_DAILY_SHIFTS;
+      prod.parameterDailyRate = prod.dailyRate;
+    }
+  } else {
+    const pp = draft.processMasterData?.products.find((p) => norm(p.product) === norm(diff.product));
+    const step = pp?.processes.find((s) => s.process === diff.process);
+    if (step) {
+      step.unitsPerShift[diff.resourceId] = impliedRate;
+    }
+  }
+}
+function syncCpmCycleRates(seed, snapshot) {
+  if ((seed.productionArea ?? "torna") !== "torna" || snapshot.area !== "torna" || !snapshot.parameters?.cycleTimes?.length) return null;
+  const changes = compareParameters(seed, snapshot, "sync").assignedCycleDiffs.filter((diff) => {
+    const { product, process: process2, resourceId, cpmImpliedUnitsPerShift: rate } = diff;
+    if (PROTECTED_CPM_PRODUCTS.has(product) || !Number.isSafeInteger(rate) || rate <= 0 || isRatePinned(seed, resourceId, product)) return false;
+    if (process2 === "turning") {
+      const machine = seed.machines.find((m) => m.id === resourceId);
+      return machine?.active && machine.shiftFactor > 0 && isMachineEligibleForProduct(seed, resourceId, product);
+    }
+    const resource = seed.processMasterData?.resources.find((r) => r.id === resourceId && r.process === process2);
+    const item = seed.processMasterData?.products.find((p) => norm(p.product) === product);
+    const step = item?.processes.find((s) => s.process === process2);
+    return resource?.active && resource.defaultShifts > 0 && item && productProcessRoute(item).includes(process2) && resourceSupportsProcessProduct(resource, item) && step?.resourcePriority.includes(resourceId);
+  });
+  if (!changes.length) return null;
+  const draft = structuredClone(seed);
+  const queues = /* @__PURE__ */ new Set();
+  for (const diff of changes) {
+    writeCycleRate(draft, diff);
+    const { product, resourceId, process: process2 } = diff;
+    if (process2 === "turning") {
+      const machine = draft.machines.find((m) => m.id === resourceId);
+      if (norm(machine.currentJob?.product) === product) {
+        refreshTurningRateForecast(draft, machine);
+        queues.add(resourceId);
+      } else if (draft.manualBatches?.some((b) => b.machineId === resourceId && b.status === "planned" && norm(b.product) === product)) {
+        queues.add(resourceId);
+      }
+    } else {
+      const job = draft.processCurrentJobs?.find((j) => j.resourceId === resourceId && j.process === process2 && norm(j.product) === product);
+      if (!job) continue;
+      const resource = draft.processMasterData.resources.find((r) => r.id === resourceId);
+      job.unitsPerShift = diff.cpmImpliedUnitsPerShift;
+      job.end = processRemainingEnd(draft, job, resource, job.remainingQuantity, job.remainingAsOf ?? job.start);
+    }
+  }
+  for (const id of queues) {
+    if (!draft.manualBatches?.length) break;
+    const updated = recalculateOperationalMachineScenario(seed, draft, draft.manualBatches, id);
+    if (updated.batches.length !== draft.manualBatches.length) throw Error("CPM h\u0131z g\xFCncellemesi kuyruk kayb\u0131na neden oldu.");
+    draft.manualBatches = updated.batches;
+  }
+  draft.planNeedsRecalculation = true;
+  return draft;
+}
+
 // lib/collaboration-runtime.ts
 function stable(value) {
   if (Array.isArray(value)) return value.map(stable);
@@ -21784,6 +22289,20 @@ try {
           stepErrors.push(`${stepName}: ${error instanceof Error ? error.message : String(error ?? "Hata")}`);
         }
       };
+      if (area === "torna" && pilotScope.turningMachineIdsByArea.torna === null && request.latestCpmSnapshot === true) {
+        try {
+          const updated = syncCpmCycleRates(workingSeed, snapshot);
+          if (updated) {
+            assertTurningIdentityTransition(workingSeed, updated);
+            workingResult = scenarioResultFromBatches(updated, updated.manualBatches ?? []);
+            workingSeed = updated;
+            requiresRecalc = true;
+            appliedSteps.push("cycle-rates");
+          }
+        } catch (error) {
+          stepErrors.push("cycle-rates: " + String(error));
+        }
+      }
       if (isCpmAreaTurningEnabled(area, pilotScope)) {
         runStep("turning-progress", "syncCpmTurningProgress", (actions, curSeed, curResult) => {
           const turning = detectCpmTurningSync(curSeed, curResult, snapshot, nowSerial, { pilotScope });
@@ -21801,6 +22320,19 @@ try {
         }
       }
       if (isCpmDownstreamMachineSyncEnabled(area, pilotScope)) {
+        if (request.latestCpmSnapshot === true) {
+          try {
+            const updated = reconcileCpmGkmOutput(workingSeed, workingResult, snapshot, nowSerial);
+            if (updated) {
+              assertTurningIdentityTransition(workingSeed, updated);
+              workingSeed = updated;
+              requiresRecalc = true;
+              appliedSteps.push("gkm-output");
+            }
+          } catch (error) {
+            stepErrors.push("gkm-output: " + String(error));
+          }
+        }
         runStep("downstream", "syncCpmDownstreamMachines", (actions, curSeed, curResult) => {
           const downstream = detectCpmDownstreamMachineSync(curSeed, curResult, snapshot, nowSerial, { pilotScope });
           if (downstream.actions.length > 0) actions.syncCpmDownstreamMachines(downstream.actions);
