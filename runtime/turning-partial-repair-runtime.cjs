@@ -2529,6 +2529,11 @@ function validateProcessStockSettings(value, area) {
 }
 
 // lib/cpm.ts
+var CPM_DOWNSTREAM_AUTO_COMPLETE_MIN_RATIO = 0.97;
+var CPM_GKM_AUTO_COMPLETE_MIN_RATIO = 0.95;
+function cpmProcessCode(process2) {
+  return process2 === "drilling" ? "040" : process2 === "deburring" ? "060" : process2 === "gkm" ? "290" : void 0;
+}
 function packageShare(seed, doc) {
   if (doc.packageReview) return null;
   const saved = seed.productionHistory?.filter((h2) => h2.cpm145hLineId === doc.lineId) ?? [];
@@ -2588,6 +2593,22 @@ function warehouse145hEvidence(wo, capturedAt) {
 var CPM_EFFECTIVE_SHIFT_SECONDS = 25200 * 0.85;
 
 // lib/production-archive.ts
+function processDifference(seed, lots, order, at) {
+  const held = lots.find((l) => l.stage === "on-hold" && l.cpmBalanceReview);
+  const process2 = held?.heldNextProcess;
+  if (!held || lots.filter((l) => l.stage === "on-hold").length !== 1 || !process2 || !cpmProcessCode(process2) || held.availableQuantity >= 200 || !Number.isSafeInteger(held.availableQuantity) || held.availableQuantity <= 0 || order.orderStatus === 99 || !held.sourceHistoryEntryId || !Number.isFinite(held.readyAt) || held.readyAt > at || lots.some((l) => l.sharedCharge || l.manualReceipt || l.cpmProvenance?.source === "manual" || l.sourceHistoryEntryId !== held.sourceHistoryEntryId || activeLotInterruptions(seed, l).length || seed.processOperationOverrides?.some((o) => o.batchId === l.id && (l === held || o.process === process2 || o.parallelAllocations?.length))) || seed.processCurrentJobs?.some((j) => j.wipLotId === held.id) || seed.machines.some((m) => m.currentJob.quantity > 0 && m.currentJob.workOrder?.trim() === held.workOrder.trim()) || seed.manualBatches?.some((b) => b.workOrder?.trim() === held.workOrder.trim() && (b.locked || b.routeCommitted || b.status === "planned"))) return;
+  const [stage, duplicate] = order.stages?.filter((s) => s.workCenterCode === cpmProcessCode(process2)) ?? [];
+  const good = stage?.goodQty;
+  const scrap = stage?.scrapQty;
+  const input = held.completedSteps.at(-1)?.quantity;
+  const run = stage?.lastRunAt;
+  if (duplicate || !good || !input || scrap == null || scrap < 0 || !run || !Number.isFinite(Date.parse(run)) || factoryNowSerial(run) > at || ![input, good, scrap].every(Number.isSafeInteger) || stage.totalProducedQty != null && stage.totalProducedQty !== good + scrap || input !== good + scrap + held.availableQuantity) return;
+  const threshold = process2 === "gkm" ? CPM_GKM_AUTO_COMPLETE_MIN_RATIO : CPM_DOWNSTREAM_AUTO_COMPLETE_MIN_RATIO;
+  if ((good + scrap) * 100 < input * Math.round(threshold * 100)) return;
+  const children = seed.wipLots?.filter((l) => l.parentLotId === held.id) ?? [];
+  if (children.length !== 1 || children[0].workOrder !== held.workOrder || children[0].product !== held.product || !children[0].completedSteps.some((s) => s.process === process2 && s.quantity === good)) return;
+  return [held.id, { process: process2, threshold, shipped: 0, good, ready: 0, held: held.availableQuantity }];
+}
 function closedShipmentDifferences(seed, snapshot) {
   const closed = /* @__PURE__ */ new Map();
   if ((seed.productionArea ?? "torna") !== "torna" || snapshot?.area !== "torna" || !Number.isFinite(Date.parse(snapshot.capturedAt))) return closed;
@@ -2605,6 +2626,8 @@ function closedShipmentDifferences(seed, snapshot) {
   for (const [key, lots] of groups) {
     const order = orders.get(key);
     if (!order || conflicts.has(key)) continue;
+    const differenceBeforeShipment = processDifference(seed, lots, order, at);
+    if (differenceBeforeShipment) closed.set(...differenceBeforeShipment);
     const stages = order.stages?.filter((s) => s.workCenterCode === "290");
     const good = stages?.length === 1 ? stages[0].goodQty : void 0;
     if (!good || !Number.isSafeInteger(good) || good <= 0) continue;

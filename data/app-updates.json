@@ -1,5 +1,14 @@
 [
   {
+    "id": "2026-12-17-piston-cpm-bloke",
+    "title": "Piston şarjlarında CPM sayım farkları",
+    "created_at": "2026-12-17T18:59:31Z",
+    "bullets": [
+      "CPM’den geç gelen üretim adetleri aynı şarjın otomatik blokesini günceller. Şarj Yolculuğu ekranında GKM sayımını kontrol edebilirsiniz.",
+      "Delme ve Çapak Alma’da %97, GKM’de %95 eşiğine ulaşan küçük farklar sevk beklemeden kapanır. Bu farklar sevk veya ıskarta sayılmaz."
+    ]
+  },
+  {
     "id": "2026-12-17-piston-paket-sevk",
     "title": "Şarj Yolculuğu ve karma sevkler",
     "created_at": "2026-12-17T15:38:00Z",
