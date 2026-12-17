@@ -925,3 +925,31 @@ def test_document_read_distinguishes_absence_conflict_and_partial_lines(monkeypa
     assert read()["warehouse145hStatus"] == "schema-mismatch"
     monkeypatch.setattr(collector, "_query", lambda *args: 1 / 0)
     assert read()["warehouse145hStatus"] == "unavailable"
+
+
+def test_rz_source_quantities_count_unique_components_and_block_unproved_shares(monkeypatch):
+    from app.cpm.models import CpmWarehouseDocument
+
+    def read(items):
+        line = dict(lineId='["3","A1","2"]', product="P", trace="320-X", quantity=2513,
+                    documentAt="2026-12-17", source="196", destination="145H", cancellationCode="0")
+        order = dict(warehouse145hStatus="read", warehouse145hDocuments=[line])
+        rows = [("A1", 2, "P", "S", 2513, "RZ123", 1, 2513, *item, "196", "196", 1) for item in items]
+        monkeypatch.setattr(collector, "_query", lambda *_: rows)
+        collector._attach_package_sources(None, [order])
+        return CpmWarehouseDocument.model_validate(line).model_dump()
+
+    packed = (1, 0, 2513, "320-X")
+    own = (2, 1, 1994, "320-X")
+    other = (3, 1, 519, "320-Y")
+    verified = read([packed, own, own, other])
+    assert verified["ownQuantity"] == 1994 and verified["quantity"] == 2513
+    assert verified["packageNumber"] == "RZ123"
+    assert "packageReview" not in verified
+    for items in [[packed, own], [packed, own, other, (3, 1, 519, "320-X")],
+                  [packed, own, (3, 1, 519, None)], [packed, own, other, (4, 0, 2513, "320-X")]]:
+        blocked = read(items)
+        assert blocked["packageReview"] and "ownQuantity" not in blocked
+    for changes in [dict(ownQuantity=2514), dict(packageReview=True), dict(packageNumber=None)]:
+        with pytest.raises(ValueError):
+            CpmWarehouseDocument.model_validate({**verified, **changes})

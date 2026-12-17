@@ -218,10 +218,16 @@ class CpmStockMovement(BaseModel):
 
 
 class CpmWarehouseDocument(CpmStockMovement):
+    packageNumber: str | None = Field(default=None, pattern=r"^RZ[0-9]{1,30}$", exclude_if=lambda v: v is None)
+    ownQuantity: int | None = Field(default=None, strict=True, gt=0, exclude_if=lambda v: v is None)
+    packageReview: bool = Field(default=False, strict=True, exclude_if=lambda v: not v)
     destination: Literal["145H"]
 
     @model_validator(mode="after")
     def _line(self):
+        if ((self.packageNumber is None) != (self.ownQuantity is None)
+                or self.ownQuantity is not None and (self.ownQuantity > self.quantity or self.packageReview)):
+            raise ValueError("Paketleme kaynağı veya şarj miktarı geçersiz.")
         if not self.source.strip() or self.source.strip().upper() == "145H" or not self.quantity:
             raise ValueError("145H evrak satırı veya miktarı geçersiz.")
         return self

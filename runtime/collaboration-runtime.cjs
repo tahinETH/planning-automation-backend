@@ -7902,6 +7902,28 @@ function getWarehouseTransferredQty(cpmWo) {
   const raw = cpmWo?.warehouseTransferredQty;
   return typeof raw === "number" && Number.isFinite(raw) && raw > 0 ? raw : 0;
 }
+function receiptKey(wo, product) {
+  return JSON.stringify([(wo ?? "").trim(), product.trim().toUpperCase()]);
+}
+function conflictingReceiptKeys(workOrders) {
+  const owners = /* @__PURE__ */ new Map();
+  const orders = /* @__PURE__ */ new Set();
+  const conflicts = /* @__PURE__ */ new Set();
+  for (const wo of workOrders) {
+    const id = receiptKey(wo.uretimNo, wo.product);
+    if (orders.has(id)) conflicts.add(id);
+    orders.add(id);
+    for (const line of wo.warehouse145hDocuments ?? []) {
+      const prior = owners.get(line.lineId?.trim());
+      if (prior && prior !== id) {
+        conflicts.add(prior);
+        conflicts.add(id);
+      }
+      owners.set(line.lineId?.trim(), id);
+    }
+  }
+  return conflicts;
+}
 function warehouse145hEvidence(wo, capturedAt) {
   const docs = wo?.warehouse145hDocuments;
   const review = { status: "review", quantity: null, lines: [] };
@@ -7916,9 +7938,10 @@ function warehouse145hEvidence(wo, capturedAt) {
     const day = date?.slice(0, 10);
     const ms = Date.parse(date?.length === 10 ? date + "T00:00:00+03:00" : date);
     if (!doc.source?.trim() || doc.source.trim().toUpperCase() === "145H" || doc.cancellationCode !== "0" || !doc.lineId?.trim() || doc.destination !== "145H" || !doc.trace?.trim() || !doc.product?.trim() || doc.trace.trim() !== wo.uretimNo.trim() || doc.product.trim().toUpperCase() !== wo.product.trim().toUpperCase() || !Number.isSafeInteger(doc.quantity) || !doc.quantity || Math.abs(doc.quantity) > 1e9 || !/^\d{4}-\d{2}-\d{2}(?:T\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?(?:Z|[+-]\d{2}:\d{2}))?$/.test(date) || !Number.isFinite(ms) || ms > Date.parse(capturedAt) || !Number.isFinite(Date.parse(day)) || new Date(day).toISOString().slice(0, 10) !== day) return review;
+    if ((doc.ownQuantity != null || doc.packageNumber != null) && (!/^RZ[0-9]+$/.test(doc.packageNumber ?? "") || !Number.isSafeInteger(doc.ownQuantity) || doc.ownQuantity <= 0 || doc.ownQuantity > doc.quantity || doc.packageReview)) return review;
     const key = doc.lineId.trim();
     const existing = unique2.get(key);
-    if (existing && (existing.source !== doc.source || existing.documentAt !== date || existing.quantity !== doc.quantity)) return review;
+    if (existing && (existing.source !== doc.source || existing.documentAt !== date || existing.quantity !== doc.quantity || existing.packageNumber !== doc.packageNumber || existing.ownQuantity !== doc.ownQuantity || existing.packageReview !== doc.packageReview)) return review;
     unique2.set(key, doc);
   }
   const lines = [...unique2.values()].sort((a, b) => a.documentAt.localeCompare(b.documentAt));
@@ -19209,7 +19232,7 @@ function hasOtherOpenLotsForHistory(seed, historyId, excludeLotId) {
 function pendingReceipts(seed, wo, snapshot) {
   if (snapshot.area !== "torna") return [];
   const evidence = warehouse145hEvidence(wo, snapshot.capturedAt);
-  if (evidence.status !== "confirmed") return [];
+  if (evidence.status !== "confirmed" || evidence.lines.some((doc) => doc.packageReview || doc.ownQuantity != null && doc.ownQuantity !== doc.quantity)) return [];
   const posted = /* @__PURE__ */ new Map();
   const sameOrder = (row) => normalizeWorkOrder(row.workOrder) === normalizeWorkOrder(wo.uretimNo) && row.product.trim().toUpperCase() === wo.product.trim().toUpperCase();
   let postedQty = 0;
@@ -19241,7 +19264,7 @@ function receiptTime(doc) {
   return factoryNowSerial(receiptLowerBound(doc));
 }
 function executeWarehouse145Delivery(seed, lot, doc, recordedAt) {
-  const qty = doc.quantity;
+  const qty = doc.ownQuantity ?? doc.quantity;
   const dayOnly = doc.documentAt.length === 10;
   if ((seed.productionHistory ?? []).some((entry) => entry.cpm145hLineId === doc.lineId)) {
     throw new Error("145H evrak sat\u0131r\u0131 daha \xF6nce kaydedildi.");
@@ -19339,6 +19362,10 @@ function executeWarehouse145Delivery(seed, lot, doc, recordedAt) {
   shipment.inventoryStatus = "delivered";
   shipment.cpm145hLineId = doc.lineId;
   shipment.cpm145hDocumentAt = doc.documentAt;
+  if (doc.packageNumber && qty < doc.quantity) {
+    shipment.cpm145hDocumentQuantity = doc.quantity;
+    shipment.cpm145hPackageNumber = doc.packageNumber;
+  }
   shipment.deliveredAt = serialToIsoDate(at);
   shipment.deliveredAtPrecision = dayOnly ? "day" : "minute";
   shipment.deliveredAtTime = dayOnly ? void 0 : doc.documentAt;
@@ -19347,6 +19374,108 @@ function executeWarehouse145Delivery(seed, lot, doc, recordedAt) {
   shipment.wipAllocations = [{ lotId: lot.id, quantity: qty }];
   if (shipment !== source) history.push(shipment);
   return at;
+}
+function reconcileSplit(seed, wo, history, ready, sibling, family, gkm, at) {
+  const held = sibling.stage === "on-hold" && sibling.cpmBalanceReview;
+  const step = ready.completedSteps.find((s) => s.process === "gkm");
+  if (!held && (sibling.cpmProvenance?.source !== "cpm-auto" || !["washing-buffer", "delivery-ready"].includes(sibling.stage) || sibling.completedSteps.some((s) => s.end > step.end))) return false;
+  const ids = new Set(family.map((l) => l.id));
+  const roots = family.filter((l) => !l.parentLotId);
+  if (roots.length !== 1 || !ids.has(ready.id) || !ids.has(sibling.id) || family.some((l) => l.parentLotId && !ids.has(l.parentLotId))) return false;
+  const reachable = /* @__PURE__ */ new Set([roots[0].id]);
+  for (let i = 0; i < family.length; i++) {
+    for (const l of family) if (l.parentLotId && reachable.has(l.parentLotId)) reachable.add(l.id);
+  }
+  if (reachable.size !== family.length) return false;
+  const corrections = seed.wipMovements?.filter((m) => ids.has(m.lotId) && m.kind === "quantity-corrected") ?? [];
+  if (corrections.some((m) => !m.note?.includes("(+" + m.quantity + "). CPM ger\xE7ekle\u015Fen adet d\xFCzeltmesi") || !Number.isSafeInteger(m.quantity) || m.quantity <= 0)) return false;
+  const increase = corrections.reduce((sum, m) => sum + m.quantity, 0);
+  const left = sibling.availableQuantity - increase;
+  const turning = wo.stages.filter((s) => s.workCenterCode === "010");
+  if (turning.length !== 1 || !Number.isSafeInteger(gkm.scrapQty) || gkm.scrapQty < 0 || left < 0 || turning[0].goodQty !== ready.availableQuantity + gkm.scrapQty + (held ? left : 0)) return false;
+  const recorded = family.reduce((sum, l) => sum + l.scrappedQuantity, 0);
+  if (recorded + (held ? 0 : left) !== gkm.scrapQty || !held && !increase) return false;
+  if (increase) {
+    sibling.originalQuantity -= increase;
+    sibling.availableQuantity -= increase;
+    sibling.updatedAt = at;
+    history.completedQuantity -= increase;
+    history.originalQuantity -= increase;
+    (seed.wipMovements ??= []).push({
+      id: "wip-move-" + crypto.randomUUID(),
+      kind: "quantity-corrected",
+      lotId: sibling.id,
+      quantity: increase,
+      occurredAt: factoryNowSerial(at),
+      recordedAt: at,
+      fromStage: sibling.stage,
+      toStage: sibling.stage,
+      note: "CPM paket kontrol\xFC, m\xFCkerrer art\u0131\u015F geri al\u0131nd\u0131 (-" + increase + ")."
+    });
+  }
+  if (!held && left) {
+    const id = history.id + "-iskarta-" + crypto.randomUUID();
+    history.completedQuantity -= left;
+    history.originalQuantity -= left;
+    seed.productionHistory.push({
+      ...history,
+      id,
+      sourceEntryId: history.id,
+      completedQuantity: left,
+      originalQuantity: left,
+      inventoryStatus: "scrapped",
+      scrapProcess: "gkm",
+      splitKind: "scrap",
+      scrappedAt: at,
+      statusChangedAt: at,
+      statusChangeReason: "CPM GKM \u0131skartas\u0131"
+    });
+    sibling.sourceHistoryEntryId = id;
+    scrapWipQuantity(seed, sibling.id, left, step.end, at, {
+      process: "gkm",
+      lotId: ready.id,
+      resourceId: step.resourceId,
+      note: "CPM GKM \u0131skartas\u0131"
+    });
+  }
+  return true;
+}
+function reconcileCpmPackages(seed, snapshot) {
+  if ((seed.productionArea ?? "torna") !== "torna" || snapshot.area !== "torna") return null;
+  const conflicts = conflictingReceiptKeys(snapshot.workOrders);
+  let result = null;
+  for (const wo of snapshot.workOrders) {
+    const key = receiptKey(wo.uretimNo, wo.product);
+    const proof = warehouse145hEvidence(wo, snapshot.capturedAt);
+    const [doc] = proof.lines;
+    if (conflicts.has(key) || proof.status !== "confirmed" || proof.lines.length !== 1 || !doc.ownQuantity || !doc.packageNumber || doc.packageReview || doc.ownQuantity >= doc.quantity) continue;
+    const stages = wo.stages.filter((s) => s.workCenterCode === "290");
+    const good = stages[0]?.goodQty;
+    if (stages.length !== 1 || !good || !Number.isSafeInteger(good) || doc.ownQuantity > good) continue;
+    const current = result ?? seed;
+    const same = (r) => receiptKey(r.workOrder, r.product) === key;
+    const entries = current.productionHistory?.filter(same) ?? [];
+    const sources = entries.filter((h) => h.inventoryStatus === "semi-finished");
+    if (sources.length !== 1 || entries.some((h) => h.inventoryStatus === "delivered" || h.sharedCharge || h.manualReceipt) || current.productionHistory?.some((h) => h.cpm145hLineId === doc.lineId) || current.machines.some((m) => m.currentJob.quantity > 0 && m.currentJob.workOrder?.trim() === wo.uretimNo.trim()) || current.manualBatches?.some((b) => b.workOrder?.trim() === wo.uretimNo.trim() && (b.locked || b.routeCommitted || b.status === "planned"))) continue;
+    const [source] = sources;
+    const all = current.wipLots?.filter(same) ?? [];
+    const lots = all.filter((l) => l.availableQuantity > 0);
+    const eligible = lots.filter((l) => l.stage === "delivery-ready" && l.availableQuantity === good && l.completedSteps.some((s) => s.process === "gkm" && s.quantity === good && Number.isFinite(s.end)));
+    if (eligible.length !== 1 || lots.length > 2 || source.wipAllocations?.length || source.statusChangedBy || source.originalQuantity !== source.completedQuantity || source.completedQuantity !== lots.reduce((n, l) => n + l.availableQuantity, 0) || all.some((l) => l.deliveredQuantity || l.sharedCharge || l.manualReceipt) || lots.some((l) => l.sourceHistoryEntryId !== source.id || l.availableQuantity !== l.originalQuantity || !Number.isSafeInteger(l.availableQuantity) || l.scrappedQuantity || effectiveLotManualEditedAt(current, l) || !Number.isFinite(l.readyAt) || l.readyAt > factoryNowSerial(snapshot.capturedAt) || activeLotInterruptions(current, l).length || current.processCurrentJobs?.some((j) => j.wipLotId === l.id) || current.processOperationOverrides?.some((o) => o.batchId === l.id))) continue;
+    const end = Math.max(...eligible[0].completedSteps.map((s) => s.end));
+    if (!Number.isFinite(end) || (doc.documentAt.length === 10 ? Math.floor(end) : end) > receiptTime(doc)) continue;
+    const trial = structuredClone(current);
+    const ready = trial.wipLots.find((l) => l.id === eligible[0].id);
+    const sibling = trial.wipLots.find((l) => same(l) && l.availableQuantity > 0 && l !== ready);
+    const history = trial.productionHistory.find((h) => h.id === source.id);
+    const family = trial.wipLots.filter((l) => same(l) && !l.completedSteps.every((s) => s.process === "turning"));
+    const at = (/* @__PURE__ */ new Date()).toISOString();
+    if (sibling && !reconcileSplit(trial, wo, history, ready, sibling, family, stages[0], at)) continue;
+    executeWarehouse145Delivery(trial, ready, doc, at);
+    trial.planNeedsRecalculation = true;
+    result = trial;
+  }
+  return result;
 }
 function latestCpmActivityTimestamp(cpmWo, snapshot) {
   let bestIso = "";
@@ -22339,6 +22468,19 @@ try {
         });
       }
       if (isCpmWipSyncEnabled(area, pilotScope)) {
+        if (request.latestCpmSnapshot === true && area === "torna" && pilotScope.turningMachineIdsByArea.torna === null) {
+          try {
+            const updated = reconcileCpmPackages(workingSeed, snapshot);
+            if (updated) {
+              assertTurningIdentityTransition(workingSeed, updated);
+              workingSeed = updated;
+              requiresRecalc = true;
+              appliedSteps.push("package-reconciliation");
+            }
+          } catch (error) {
+            stepErrors.push("package-reconciliation: " + String(error));
+          }
+        }
         runStep("orphan-wip", "importCpmOrphanWipLots", (actions, curSeed) => {
           const orphans = detectCpmOrphanWipOrders(curSeed, snapshot, nowSerial);
           if (orphans.length > 0) actions.importCpmOrphanWipLots(snapshot, orphans);

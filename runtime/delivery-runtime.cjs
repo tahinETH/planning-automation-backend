@@ -2418,6 +2418,16 @@ function validateProcessStockSettings(value, area) {
 }
 
 // lib/cpm.ts
+function packageShare(seed, doc) {
+  if (doc.packageReview) return null;
+  const saved = seed.productionHistory?.filter((h2) => h2.cpm145hLineId === doc.lineId) ?? [];
+  if (!saved.length) return doc.ownQuantity ?? doc.quantity;
+  const [h] = saved;
+  if (saved.length !== 1 || h.inventoryStatus !== "delivered" || receiptKey(h.workOrder, h.product) !== receiptKey(doc.trace, doc.product) || h.cpm145hDocumentAt !== doc.documentAt || (h.cpm145hDocumentQuantity ?? h.completedQuantity) !== doc.quantity || doc.ownQuantity != null && doc.ownQuantity !== h.completedQuantity) return null;
+  if (h.cpm145hDocumentQuantity == null) return h.completedQuantity;
+  if (!h.cpm145hPackageNumber || doc.packageNumber && h.cpm145hPackageNumber !== doc.packageNumber || !Number.isSafeInteger(h.completedQuantity) || h.completedQuantity <= 0 || h.completedQuantity > doc.quantity || h.wipAllocations?.length !== 1 || h.wipAllocations[0].quantity !== h.completedQuantity || !seed.wipLots?.some((l) => l.id === h.wipAllocations[0].lotId && l.deliveredQuantity === h.completedQuantity && receiptKey(l.workOrder, l.product) === receiptKey(doc.trace, doc.product))) return null;
+  return h.completedQuantity;
+}
 function receiptKey(wo, product) {
   return JSON.stringify([(wo ?? "").trim(), product.trim().toUpperCase()]);
 }
@@ -2454,9 +2464,10 @@ function warehouse145hEvidence(wo, capturedAt) {
     const day = date?.slice(0, 10);
     const ms = Date.parse(date?.length === 10 ? date + "T00:00:00+03:00" : date);
     if (!doc.source?.trim() || doc.source.trim().toUpperCase() === "145H" || doc.cancellationCode !== "0" || !doc.lineId?.trim() || doc.destination !== "145H" || !doc.trace?.trim() || !doc.product?.trim() || doc.trace.trim() !== wo.uretimNo.trim() || doc.product.trim().toUpperCase() !== wo.product.trim().toUpperCase() || !Number.isSafeInteger(doc.quantity) || !doc.quantity || Math.abs(doc.quantity) > 1e9 || !/^\d{4}-\d{2}-\d{2}(?:T\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?(?:Z|[+-]\d{2}:\d{2}))?$/.test(date) || !Number.isFinite(ms) || ms > Date.parse(capturedAt) || !Number.isFinite(Date.parse(day)) || new Date(day).toISOString().slice(0, 10) !== day) return review;
+    if ((doc.ownQuantity != null || doc.packageNumber != null) && (!/^RZ[0-9]+$/.test(doc.packageNumber ?? "") || !Number.isSafeInteger(doc.ownQuantity) || doc.ownQuantity <= 0 || doc.ownQuantity > doc.quantity || doc.packageReview)) return review;
     const key = doc.lineId.trim();
     const existing = unique3.get(key);
-    if (existing && (existing.source !== doc.source || existing.documentAt !== date || existing.quantity !== doc.quantity)) return review;
+    if (existing && (existing.source !== doc.source || existing.documentAt !== date || existing.quantity !== doc.quantity || existing.packageNumber !== doc.packageNumber || existing.ownQuantity !== doc.ownQuantity || existing.packageReview !== doc.packageReview)) return review;
     unique3.set(key, doc);
   }
   const lines = [...unique3.values()].sort((a, b) => a.documentAt.localeCompare(b.documentAt));
@@ -2487,8 +2498,11 @@ function closedShipmentDifferences(seed, snapshot) {
     const good = stages?.length === 1 ? stages[0].goodQty : void 0;
     if (!good || !Number.isSafeInteger(good) || good <= 0) continue;
     const proof = warehouse145hEvidence(order, snapshot.capturedAt);
-    const shipped = proof.quantity;
-    if (proof.status !== "confirmed" || !shipped || shipped > good || shipped * 100 < good * 95) continue;
+    if (proof.status !== "confirmed" || !proof.quantity) continue;
+    const shares = proof.lines.map((doc) => packageShare(seed, doc));
+    if (shares.some((q) => q == null)) continue;
+    const shipped = shares.reduce((sum, q) => sum + q, 0);
+    if (!shipped || shipped > good || shipped * 100 < good * 95) continue;
     const wo = order.uretimNo.trim();
     if (seed.machines.some((m) => m.currentJob.quantity > 0 && m.currentJob.workOrder?.trim() === wo) || seed.manualBatches?.some((b) => b.workOrder?.trim() === wo && (b.status === "planned" || b.locked || b.routeCommitted))) continue;
     if (lots.some((lot) => !Number.isSafeInteger(lot.availableQuantity) || lot.availableQuantity <= 0 || lot.sharedCharge || !Number.isFinite(lot.readyAt) || lot.readyAt > at || activeLotInterruptions(seed, lot).length || seed.processCurrentJobs?.some((j) => j.wipLotId === lot.id) || seed.processOperationOverrides?.some((o) => o.batchId === lot.id) || !(lot.stage === "delivery-ready" || lot.stage === "on-hold" && lot.cpmBalanceReview))) continue;

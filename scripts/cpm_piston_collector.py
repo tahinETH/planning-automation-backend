@@ -944,6 +944,60 @@ def _read_stock_evidence(conn, orders: list[dict[str, Any]], detail: set[str]) -
         logger.warning("145H STKHAR/SERKRT okuması başarısız (%s)", type(exc).__name__)
 
 
+def _attach_package_sources(conn, orders: list[dict[str, Any]]) -> None:
+    """Match the 145H serial to a single RZ output and trace same-product inputs once."""
+    docs = {line["lineId"]: line for order in orders if order.get("warehouse145hStatus") == "read"
+            for line in order.get("warehouse145hDocuments", [])}
+    numbers = sorted({json.loads(key)[1] for key in docs})
+    for offset in range(0, len(numbers), 150):
+        chunk = numbers[offset:offset + 150]
+        marks = ",".join(["%s"] * len(chunk))
+        rows = _query(conn, f"""
+            SELECT h.EVRAKNO, h.SIRANO, h.MALKOD, h.SERINO, h.MIKTAR,
+                   p.EVRAKNO, p.ID, p.MIKTAR, d.ID, d.GIRISCIKIS, d.MIKTAR,
+                   s.MKOD4, d.DEPOKOD, h.DEPOKOD, d.KAYITDURUM
+            FROM dbo.STKHAR h
+            JOIN dbo.STKHAR p ON p.SIRKETNO=h.SIRKETNO AND p.MALKOD=h.MALKOD
+              AND p.SERINO=h.SERINO AND p.EVRAKTIP=51 AND p.EVRAKNO LIKE 'RZ%%'
+              AND p.GIRISCIKIS=0 AND p.KAYITDURUM=1 AND p.EVRAKTARIH<=h.EVRAKTARIH
+            JOIN dbo.STKHAR d ON d.SIRKETNO=p.SIRKETNO AND d.MALKOD=p.MALKOD
+              AND d.EVRAKTIP=51 AND d.EVRAKNO=p.EVRAKNO
+            LEFT JOIN dbo.SERKRT s ON s.SIRKETNO=d.SIRKETNO AND s.MALKOD=d.MALKOD AND s.SERINO=d.SERINO
+            WHERE h.SIRKETNO='17' AND h.EVRAKTIP=3 AND h.DEPOKOD2='145H'
+              AND h.KAYITDURUM=1 AND h.EVRAKDURUM=1 AND h.GIRISCIKIS=1 AND h.EVRAKNO IN ({marks})
+        """, tuple(chunk))
+        groups = defaultdict(list)
+        for row in rows:
+            key = json.dumps(["3", _trace_text(row[0]), _trace_text(row[1])], separators=(",", ":"))
+            if key in docs:
+                groups[key].append(row)
+        for key, group in groups.items():
+            line = docs[key]
+            # A partial package, ambiguous serial or missing component cannot prove a share.
+            line["packageReview"] = True
+            unique = {}
+            for _, _, product, serial, qty, number, output, packed, rid, direction, amount, trace, depot, source, active in group:
+                trace = _trace_text(trace)
+                if (not serial or not rid or not output or not number or active != 1 or
+                        _trace_text(product) != line["product"] or _trace_text(depot) != line["source"] or
+                        _trace_text(source) != line["source"] or qty != line["quantity"] or packed != qty or
+                        not trace.startswith("320-") or not amount or amount < 0 or not float(amount).is_integer() or
+                        direction not in (0, 1) or (direction == 0 and (rid != output or trace != line["trace"]))):
+                    break
+                item = (_trace_text(number), direction, trace, int(amount))
+                if unique.setdefault(rid, item) != item:
+                    break
+            else:
+                outputs = [item for item in unique.values() if item[1] == 0]
+                inputs = [item for item in unique.values() if item[1] == 1]
+                own = sum(item[3] for item in inputs if item[2] == line["trace"])
+                if (len(outputs) == 1 and len({item[0] for item in unique.values()}) == 1
+                        and 0 < own <= line["quantity"] == sum(item[3] for item in inputs)):
+                    del line["packageReview"]
+                    line["packageNumber"] = outputs[0][0]
+                    line["ownQuantity"] = own
+
+
 def _read_operation_evidence(conn, orders: list[dict[str, Any]], detail: set[str]) -> None:
     """Collect a bounded set of original Torna and Delme runs and scrap rows."""
     if not detail:
@@ -1984,6 +2038,15 @@ def _collect_area_snapshot(
     if capture:
         detail = _review_orders(work_orders)
         _read_stock_evidence(conn, work_orders, detail)
+        try:
+            _attach_package_sources(conn, work_orders)
+        except Exception as exc:
+            logger.warning("RZ kaynak eşlemesi okunamadı (%s)", type(exc).__name__)
+            for order in work_orders:
+                for line in order.get("warehouse145hDocuments", []):
+                    line.pop("packageNumber", None)
+                    line.pop("ownQuantity", None)
+                    line["packageReview"] = True
         _read_operation_evidence(conn, work_orders, detail)
 
     # 6. Cycle times (MAMKYN.NKOD1) & resources (URTKYN)

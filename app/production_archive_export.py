@@ -162,10 +162,13 @@ def build_journey_workbook(section: str, rows: list[dict[str, Any]]) -> bytes:
     workbook = Workbook()
     sheet = workbook.active
     sheet.title = section
-    day = {"Aktif": "Hazır olma tarihi", "Arşiv": "Sevk tarihi", "145H": "Evrak Tarihi"}[section]
+    day = {"Aktif": "Hazır olma tarihi", "Blokeli": "Hazır olma tarihi", "Arşiv": "Sevk tarihi", "145H": "Evrak Tarihi"}[section]
     headings = ["Şarj", "Mal Kodu", "Miktar (adet)", day, "Durum"]
     if section == "145H":
         headings.append("Şarj farkı (adet, şarj başına)")
+    mixed = section in ("145H", "Arşiv") and any(item.get("otherQuantity") for item in rows)
+    if mixed:
+        headings.append("Diğer şarjlardan (adet)")
     sheet.append(headings)
     for cell in sheet[1]:
         cell.font = Font(bold=True, color=WHITE)
@@ -175,12 +178,14 @@ def build_journey_workbook(section: str, rows: list[dict[str, Any]]) -> bytes:
         values = [item["order"], item["product"], item["quantity"], stamp, item["status"]]
         if section == "145H":
             values.append(item.get("difference"))
+        if mixed:
+            values.append(item.get("otherQuantity"))
         sheet.append(values)
         sheet.cell(index, 4).number_format = "dd.mm.yyyy"
         sheet.cell(index, 3).number_format = "#,##0"
     sheet.auto_filter.ref = sheet.dimensions
     sheet.freeze_panes = "A2"
-    for column, width in enumerate([24, 24, 20, 22, 36, 32][:len(headings)], 1):
+    for column, width in enumerate([24, 24, 20, 22, 36, 32, 30][:len(headings)], 1):
         sheet.column_dimensions[get_column_letter(column)].width = width
     literal_text_cells(workbook)
     output = BytesIO()

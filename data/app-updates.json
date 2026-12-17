@@ -1,5 +1,14 @@
 [
   {
+    "id": "2026-12-17-piston-paket-sevk",
+    "title": "Şarj Yolculuğu ve karma sevkler",
+    "created_at": "2026-12-17T15:38:00Z",
+    "bullets": [
+      "Aktif ve Blokeli şarjlar ayrı listelenir. Arama iş emrini ve mal kodunu tarar.",
+      "Arşiv, doğrulanan karma paketlerde tam sevki ve diğer şarjlardan gelen adedi gösterir. Stoktan yalnızca ilgili şarjın payı düşer."
+    ]
+  },
+  {
     "id": "2026-12-16-ekran-bosluklari",
     "title": "Ekranlarda tutarlı boşluklar",
     "created_at": "2026-12-16T16:09:08Z",

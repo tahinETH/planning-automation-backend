@@ -136,7 +136,7 @@ def test_journey_export_preserves_filtered_counts_dates_and_literals():
         assert client.post(url, json={"section": "Aktif", "rows": rows}).status_code == 401
         login = client.post("/api/auth/login", json={"password": "test-password"})
         headers = {"Authorization": f"Bearer {login.json()['token']}"}
-        for section in ["Aktif", "Arşiv", "145H"]:
+        for section in ["Aktif", "Blokeli", "Arşiv", "145H"]:
             response = client.post(url, json={"section": section, "rows": rows}, headers=headers)
             assert response.status_code == 200
             sheet = load_workbook(BytesIO(response.content))[section]
@@ -145,3 +145,14 @@ def test_journey_export_preserves_filtered_counts_dates_and_literals():
             assert sheet["C2"].value + sheet["C3"].value == 1824
             assert sheet["D2"].value.date().isoformat() == "2026-12-12"
             assert sheet.max_column == (6 if section == "145H" else 5)
+
+
+def test_journey_mixed_package_keeps_full_receipt_and_other_share():
+    from app.production_archive_export import build_journey_workbook
+
+    rows = [dict(order="A", product="P", quantity=2513, otherQuantity=519, status="Sevk edildi")]
+    for section in ("145H", "Arşiv"):
+        sheet = load_workbook(BytesIO(build_journey_workbook(section, rows)))[section]
+        assert sheet["C2"].value == 2513
+        assert sheet.cell(1, sheet.max_column).value == "Diğer şarjlardan (adet)"
+        assert sheet.cell(2, sheet.max_column).value == 519

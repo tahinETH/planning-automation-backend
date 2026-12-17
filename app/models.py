@@ -331,6 +331,7 @@ class JourneyExportRow(BaseModel):
     status: str = Field(max_length=250)
     date: str | None = Field(default=None, max_length=10)
     difference: int | None = None
+    otherQuantity: int | None = Field(default=None, gt=0)
 
     @field_validator("date")
     @classmethod
@@ -342,5 +343,5 @@ class JourneyExportRow(BaseModel):
 
 class JourneyExportPayload(BaseModel):
     model_config = ConfigDict(extra="forbid")
-    section: Literal["Aktif", "Arşiv", "145H"]
+    section: Literal["Aktif", "Blokeli", "Arşiv", "145H"]
     rows: list[JourneyExportRow] = Field(min_length=1, max_length=50000)
