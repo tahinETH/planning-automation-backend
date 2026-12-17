@@ -18033,6 +18033,9 @@ function findLatestAppendedCompletionMovement(seed, lastIdBefore, process2) {
   return void 0;
 }
 function buildCompletionAttributionNote(action, completionResourceId) {
+  if (action.process === "deburring" && action.actualMachineSummary === "CPM 400") {
+    return "CPM 400 \xB7 \u0130stasyon bilgisi yok.";
+  }
   const summary = action.actualMachineSummary?.trim() || action.actualResourceId?.trim();
   if (action.process === "gkm") {
     if (summary && (summary !== completionResourceId || action.actualResourceId && action.actualResourceId !== completionResourceId)) {
@@ -18100,8 +18103,24 @@ function detectCpmDownstreamMachineSync(seed, result, snapshot, nowSerial = fact
     }
     return cachedPlan;
   };
+  const sharedStations = (seed.processMasterData?.resources ?? []).filter((r) => r.process === "deburring" && r.erpWorkCenterCode === "01-16-10-002");
+  const isSharedSignal = (stage) => stage.process === "deburring" && stage.lastMachineCode?.trim() === "400" && stage.lastErpCode?.trim() === "01-16-10-002" && sharedStations.length === 2 && !matchExplicitStationToken(sharedStations, "deburring", stage.lastMachineName ?? "");
+  const occupied = new Set(seed.processCurrentJobs?.map((job) => job.resourceId));
+  const sharedStarts = /* @__PURE__ */ new Map();
+  const recent = allStages.filter((stage) => isSharedSignal(stage) && stage.goodQty + stage.scrapQty > 0 && Number.isFinite(parseMs(stage.lastRunAt))).slice(0, sharedStations.length);
+  for (const stage of recent) {
+    if (!Number.isFinite(capturedMs) || stage.opStatus !== 10 || stage.currentStage !== "deburring-in-progress" || stage.hasDownstreamStageActivity || stage.warehouseTransferredQty > 0 || parseMs(stage.lastRunAt) > capturedMs || !isTelemetryRecentEnough(capturedMs, stage.lastRunAt, stage.orderDate) || seed.processCurrentJobs?.some((job) => job.process === "deburring" && job.workOrder.trim() === stage.workOrder.trim())) continue;
+    const queued = getDownstreamPlan().operations.filter((op) => op.process === "deburring" && op.source === "wip" && !op.actual && !op.current && op.workOrder?.trim() === stage.workOrder.trim() && op.product === stage.product);
+    if (queued.length !== 1 || stage.goodQty + stage.scrapQty >= queued[0].quantity) continue;
+    const free = sharedStations.filter((r) => r.active && r.defaultShifts > 0 && !occupied.has(r.id) && isResourceEligibleForProduct(seed, stage.product, "deburring", r.id));
+    const slot = free.find((r) => r.id === queued[0].resourceId) ?? free[0];
+    if (slot) {
+      sharedStarts.set(stage, slot);
+      occupied.add(slot.id);
+    }
+  }
   const resolvedStages = allStages.map((stage) => {
-    const matchedResource = matchCpmDownstreamResource(seed, snapshot, stage.process, stage, {
+    const matchedResource = sharedStarts.get(stage) ?? matchCpmDownstreamResource(seed, snapshot, stage.process, stage, {
       workOrder: stage.workOrder,
       product: stage.product
     });
@@ -18116,6 +18135,7 @@ function detectCpmDownstreamMachineSync(seed, result, snapshot, nowSerial = fact
     if (!stageByProcessAndWo.has(processWoKey)) {
       stageByProcessAndWo.set(processWoKey, stage);
     }
+    if (isSharedSignal(stage)) continue;
     const key = `${stage.process}:${matchedResource.id}`;
     const stageRunMs = parseMs(stage.lastRunAt);
     if (stage.opStatus === 10) {
@@ -18162,7 +18182,9 @@ function detectCpmDownstreamMachineSync(seed, result, snapshot, nowSerial = fact
     ) : matchedResource;
     if (!resource) continue;
     const actualResourceId = matchedResource.id;
-    const actualMachineSummary = stage.actualMachineSummary ?? matchedResource.id;
+    const sharedSignal = isSharedSignal(stage);
+    const actualMachineSummary = sharedSignal ? "CPM 400" : stage.actualMachineSummary ?? matchedResource.id;
+    const attribution = sharedSignal ? { actualMachineSummary } : { actualResourceId };
     const jobOnTargetResource = (seed.processCurrentJobs ?? []).find(
       (job) => job.process === stage.process && job.resourceId === resource.id && (job.workOrder ?? "").trim().toUpperCase() === woKey
     );
@@ -18189,7 +18211,7 @@ function detectCpmDownstreamMachineSync(seed, result, snapshot, nowSerial = fact
     const hasOtherActiveAppJobOnResource = (seed.processCurrentJobs ?? []).some(
       (job) => job.process === stage.process && job.resourceId === matchedResource.id && (job.workOrder ?? "").trim().toUpperCase() !== woKey
     );
-    const hasNewerWorkOrderOnResource = hasNewerCpmWoOnResource || hasOtherActiveAppJobOnResource;
+    const hasNewerWorkOrderOnResource = !sharedSignal && (hasNewerCpmWoOnResource || hasOtherActiveAppJobOnResource);
     const hasWarehouseTransfer = stage.warehouseTransferredQty > 0;
     const priorOutput = recordedCpmOutput(matchingLots, stage.process);
     if (existingJob && priorOutput > 0) continue;
@@ -18219,7 +18241,7 @@ function detectCpmDownstreamMachineSync(seed, result, snapshot, nowSerial = fact
         resourceId: resource.id,
         resourceName: resource.name,
         ...activePreviousResourceId ? { previousResourceId: activePreviousResourceId } : {},
-        actualResourceId,
+        ...attribution,
         ...activeActualSummary ? { actualMachineSummary: activeActualSummary } : {},
         process: stage.process,
         workOrder: stage.workOrder,
@@ -18253,7 +18275,7 @@ function detectCpmDownstreamMachineSync(seed, result, snapshot, nowSerial = fact
           resourceId: resource.id,
           resourceName: resource.name,
           ...activePreviousResourceId ? { previousResourceId: activePreviousResourceId } : {},
-          actualResourceId,
+          ...attribution,
           ...activeActualSummary ? { actualMachineSummary: activeActualSummary } : {},
           wipLotId: existingJob.wipLotId,
           workOrder: stage.workOrder,
@@ -18294,7 +18316,7 @@ function detectCpmDownstreamMachineSync(seed, result, snapshot, nowSerial = fact
             resourceId: resource.id,
             resourceName: resource.name,
             ...activePreviousResourceId ? { previousResourceId: activePreviousResourceId } : {},
-            actualResourceId,
+            ...attribution,
             ...activeActualSummary ? { actualMachineSummary: activeActualSummary } : {},
             wipLotId: existingJob.wipLotId,
             workOrder: stage.workOrder,
@@ -18352,7 +18374,7 @@ function detectCpmDownstreamMachineSync(seed, result, snapshot, nowSerial = fact
         resourceId: resource.id,
         resourceName: resource.name,
         ...plannedPreviousResourceId ? { previousResourceId: plannedPreviousResourceId } : {},
-        actualResourceId,
+        ...attribution,
         ...queuedActualSummary ? { actualMachineSummary: queuedActualSummary } : {},
         process: stage.process,
         workOrder: stage.workOrder,
@@ -18428,7 +18450,7 @@ function detectCpmDownstreamMachineSync(seed, result, snapshot, nowSerial = fact
             resourceId: resource.id,
             resourceName: resource.name,
             ...plannedPreviousResourceId ? { previousResourceId: plannedPreviousResourceId } : {},
-            actualResourceId,
+            ...attribution,
             ...queuedActualSummary ? { actualMachineSummary: queuedActualSummary } : {},
             wipLotId: directCandidateLot.id,
             workOrder: stage.workOrder,
@@ -18449,7 +18471,7 @@ function detectCpmDownstreamMachineSync(seed, result, snapshot, nowSerial = fact
         }
       }
     }
-    if (stage.opStatus !== 10) continue;
+    if (stage.opStatus !== 10 || sharedSignal && !sharedStarts.has(stage)) continue;
     if (strictlyNewerPeer) continue;
     if (!resource.active || resource.defaultShifts <= 0) continue;
     if (claimedIdleResources.has(resource.id)) continue;
@@ -18506,7 +18528,7 @@ function detectCpmDownstreamMachineSync(seed, result, snapshot, nowSerial = fact
       resourceId: resource.id,
       resourceName: resource.name,
       ...startPreviousResourceId ? { previousResourceId: startPreviousResourceId } : {},
-      actualResourceId,
+      ...attribution,
       ...startActualSummary ? { actualMachineSummary: startActualSummary } : {},
       wipLotId: queuedLot.id,
       workOrder: stage.workOrder,
