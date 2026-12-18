@@ -40,7 +40,7 @@
     "lib/shared-charge.ts": "e369b799ed68f51e92da4081473440c9f3431d73b90c8959416828b72fb1a3c6",
     "lib/turning-queue-identity.ts": "06cc830a3abb833ee14f2b0a5f47abd097af19865629040d4a26137fd19b8345",
     "lib/weekly-plan-status.ts": "6bb2a06513ff6100f55fd898197eff4141575216b66cdc4657d99bacc672b54c",
-    "lib/wip-ledger.ts": "bc5c3baed0d116c758a78e8bbfcfd2ef1440ce311ee157dbe26d0d9cc8c1de50",
+    "lib/wip-ledger.ts": "cac246e456f415c6e5a579d359df698b16d4f9f5996c1c3ce55eab5e883f0b80",
     "scripts/delivery-runtime.ts": "4df6116858cd2f86a2f47bf5ae66cb6b81af14fe513d22b228934afe2fb190d5"
   }
 }

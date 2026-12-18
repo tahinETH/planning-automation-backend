@@ -287,10 +287,12 @@ def test_daily_delivery_plan_preview_and_export(saved, client):
 
 
 def test_shipment_evidence_without_turning_queue_includes_conflicting_owners(monkeypatch):
-    order = {"uretimNo": "W1", "product": "P", "warehouse145hStatus": "read",
+    order = {"uretimNo": "W1", "product": "P", "orderStatus": 10, "warehouse145hStatus": "read",
              "warehouse145hDocuments": [{"lineId": "L1", "quantity": 949}],
-             "stages": [{"workCenterCode": "290", "goodQty": 951, "machineOutputs": ["private"]},
-                        {"workCenterCode": "040", "goodQty": 981}]}
+             "stages": [{"workCenterCode": "010", "goodQty": 1000, "scrapQty": 0, "machineOutputs": ["secret"]},
+                        {"workCenterCode": "290", "goodQty": 951, "machineOutputs": ["private"]},
+                        {"workCenterCode": "040", "goodQty": 981, "scrapQty": 2, "totalProducedQty": 983,
+                         "lastRunAt": "2026-12-16T10:00:00+03:00", "machineOutputs": ["private"]}]}
     snapshot = {"area": "torna", "capturedAt": "2026-12-16T12:00:00+03:00",
                 "workOrders": [order, {**order, "uretimNo": "W2"}, {"uretimNo": "W3"}]}
     monkeypatch.setattr(reports, "is_environment_allowed", lambda config: True)
@@ -298,6 +300,98 @@ def test_shipment_evidence_without_turning_queue_includes_conflicting_owners(mon
     seed = {"wipLots": [{"stage": "on-hold", "workOrder": "W1"}]}
     rows = reports._turning_snapshot(seed)["workOrders"]
     assert [r["uretimNo"] for r in rows] == ["W1", "W2"]
-    assert rows[0]["stages"] == [{"workCenterCode": "290", "goodQty": 951}]
+    assert rows[0]["orderStatus"] == 10
+    assert rows[0]["stages"] == [
+        {"workCenterCode": "290", "goodQty": 951},
+        {"workCenterCode": "040", "goodQty": 981, "scrapQty": 2, "totalProducedQty": 983,
+         "lastRunAt": "2026-12-16T10:00:00+03:00"},
+    ]
     assert rows[0]["warehouse145hDocuments"] == order["warehouse145hDocuments"]
     assert reports._turning_snapshot({**seed, "productionArea": "cubuk-filtre"}) is None
+
+
+def test_run_delivery_runtime_closes_drilling_cpm_balance_hold(monkeypatch):
+    tz = ZoneInfo("Europe/Istanbul")
+    now = datetime.now(tz)
+    today = now.date().isoformat()
+    yesterday_serial = (datetime.combine(now.date(), datetime.min.time(), tzinfo=ZoneInfo("UTC")).timestamp() - 86400 - datetime(1899, 12, 30, tzinfo=ZoneInfo("UTC")).timestamp()) / 86400
+    today_serial = yesterday_serial + 1
+    held_lot = {
+        "id": "held-040",
+        "sourceHistoryEntryId": "hist-040",
+        "product": "PART-HOLD",
+        "workOrder": "320-HOLD-040",
+        "family": "piston",
+        "originalQuantity": 1,
+        "availableQuantity": 1,
+        "deliveredQuantity": 0,
+        "scrappedQuantity": 0,
+        "readyAt": yesterday_serial,
+        "stage": "on-hold",
+        "cpmBalanceReview": True,
+        "heldFromStage": "drilling-queue",
+        "heldNextProcess": "drilling",
+        "completedSteps": [{"process": "turning", "resourceId": "C-01", "resourceName": "Torna 1",
+                            "start": yesterday_serial - 1, "end": yesterday_serial, "quantity": 1995,
+                            "recordedAt": "2026-12-15T10:00:00Z"}],
+        "createdAt": "2026-12-15T10:00:00Z",
+        "updatedAt": "2026-12-16T10:00:00Z",
+    }
+    child_lot = {
+        "id": "child-040",
+        "sourceHistoryEntryId": "hist-040",
+        "parentLotId": "held-040",
+        "product": "PART-HOLD",
+        "workOrder": "320-HOLD-040",
+        "family": "piston",
+        "originalQuantity": 1993,
+        "availableQuantity": 1993,
+        "deliveredQuantity": 0,
+        "scrappedQuantity": 0,
+        "readyAt": today_serial,
+        "stage": "delivery-ready",
+        "completedSteps": [
+            held_lot["completedSteps"][0],
+            {"process": "drilling", "resourceId": "D-01", "resourceName": "Delme 1",
+             "start": yesterday_serial, "end": today_serial, "quantity": 1993,
+             "recordedAt": "2026-12-16T10:00:00Z"},
+        ],
+        "createdAt": "2026-12-16T10:00:00Z",
+        "updatedAt": "2026-12-16T10:00:00Z",
+    }
+    seed = {
+        "productionArea": "torna",
+        "orders": [],
+        "products": [],
+        "preferences": [],
+        "machines": [],
+        "manualBatches": [],
+        "productionHistory": [{
+            "id": "hist-040", "machineId": "C-01", "machineName": "Torna 1",
+            "workOrder": "320-HOLD-040", "product": "PART-HOLD",
+            "originalQuantity": 1995, "completedQuantity": 1994,
+            "start": yesterday_serial - 1, "plannedEnd": yesterday_serial, "completedAt": yesterday_serial,
+            "archivedAt": "2026-12-15T10:00:00Z", "process": "turning",
+            "inventoryStatus": "semi-finished", "statusChangedAt": "2026-12-16T10:00:00Z",
+        }],
+        "wipLots": [held_lot, child_lot],
+    }
+    snapshot = {
+        "area": "torna",
+        "capturedAt": now.isoformat(),
+        "workOrders": [{
+            "uretimNo": "320-HOLD-040",
+            "product": "PART-HOLD",
+            "orderStatus": 10,
+            "currentStage": "deburring-queue",
+            "stages": [{"workCenterCode": "040", "goodQty": 1993, "scrapQty": 1,
+                        "totalProducedQty": 1994, "lastRunAt": "2026-12-16T09:00:00+03:00",
+                        "machineOutputs": ["omitted"]}],
+        }],
+    }
+    monkeypatch.setattr(reports, "is_environment_allowed", lambda config: True)
+    monkeypatch.setattr(reports, "get_latest_snapshot", lambda config, area: {"snapshot": snapshot})
+    report, _ = reports.run_delivery_runtime(seed, {"startDate": today, "endDate": today}, today)
+    assert report["complete"] is True
+    assert report["undatedQuantity"] == 0
+    assert report["total"] == 1993

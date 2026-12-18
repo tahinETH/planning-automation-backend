@@ -11798,8 +11798,20 @@ function applyHistoryStatusToWip(seed, entry, nextStatus, occurredAt, recordedAt
   if (entry.inventoryStatus === "scrapped" && nextStatus === "voided") return;
   const recordedAt = isoNow(recordedAtValue);
   if (nextStatus === "delivered") consumeLots(seed, lots, entry.completedQuantity, "delivered", occurredAt, recordedAt);
-  else if (nextStatus === "scrapped" || nextStatus === "voided") consumeLots(seed, lots, entry.completedQuantity, "scrapped", occurredAt, recordedAt);
-  else if (nextStatus === "semi-finished") {
+  else if (nextStatus === "scrapped" || nextStatus === "voided") {
+    const openAvailable = lots.filter((lot) => lot.availableQuantity > 0 && !terminalStages.has(lot.stage)).reduce((sum, lot) => sum + lot.availableQuantity, 0);
+    if (nextStatus === "voided") {
+      if (openAvailable === 0) return;
+      const directOwned = lots.some((lot) => lot.sourceHistoryEntryId === entry.id);
+      const quantityToVoid = directOwned ? openAvailable : Math.min(entry.completedQuantity, openAvailable);
+      if (quantityToVoid <= 0) return;
+      consumeLots(seed, lots, quantityToVoid, "scrapped", occurredAt, recordedAt);
+    } else {
+      const accountedLossOrDelivery = lots.reduce((sum, lot) => sum + lot.scrappedQuantity + lot.deliveredQuantity, 0);
+      const quantityToScrap = openAvailable > 0 && openAvailable < entry.completedQuantity && openAvailable + accountedLossOrDelivery >= entry.completedQuantity ? openAvailable : entry.completedQuantity;
+      consumeLots(seed, lots, quantityToScrap, "scrapped", occurredAt, recordedAt);
+    }
+  } else if (nextStatus === "semi-finished") {
     const fromScrap = entry.inventoryStatus === "scrapped";
     const balance = (lot) => fromScrap ? lot.scrappedQuantity : lot.deliveredQuantity;
     const restorable = lots.filter((lot) => balance(lot) > 0);
@@ -11830,24 +11842,61 @@ function syncWipWithHistoryEdit(seed, entry, actualQuantity, completedAt, record
   const lots = relatedLots(seed, entry);
   if (!lots.length) return;
   const open = lots.filter((lot2) => lot2.availableQuantity > 0 && !terminalStages.has(lot2.stage));
+  const priorAvailable = open.reduce((sum, lot2) => sum + lot2.availableQuantity, 0);
+  if (actualQuantity === entry.completedQuantity && actualQuantity > priorAvailable) {
+    throw new Error("A\xE7\u0131k adet yetersiz. G\xFCncel miktar\u0131 kontrol edin.");
+  }
+  const baselineQuantity = open.length > 0 ? priorAvailable : entry.completedQuantity;
   const sameDate = Math.floor(completedAt) === Math.floor(entry.completedAt);
-  const delta = actualQuantity - entry.completedQuantity;
+  const delta = actualQuantity - baselineQuantity;
   if (!delta && sameDate) return;
   if (entry.inventoryStatus !== "semi-finished") throw new Error("Teslim edilmi\u015F miktar\u0131 teslimat d\xFCzenleme penceresinden de\u011Fi\u015Ftirin.");
   if (open.length !== 1 && !correctionLotId) throw new Error("Bu kay\u0131t birden fazla a\xE7\u0131k \u015Farja b\xF6l\xFCnm\xFC\u015F. Adet fark\u0131n\u0131n uygulanaca\u011F\u0131 \u015Farj\u0131 se\xE7in.");
   const lot = correctionLotId ? open.find((item) => item.id === correctionLotId) : open[0];
   if (!lot) throw new Error("Se\xE7ilen \u015Farj art\u0131k a\xE7\u0131k de\u011Fil. G\xFCncel kayd\u0131 yeniden se\xE7in.");
-  if (lot.availableQuantity + delta <= 0) throw new Error("Yeni adet teslim / \u0131skarta miktar\u0131ndan b\xFCy\xFCk olmal\u0131d\u0131r. Tamam\u0131n\u0131 kald\u0131rmak i\xE7in \u0131skarta i\u015Flemini kullan\u0131n.");
+  const removingSplitLot = open.length > 1 && Boolean(correctionLotId) && priorAvailable + delta > 0 && lot.availableQuantity + delta === 0;
+  if (removingSplitLot && (seed.processCurrentJobs ?? []).some((job) => job.wipLotId === lot.id)) {
+    throw new Error("Bu par\xE7a \u015Fu anda bir i\u015F merkezinde aktif \xE7al\u0131\u015F\u0131yor. \xD6nce aktif i\u015Fi tamamlay\u0131n veya kald\u0131r\u0131n.");
+  }
+  if (!removingSplitLot && lot.availableQuantity + delta <= 0) throw new Error("Yeni adet teslim / \u0131skarta miktar\u0131ndan b\xFCy\xFCk olmal\u0131d\u0131r. Tamam\u0131n\u0131 kald\u0131rmak i\xE7in \u0131skarta i\u015Flemini kullan\u0131n.");
   if (!sameDate && (lots.length !== 1 || lot.completedSteps.length !== 1 || lot.deliveredQuantity || lot.scrappedQuantity)) throw new Error("Sonraki prosese ge\xE7mi\u015F \u015Farj\u0131n Torna tarihi de\u011Fi\u015Ftirilemez; adet ayr\u0131 olarak d\xFCzeltilebilir.");
   const changedAt = isoNow(recordedAtValue);
+  const fromStage = lot.stage;
+  const removedQuantity = Math.abs(delta);
   lot.originalQuantity += delta;
   lot.availableQuantity += delta;
-  if (lot.completedSteps.length === 1 && !lot.deliveredQuantity && !lot.scrappedQuantity) {
+  if (removingSplitLot) {
+    delete lot.cpmBalanceReview;
+    delete lot.heldFromStage;
+    delete lot.heldNextProcess;
+    delete lot.nextProcess;
+    if (seed.processOperationOverrides?.length) {
+      seed.processOperationOverrides = seed.processOperationOverrides.filter((override) => override.batchId !== lot.id);
+    }
+    if (lot.deliveredQuantity === 0 && lot.scrappedQuantity === 0) {
+      for (const child of seed.wipLots ?? []) {
+        if (child.parentLotId === lot.id) {
+          if (lot.parentLotId) child.parentLotId = lot.parentLotId;
+          else delete child.parentLotId;
+        }
+      }
+    }
+    lot.stage = lot.deliveredQuantity > 0 && lot.scrappedQuantity === 0 ? "delivered" : "scrapped";
+  } else if (lot.completedSteps.length === 1 && !lot.deliveredQuantity && !lot.scrappedQuantity) {
     lot.completedSteps[0] = { ...lot.completedSteps[0], end: sameDate ? entry.completedAt : completedAt, quantity: lot.originalQuantity };
     if (!sameDate) lot.readyAt = addWipWaitWorkdays(seed, completedAt, processWaitWorkdays(seed, "turning"));
   }
   lot.updatedAt = changedAt;
-  appendMovement(seed, { lotId: lot.id, kind: "quantity-corrected", quantity: Math.abs(delta), fromStage: lot.stage, toStage: lot.stage, occurredAt: completedAt, recordedAt: changedAt, note: `Fiili adet ${entry.completedQuantity} \u2192 ${actualQuantity} olarak d\xFCzeltildi; ge\xE7mi\u015F proses kay\u0131tlar\u0131 korundu.` });
+  appendMovement(seed, {
+    lotId: lot.id,
+    kind: "quantity-corrected",
+    quantity: removedQuantity,
+    fromStage,
+    toStage: lot.stage,
+    occurredAt: completedAt,
+    recordedAt: changedAt,
+    note: removingSplitLot ? `B\xF6l\xFCnm\xFC\u015F par\xE7adaki ${removedQuantity} adet kald\u0131r\u0131ld\u0131; ayn\u0131 \u015Farjdaki di\u011Fer aktif \xFCretimler korundu.` : `Fiili adet ${baselineQuantity} \u2192 ${actualQuantity} olarak d\xFCzeltildi; ge\xE7mi\u015F proses kay\u0131tlar\u0131 korundu.`
+  });
 }
 function restoreCpmGkmInput(seed, lot, gross, occurredAt) {
   const difference = gross - lot.availableQuantity;
@@ -13847,11 +13896,24 @@ function correctArchiveRecord(seed, result, entryId, quantity, completedAt, deli
     next.entry.statusChangedAt = (/* @__PURE__ */ new Date()).toISOString();
     next.entry.statusChangeReason = `Teslimat d\xFCzeltmesi: ${source.completedQuantity} \u2192 ${quantity} adet; ${source.deliveredAtTime || source.deliveredAt} \u2192 ${deliveryValue.value}${dayOnly ? " \xB7 Saat bilinmiyor" : ""}`;
   } else {
+    const beforeAvailable = new Map(
+      productionHistoryLots(next.seed, source).map((lot) => [lot.id, lot.availableQuantity])
+    );
     syncWipWithHistoryEdit(next.seed, source, quantity, actualAt, void 0, correctionLotId);
-    const delta = quantity - source.completedQuantity;
-    if (delta) {
-      const ids = new Set(productionHistoryLots(next.seed, next.entry).filter((lot) => lot.availableQuantity > 0 && lot.availableQuantity !== seed.wipLots?.find((item) => item.id === lot.id)?.availableQuantity).map((lot) => lot.id));
-      for (const job of next.seed.processCurrentJobs ?? []) if (ids.has(job.wipLotId)) updateProcessCurrentJob(next.seed, job.resourceId, { originalQuantity: job.originalQuantity + delta, remainingQuantity: job.remainingQuantity + delta, remainingAsOf: job.remainingAsOf ?? job.start });
+    for (const lot of productionHistoryLots(next.seed, next.entry)) {
+      const prior = beforeAvailable.get(lot.id);
+      const lotDelta = prior === void 0 ? 0 : lot.availableQuantity - prior;
+      if (lot.availableQuantity > 0 && lotDelta !== 0) {
+        for (const job of next.seed.processCurrentJobs ?? []) {
+          if (job.wipLotId === lot.id) {
+            updateProcessCurrentJob(next.seed, job.resourceId, {
+              originalQuantity: job.originalQuantity + lotDelta,
+              remainingQuantity: job.remainingQuantity + lotDelta,
+              remainingAsOf: job.remainingAsOf ?? job.start
+            });
+          }
+        }
+      }
     }
   }
   next.seed.lastAutomaticPlan = void 0;
@@ -16423,12 +16485,27 @@ function detectCpmTurningLifecycle(seed, result, snapshot, _nowSerial = factoryN
     claimedMachines.add(cpmMachine.id);
     claimedWorkOrders.add(woKey);
   }
+  const isCpmAutoCleanupVoid = (entry) => (entry.statusChangeReason ?? "").startsWith("Eski CPM d\xFCzeltme kayd\u0131 temizlendi");
+  const userVoidedByWo = /* @__PURE__ */ new Map();
   const historyGroups = /* @__PURE__ */ new Map();
   for (const entry of seed.productionHistory ?? []) {
-    if (entry.process !== "turning" || entry.inventoryStatus === "voided") continue;
+    if (entry.process !== "turning") continue;
     const wo = (entry.workOrder ?? "").trim();
     if (!wo || !wo.startsWith("320-")) continue;
     const woKey = wo.toUpperCase();
+    if (entry.inventoryStatus === "voided") {
+      if (!isCpmAutoCleanupVoid(entry)) {
+        for (const ts of [entry.voidedAt, entry.statusChangedAt, entry.archivedAt]) {
+          if (!ts) continue;
+          const ms = Date.parse(ts);
+          if (Number.isFinite(ms)) {
+            const prev = userVoidedByWo.get(woKey);
+            if (prev === void 0 || ms > prev) userVoidedByWo.set(woKey, ms);
+          }
+        }
+      }
+      continue;
+    }
     const list = historyGroups.get(woKey) ?? [];
     list.push(entry);
     historyGroups.set(woKey, list);
@@ -16496,9 +16573,14 @@ function detectCpmTurningLifecycle(seed, result, snapshot, _nowSerial = factoryN
         }
       }
     }
+    const latestUserVoidedMs = userVoidedByWo.get(woKey);
+    const hasNewerRunAfterUserVoid = latestUserVoidedMs === void 0 || Number.isFinite(lastRunMs) && lastRunMs > latestUserVoidedMs;
+    if (!hasNewerRunAfterUserVoid && entries.every((entry) => entry.inventoryStatus === "scrapped")) {
+      continue;
+    }
     const lastRunNewerThanArchive = Number.isFinite(lastRunMs) && Number.isFinite(latestArchiveMs) && lastRunMs > latestArchiveMs;
     const lastRunNewerThanArchiveForAdjust = Number.isFinite(lastRunMs) && Number.isFinite(latestArchiveMsForAdjust) && lastRunMs >= latestArchiveMsForAdjust;
-    const hasStrictlyNewerProductionAfterArchive = cpmGoodQty > archived.goodTotal && lastRunWithin30Days && lastRunNewerThanArchive;
+    const hasStrictlyNewerProductionAfterArchive = cpmGoodQty > archived.goodTotal && lastRunWithin30Days && lastRunNewerThanArchive && hasNewerRunAfterUserVoid;
     const isReopenedInCpm = !isMachinePassive(machine) && opReopened && cpmTargetQty > 0 && cpmGoodQty < cpmTargetQty && hasStrictlyNewerProductionAfterArchive;
     const machineIdle = !machine.currentJob?.product || machine.currentJob.quantity <= 0;
     const machineCompatible = !machineIdle && !(machine.currentJob.workOrder ?? "").trim() && machine.currentJob.product.trim().toUpperCase() === primaryEntry.product.trim().toUpperCase() && !machine.currentJob.sharedCharge && machine.currentJob.cpmProvenance?.source !== "manual";
@@ -16523,7 +16605,7 @@ function detectCpmTurningLifecycle(seed, result, snapshot, _nowSerial = factoryN
       claimedWorkOrders.add(woKey);
       continue;
     }
-    if (isMachinePassive(machine) || !lastRunWithin30Days || !lastRunNewerThanArchiveForAdjust || !hasRecentArchiveEntry) {
+    if (isMachinePassive(machine) || !lastRunWithin30Days || !lastRunNewerThanArchiveForAdjust || !hasNewerRunAfterUserVoid || !hasRecentArchiveEntry) {
       continue;
     }
     const goodEntryIds = new Set(archived.goodEntries.map((e) => e.id));
@@ -19124,7 +19206,8 @@ function reconcileCpmHeldOutput(seed, snapshot, nowSerial) {
     const input = child.completedSteps[first - 1];
     const before = input.process === "turning" ? "010" : cpmProcessCode(input.process);
     const previous = order.stages.filter((s) => s.workCenterCode === before);
-    if (!before || previous.length !== 1 || previous[0].goodQty !== input.quantity || input.quantity !== child.availableQuantity + hold.originalQuantity) continue;
+    const previousGoodMatches = input.process === "turning" ? typeof previous[0]?.goodQty === "number" && Number.isSafeInteger(previous[0].goodQty) && previous[0].goodQty >= input.quantity : previous[0]?.goodQty === input.quantity;
+    if (!before || previous.length !== 1 || !previousGoodMatches || input.quantity !== child.availableQuantity + hold.originalQuantity) continue;
     const corrections = [];
     let available = input.quantity;
     let extraScrap = 0;

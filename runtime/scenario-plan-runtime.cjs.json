@@ -44,7 +44,7 @@
     "lib/turning-queue-identity.ts": "06cc830a3abb833ee14f2b0a5f47abd097af19865629040d4a26137fd19b8345",
     "lib/weekly-demand.ts": "88606a237c5b5aec674d7986db7b9b0de68ea6c77553f485b03669fc17b78188",
     "lib/weekly-plan-status.ts": "6bb2a06513ff6100f55fd898197eff4141575216b66cdc4657d99bacc672b54c",
-    "lib/wip-ledger.ts": "bc5c3baed0d116c758a78e8bbfcfd2ef1440ce311ee157dbe26d0d9cc8c1de50",
+    "lib/wip-ledger.ts": "cac246e456f415c6e5a579d359df698b16d4f9f5996c1c3ce55eab5e883f0b80",
     "scripts/scenario-plan-runtime.ts": "65bb9979a36354c1fbb51a00a0c3e7fcc4c5a79c7db8fca02107f6d7793deaf9"
   }
 }

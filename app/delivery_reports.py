@@ -51,7 +51,7 @@ def _turning_snapshot(seed: dict) -> dict | None:
         raise DeliveryReportError("CPM verisi okunamadı. Teslimat önizlemesini yenileyin.", 503) from exc
     if not snapshot or snapshot.get("area") != "torna":
         return None
-    fields = ("uretimNo", "product", "currentStage", "turningProducedQty", "turningGoodQty",
+    fields = ("uretimNo", "product", "orderStatus", "currentStage", "turningProducedQty", "turningGoodQty",
               "turningTotalProducedQty", "turningScrapQty", "turningLastRunAt")
     # Include conflicting document owners even outside the plan. Omit unrelated CPM details.
     def number(w):
@@ -70,8 +70,12 @@ def _turning_snapshot(seed: dict) -> dict | None:
         if number(w) in balances or related:
             for key in ("warehouse145hDocuments", "warehouse145hStatus", "otherStockMovements"):
                 row[key] = w.get(key)
-            row["stages"] = [{"workCenterCode": "290", "goodQty": stage.get("goodQty")}
-                             for stage in w.get("stages") or [] if stage.get("workCenterCode") == "290"]
+            stage_fields = ("workCenterCode", "goodQty", "scrapQty", "totalProducedQty", "lastRunAt")
+            row["stages"] = [
+                {k: stage.get(k) for k in stage_fields if k == "workCenterCode" or stage.get(k) is not None}
+                for stage in w.get("stages") or []
+                if stage.get("workCenterCode") in ("040", "060", "290")
+            ]
         selected.append(row)
     return {"area": "torna", "capturedAt": snapshot["capturedAt"], "workOrders": selected}
 

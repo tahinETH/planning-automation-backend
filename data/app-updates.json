@@ -1,5 +1,29 @@
 [
   {
+    "id": "2026-12-18-piston-teslimat-plani-blokeler",
+    "title": "Piston teslimat planında doğrulanan adetler",
+    "created_at": "2026-12-18T10:45:02Z",
+    "bullets": [
+      "Teslimat planını indir ekranında, sonraki işlemlerde üretildiği doğrulanan adetler hesaba katılır. İzin verilen sınırı aşan farklar için blokeyi gözden geçirmeniz gerekir."
+    ]
+  },
+  {
+    "id": "2026-12-18-yalniz-blokeli-adedi-sil",
+    "title": "Yalnızca blokeli adedi silebilirsiniz",
+    "created_at": "2026-12-18T10:45:01Z",
+    "bullets": [
+      "Şarj Yolculuğu ekranındaki Blokeli adedi sil seçeneğiyle aynı şarjın diğer parçalarını koruyabilirsiniz. Üretim arşivi ekranında Kaydı sil seçeneğinden de yalnızca blokeli adedi silebilirsiniz."
+    ]
+  },
+  {
+    "id": "2026-12-18-arsiv-silme-ve-teslimat-blokaj-kontrolu",
+    "title": "Üretim arşivinde kalan adetle işlem yapılabilir",
+    "created_at": "2026-12-18T10:45:00Z",
+    "bullets": [
+      "Üretim arşivi → Yarı mamuller ekranında Kaydı sil, sonraki işlemlerde ıskartaya ayrılan parçaları tekrar düşmeden kalan adedi siler. Adet / Teslimat ve Teslim / parçala pencereleri de kalan adedi gösterir."
+    ]
+  },
+  {
     "id": "2026-12-17-piston-mevcut-isler",
     "title": "Çapak alma ve GKM’de mevcut işler",
     "created_at": "2026-12-17T19:37:17Z",
