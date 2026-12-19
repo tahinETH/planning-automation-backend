@@ -1,5 +1,47 @@
 [
   {
+    "id": "2026-12-19-genel-bakis-sade",
+    "title": "Genel Bakış yeniden düzenlendi",
+    "created_at": "2026-12-19T13:08:38Z",
+    "bullets": [
+      "Piston ve Çubuk Filtre Genel Bakış ekranında Plan özeti ve dört temel sayı tek bir üst bantta toplandı. Proses sekmeleri daha okunur hale getirildi; seçili operasyonun iş ve adet toplamları sekmede kalır.",
+      "Arama ve Tümü / Aktif / Planı olan filtreleri araç çubuğunda, Saha planı düğmesi sağda yer alır. Genel plan tablolarının mevcut renkleri ve yapısı korunur.",
+      "Plan kontrolü sayfanın altında sade sayım rozetleriyle kalır. Plan hesapları, sekmeler, filtreler ve Excel saha planı kapsamı değişmedi."
+    ]
+  },
+  {
+    "id": "2026-12-19-stok-asama-sekmeleri",
+    "title": "Stok aşamaları sekmelere ayrıldı",
+    "created_at": "2026-12-19T12:28:24Z",
+    "bullets": [
+      "Piston ve Çubuk Filtre Stoklar ekranında aşamalar yatay sekmelerden seçilir. Aynı anda yalnız seçili aşamanın tablosu gösterilir.",
+      "Stok düzenleme paneli seçili aşamayla açılır. Sekme değiştirirken arama, filtreler ve girilen stok değerleri korunur. Düğmeler ve giriş alanları sadeleştirildi. Stok hesapları değişmedi."
+    ]
+  },
+  {
+    "id": "2026-12-19-planlama-sade-gorunum",
+    "title": "Planlama ekranında daha sade görünüm",
+    "created_at": "2026-12-19T11:44:56Z",
+    "bullets": [
+      "Planlama ekranında temel teslimat ve açık miktarları önde gösterilir. Sipariş, tezgah ve iş yükü ayrıntılarını Plan özeti ve proses yükü bölümlerinden açabilirsiniz.",
+      "Seçili termin Planlama başlığında kısa satırda görünür. Tüm terminler ile haftaların ayrıntılarına ulaşabilirsiniz. Şarj çubukları kısa görünür; üzerine gelince veya şarjı seçince diğer bilgiler açılır.",
+      "Gantt üzerindeki Tam ekran düğmesi çizelgeyi genişletir ve termin satırını gizler. Tam ekrandan çık veya Esc ile normal görünüme dönebilirsiniz.",
+      "Gantt araması solda, tarih kontrolleri ve plan işlemleriyle birlikte proses sekmelerinin üstündedir. Dar ekranda alt satıra geçer.",
+      "Görünen gün sayısı Planı sığdır düğmesinin sağında görünür."
+    ]
+  },
+  {
+    "id": "2026-12-19-akis-ayarlari-sade",
+    "title": "Akış ayarları sadeleştirildi",
+    "created_at": "2026-12-19T11:56:01Z",
+    "bullets": [
+      "Akış ve bekleme ekranında Piston ve Center Pin kuralları ayrı gruplarda gösterilir. Geçiş, hesap ve süre aynı satırda düzenlenir.",
+      "Kayıtlı kurallar düğmesi geçerli beklemeleri açar. Satırdaki Detay düğmesi ürün grubunu, açıklamayı ve silme seçeneğini gösterir. Değişiklikleri incele ve Ayarları kaydet adımları korunur.",
+      "Çubuk Filtre için Ayarlar → Akış ve bekleme alanı eklendi. Kayıtlı bitiş hedefleri ve beklemeler aynı yerde görülebilir; takvimler mevcut ekranından açılır.",
+      "Proses kartları ve 3D görseller ekran genişliğine göre küçülür. Yer yetmezse tek satırda yatay kaydırılabilir. İş günü varsayılanları düzenleyicisi ekrandan kaldırıldı; kayıtlı kurallar korunur."
+    ]
+  },
+  {
     "id": "2026-12-18-piston-teslimat-plani-blokeler",
     "title": "Piston teslimat planında doğrulanan adetler",
     "created_at": "2026-12-18T10:45:02Z",

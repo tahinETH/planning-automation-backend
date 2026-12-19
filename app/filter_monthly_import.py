@@ -268,6 +268,10 @@ def _has_monthly_table(sheet, values, date_xfs, has_styles):
     return len(_find_monthly_headers(values, cell_styles, date_xfs, has_styles, first_total=first_total, strict=False)) == 1
 
 
+# Downloaded template sheet. Files with the former name SİPARİŞ ŞABLONU still load.
+TEMPLATE_SHEETS = ('uretim talebi sablonu', 'siparis sablonu')
+
+
 def parse_filter_monthly(archive, shared):
     has_styles, date_xfs = _date_style_indices(archive)
     uses_1904 = _workbook_uses_1904(archive)
@@ -277,7 +281,7 @@ def parse_filter_monthly(archive, shared):
         if key in paths: raise OrderImportError('Sayfa adı tekrarlı veya belirsiz.')
         paths[key] = (name, path)
     # A stock-only legacy template is not a monthly source.
-    template = paths.get('siparis sablonu')
+    template = next((paths[key] for key in TEMPLATE_SHEETS if key in paths), None)
     if template:
         template_sheet = ET.fromstring(archive.read(template[1]))
         template_values = _sheet_values(template_sheet, shared)
@@ -296,9 +300,9 @@ def parse_filter_monthly(archive, shared):
         if len(fallback) == 1:
             chosen = fallback[0]
         elif len(fallback) > 1:
-            raise OrderImportError('Aylık müşteri dosyasında birden fazla Ocak–Aralık tablosu bulundu; sayfa adını SİPARİŞ ŞABLONU yapın.')
+            raise OrderImportError('Aylık müşteri dosyasında birden fazla Ocak–Aralık tablosu bulundu; sayfa adını Üretim Talebi Şablonu yapın.')
     if not chosen:
-        raise OrderImportError('Aylık müşteri dosyasında SİPARİŞ ŞABLONU, SİPARİŞ veya Çalışma Günler sayfası bulunamadı.')
+        raise OrderImportError('Aylık müşteri dosyasında Üretim Talebi Şablonu, SİPARİŞ veya Çalışma Günler sayfası bulunamadı.')
     name, path = chosen
     sheet = ET.fromstring(archive.read(path))
     values = _sheet_values(sheet, shared)
@@ -374,8 +378,9 @@ def parse_filter_monthly(archive, shared):
             'kind': 'internal' if key in RULES else 'external', 'sourceRow': labels[key],
             'quantities': amounts, 'rule': rule, 'inputs': inputs})
     result = {'format': 'filter-monthly', 'sheetName': name, 'sourceKind': 'upload', 'year': year, 'months': months, 'workingDays': days, 'rows': rows}
-    if 'siparis sablonu' in paths:
-        stock_name, stock_path = paths['siparis sablonu']
+    stock_source = next((paths[key] for key in TEMPLATE_SHEETS if key in paths), None)
+    if stock_source:
+        stock_name, stock_path = stock_source
         stock_sheet = ET.fromstring(archive.read(stock_path))
         stock_values = _sheet_values(stock_sheet, shared)
         uncached = {cell.attrib.get('r') for cell in stock_sheet.iter(f'{{{MAIN_NS}}}c')
@@ -437,7 +442,7 @@ def build_filter_monthly_template(year, reference_date: date | None = None):
             raise OrderImportError('Sipariş yılı 2000–2100 arasında olmalıdır.')
     workbook = Workbook()
     sheet = workbook.active
-    sheet.title = 'SİPARİŞ ŞABLONU'
+    sheet.title = 'Üretim Talebi Şablonu'
     thin = Side(style='thin', color='000000')
     grid_border = Border(left=thin, right=thin, top=thin, bottom=thin)
 

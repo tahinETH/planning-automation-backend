@@ -24,6 +24,7 @@ from typing import Any, Iterator
 from .config import settings
 from .planning_delta import apply_delta, build_delta, state_hash
 from .production_area import area_database_path, production_area, validate_seed_area
+from .shared_holidays import HolidayLink, begin_linked, changes_holidays, link_areas, publish_holidays, same_holidays, stored_holidays
 
 
 def now_iso() -> str:
@@ -69,8 +70,8 @@ def _audit_changes(before, after):
     return result
 
 
-def _insert_planning_audit(db, audit):
-    db.execute("INSERT INTO planning_write_audit(id,created_at,metadata_json) VALUES(?,?,?)",
+def _insert_planning_audit(db, audit, schema="main"):
+    db.execute(f"INSERT INTO {schema}.planning_write_audit(id,created_at,metadata_json) VALUES(?,?,?)",
                (str(uuid.uuid4()), now_iso(), json.dumps(audit, ensure_ascii=False)))
 
 
@@ -327,6 +328,10 @@ def init_database() -> None:
 
     from .collaboration import init_collaboration
     with connection() as db:
+        if production_area.get() == "torna":
+            db.execute("""CREATE TABLE IF NOT EXISTS shared_holidays (
+                id TEXT PRIMARY KEY CHECK(id='default'), holidays_json TEXT NOT NULL, updated_at TEXT NOT NULL,
+                updated_by_id TEXT NOT NULL DEFAULT '', updated_by_name TEXT NOT NULL DEFAULT '')""")
         init_collaboration(db)
         from .handover import init_handover
         init_handover(db)
@@ -564,18 +569,19 @@ def _insert_planning_history(
     prefix: str = "planning",
     actor_id: str = "",
     actor_name: str = "",
+    schema: str = "main",
 ) -> dict[str, Any]:
     history_id = f"{prefix}-{uuid.uuid4()}"
     state_hash = hashlib.sha256(serialized_seed.encode("utf-8")).hexdigest()
     db.execute(
-        "INSERT INTO planning_state_history(id,seed_json,state_hash,created_at,created_by_id,created_by_name) VALUES(?,?,?,?,?,?)",
+        f"INSERT INTO {schema}.planning_state_history(id,seed_json,state_hash,created_at,created_by_id,created_by_name) VALUES(?,?,?,?,?,?)",
         (history_id, serialized_seed, state_hash, timestamp, actor_id, actor_name),
     )
     stale = db.execute(
-        "SELECT id FROM planning_state_history ORDER BY created_at DESC LIMIT -1 OFFSET 20"
+        f"SELECT id FROM {schema}.planning_state_history ORDER BY created_at DESC LIMIT -1 OFFSET 20"
     ).fetchall()
     if stale:
-        db.executemany("DELETE FROM planning_state_history WHERE id=?", [(row["id"],) for row in stale])
+        db.executemany(f"DELETE FROM {schema}.planning_state_history WHERE id=?", [(row["id"],) for row in stale])
     return {"id": history_id, "seed": seed, "createdAt": timestamp, "createdBy": {"id": actor_id, "name": actor_name}}
 
 
@@ -695,8 +701,13 @@ def save_planning_state(
     shared_inputs_only: bool = False,
 ) -> dict[str, Any]:
     with (nullcontext(internal_connection) if internal_connection is not None else connection()) as db:
+        holiday_link: HolidayLink | None = None
         if not db.in_transaction:
-            db.execute("BEGIN IMMEDIATE")
+            if identity_resolution is None and changes_holidays(db, seed, delta):
+                holiday_link = link_areas(db)
+                begin_linked(db, holiday_link)
+            else:
+                db.execute("BEGIN IMMEDIATE")
         timestamp = now_iso()
         row = db.execute("SELECT seed_json, updated_at, updated_by_id, updated_by_name FROM planning_state WHERE state_key='default'").fetchone()
         current_seed = _loads(row["seed_json"]) if row else None
@@ -903,6 +914,18 @@ def save_planning_state(
             if mode != "planning" and checked_seed != saved_seed:
                 raise ValueError("Mevcut üretim veya tamamlanmış şarj kuyrukta tekrar bulunuyor. Ortak veriyi yükleyip işlemi yeniden deneyin.")
             saved_seed = checked_seed
+        if current is None and holiday_link:
+            # A new workspace starts with the list that both areas already use.
+            common = stored_holidays(db, holiday_link)
+            if common:
+                saved_seed = {**saved_seed, "holidays": common}
+        if not same_holidays(saved_seed.get("holidays"), (current["seed"] if current else {}).get("holidays")):
+            if holiday_link is None:
+                if internal_connection is None:
+                    # The plan changed between the first read and the lock.
+                    raise PlanningStateConflict(current or {"seed": None, "updatedAt": ""})
+                raise ValueError("Resmi tatiller iki üretim alanında ortaktır. Yalnız Ayarlar → Resmi tatiller bölümünden değiştirin.")
+            publish_holidays(db, holiday_link, saved_seed.get("holidays") or [], timestamp, actor_id, actor_name)
         saved_hash = state_hash(saved_seed)
         correction = build_delta(submitted_seed, saved_seed) if delta is not None else None
         serialized_seed = json.dumps(saved_seed, ensure_ascii=False)
@@ -974,7 +997,8 @@ def replace_planning_state_from_production(
     timestamp = now_iso()
     source_seed = seed
     with connection() as db:
-        db.execute("BEGIN IMMEDIATE")
+        holiday_link = link_areas(db)
+        begin_linked(db, holiday_link)
         local_row = db.execute("SELECT seed_json, updated_at FROM planning_state WHERE state_key='default'").fetchone()
         base_row = db.execute("SELECT seed_json FROM production_sync_baseline WHERE state_key='production'").fetchone()
         local_seed = _loads(local_row["seed_json"]) if local_row else None
@@ -994,6 +1018,8 @@ def replace_planning_state_from_production(
             stale = db.execute("SELECT id FROM production_sync_backup ORDER BY created_at DESC LIMIT -1 OFFSET ?", (PRODUCTION_SYNC_BACKUP_LIMIT,)).fetchall()
             if stale:
                 db.executemany("DELETE FROM production_sync_backup WHERE id=?", [(row["id"],) for row in stale])
+        if not same_holidays(seed.get("holidays"), (local_seed or {}).get("holidays")):
+            publish_holidays(db, holiday_link, seed.get("holidays") or [], timestamp, "system:production-sync", "Üretim senkronizasyonu")
         refreshed_hash = state_hash(seed)
         serialized_seed = json.dumps(seed, ensure_ascii=False)
         db.execute("INSERT INTO production_sync_baseline VALUES('production',?) ON CONFLICT(state_key) DO UPDATE SET seed_json=excluded.seed_json",

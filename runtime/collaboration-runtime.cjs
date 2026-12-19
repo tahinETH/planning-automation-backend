@@ -8499,6 +8499,9 @@ function enumerateFilterMonthlyRange(startDate, endDate, year) {
   }
   return months;
 }
+function filterDemandDayShifts(seed, date) {
+  return machineDayCapacity(seed, { id: "CF-DEMAND", shiftFactor: 2 }, serial(date)).shifts;
+}
 function buildFilterMonthlyOrders(seed, data) {
   if (seed.productionArea !== "cubuk-filtre" || data.format !== "filter-monthly") throw new Error("Ayl\u0131k dosya yaln\u0131z \xC7ubuk Filtre alan\u0131na uygulanabilir.");
   assertFilterMonthlyPlan(data, new Set(seed.products.map((p) => p.product)));
@@ -8569,7 +8572,7 @@ function buildFilterMonthlyOrders(seed, data) {
     for (let day = Math.max(serial(`${month}-01`), serial(data.startDate)); day <= end; day++) {
       const date = iso(day);
       if (exceptions.some((e) => e.date === date)) continue;
-      const weight = machineDayCapacity(seed, { id: "CF-DEMAND", shiftFactor: 2 }, day).shifts;
+      const weight = filterDemandDayShifts(seed, date);
       if (weight > 0) days.push({ date, weight });
     }
     const residual = remaining - assigned, total = days.reduce((s, d) => s + d.weight, 0);

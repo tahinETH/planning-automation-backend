@@ -36,6 +36,7 @@ from .type_requests import router as type_requests_router
 from .parameter_sheet import router as parameter_sheet_router
 from .cpm.config import validate_cpm_pilot_command
 from .cpm.routes import router as cpm_router
+from .shared_holidays import join_area_holidays
 
 
 @asynccontextmanager
@@ -49,6 +50,7 @@ async def lifespan(_: FastAPI):
         finally:
             production_area.reset(token)
         merge_filter_platform_records()
+    join_area_holidays()
     seed_path = getattr(settings, "shipped_app_updates_path", None)
     if seed_path is not None and getattr(settings, "app_env", "").lower() != "test":
         sync_shipped_app_updates(seed_path)

@@ -51,8 +51,10 @@ def test_ravi_wait_settings_use_visible_labels_and_admin_navigation():
     from app.ravi import knowledge
     from app.ravi.tools import ToolSession
     topic = knowledge.for_model(knowledge.read_topic("process-waits"))
-    assert "Bekleme var" in topic["body"]
-    assert "Bekleme süresi (iş günü)" in topic["body"]
+    assert "düzenleyicisi Ayarlar ekranından kaldırılmıştır" in topic["body"]
+    assert "Önceden kayıtlı iş günü kuralları korunur" in topic["body"]
+    assert "Kayıtlı kurallar" in topic["body"]
+    assert not any("Bekleme var" in source for source in topic["userSources"])
     assert "hazır zamanı korunur" in topic["body"]
     assert "sources" not in topic and "implementationNotes" not in topic
     assert "process-waits" not in {item["id"] for item in knowledge.navigation_targets(False)}

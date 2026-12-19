@@ -394,7 +394,7 @@ def test_cf_mi26_template_sheet_is_explicit_source_and_overrides_legacy_source()
 def test_cf_mi27_downloadable_blank_template_round_trips_all_sources_and_derived_rows():
     from app.filter_monthly_import import build_filter_monthly_template
     result=parse_order_xlsx(build_filter_monthly_template(2027),allow_filter_monthly=True)
-    assert result['sheetName']=='SİPARİŞ ŞABLONU'
+    assert result['sheetName']=='Üretim Talebi Şablonu'
     assert result['year']==2027
     assert len(result['rows'])==7
     assert all(row['quantities']==[0]*12 for row in result['rows'])
