@@ -607,6 +607,7 @@ def test_expanded_navigation_targets_enforce_roles_areas_and_click_only():
     from app.production_area import production_area
 
     shared_targets = [
+        "reports", "reports-daily", "reports-materials", "reports-charges", "reports-coverage",
         "plan-run",
         "plan-advice",
         "capacity-drawer",
@@ -1024,3 +1025,12 @@ def test_ravi_response_cap_surfaces_explicit_error_and_logs_metadata_without_lea
     assert "super-secret-or-key" not in messages
     assert secret_prompt not in messages
     assert "Yarım cevap" not in messages
+
+
+def test_reports_context_keeps_overview_selections():
+    from app.ravi.models import BrowserContext
+
+    context = BrowserContext(view="reports", capturedAt="2026-12-19T12:00:00Z",
+                             screens={"reports": {"section": "overview"}, "control": {"activeProcess": "drilling"}})
+    assert context.screens["reports"]["section"] == "overview"
+    assert context.screens["control"]["activeProcess"] == "drilling"

@@ -1,5 +1,81 @@
 [
   {
+    "id": "2026-12-19-planlama-grafikleri",
+    "title": "Planlama verileri grafiklerle gösteriliyor",
+    "created_at": "2026-12-19T16:24:04Z",
+    "bullets": [
+      "Stoklar, Hammadde Tüketim Tablosu ve Senaryolar ekranlarında mevcut sayıları grafiklerle karşılaştırın.",
+      "Raporlar bölümünde teslimat sütunlarını, sipariş karşılama durumunu, günlük üretim kayıtlarını ve bekleyen şarjları grafiklerde görün.",
+      "Grafikler mevcut tabloları ve indirme işlemlerini korur. Eksik tarih ve eksik hesap bilgileri ayrı gösterilir."
+    ]
+  },
+  {
+    "id": "2026-12-19-taslak-uyarilari",
+    "title": "Taslak uyarıları daha kolay okunur",
+    "created_at": "2026-12-19T14:43:00Z",
+    "bullets": [
+      "Kişisel taslakta salt okunur olan ekranların başlığında kilitli bir etiket görünür. Alt kısımdaki uzun uyarılar kaldırıldı."
+    ]
+  },
+  {
+    "id": "2026-12-19-raporlar-ve-planlama",
+    "title": "Raporlar, ürün tipleri ve toplu taşıma",
+    "created_at": "2026-12-19T14:28:57Z",
+    "bullets": [
+      "Raporlar bölümünde günlük üretim kayıtlarını, hammadde tüketimini ve bekleyen şarjları inceleyin. Tezgah adetlerini ve sipariş karşılama tablosunu ayrı indirin.",
+      "Piston ve Çubuk Filtre tiplerini planlamaya kapatabilirsiniz. Yeni sipariş geldiğinde kapalı tipleri uygulamadan önce inceleyin.",
+      "Bir tezgahı pasif yaparken uygun işleri birlikte taşıyabilirsiniz. Delme sayımları mevcut işte görünür.",
+      "Üretim planlama şablonunda çalışma günleri takvimden gelir. Günleri ve sipariş adetlerini değiştirebilirsiniz. Formül hücreleri korumalıdır.",
+      "Raporlar artık Genel Bakış ile açılır. Teslimat planını Siparişler bölümünden indirin."
+    ]
+  },
+  {
+    "id": "2026-12-19-tablo-satirlari-ve-tavsiye-filtresi",
+    "title": "Tablolar satır renkleriyle daha okunur",
+    "created_at": "2026-12-19T14:09:00Z",
+    "bullets": [
+      "Piston ve Çubuk Filtre'deki Siparişler, Stoklar, CPM Test, Parametreler, Hammadde Bilgileri ve Mesai ve vardiya tablolarında veri satırları beyaz ve açık mavi dönüşümlü gösterilir; uzun kayıtları izlemek kolaylaşır.",
+      "Uyarı, negatif stok, toplam, Pazar ve vardiya istisnası renkleri korunur. Plan tavsiyelerindeki Tavsiye tipi alanı artık tek odak çerçevesi kullanır; seçim çerçevesi etiketi kapatmaz."
+    ]
+  },
+  {
+    "id": "2026-12-19-mavi-planlama-araclari",
+    "title": "Ana düğmeler mavi oldu",
+    "created_at": "2026-12-19T13:59:57Z",
+    "bullets": [
+      "Planı Çalıştır ve diğer ana düğmeler mavi, seçili seçeneklerin zemini açık mavi oldu.",
+      "Planlama araçları menüsünün üst kısmı artık proses sekmelerinin arkasında kalmaz.",
+      "Planlama düğmesi ve yanındaki işlem oku tek bir mavi gruptadır. Plan durumu hemen altında görünür."
+    ]
+  },
+  {
+    "id": "2026-12-19-sarj-son-uc-rakam",
+    "title": "Kodların son üç rakamı daha çok ekranda mavi",
+    "created_at": "2026-12-19T13:52:05Z",
+    "bullets": [
+      "Ürün kodları, şarj numaraları ve iş emirlerinin son üç rakamı Siparişler dahil birçok ekranda mavi görünür. Gantt çubukları düz metin olarak kalır.",
+      "Şarj Yolculuğu’nda üç rakamla arama, ürün kodunun veya iş emrinin son üç rakamına göre sonuç verir."
+    ]
+  },
+  {
+    "id": "2026-12-19-uretim-alani-kartlari",
+    "title": "Üretim alanını resimli kartlardan seçin",
+    "created_at": "2026-12-19T13:49:12Z",
+    "bullets": [
+      "Üretim alanı menüsünde Piston ve Çubuk Filtre için ayrı resimler görünür. Yalnızca erişebildiğiniz alanları görürsünüz.",
+      "Açılır listelerde onay işareti seçili değeri gösterir. Ok tuşlarıyla ilerleyin. Enter ile seçin veya Escape ile listeyi kapatın."
+    ]
+  },
+  {
+    "id": "2026-12-19-kompakt-kontroller",
+    "title": "Düğmeler ve giriş alanları daha kompakt",
+    "created_at": "2026-12-19T13:42:23Z",
+    "bullets": [
+      "Piston ve Çubuk Filtre ekranlarında düğmeler, sekmeler, arama alanları ve form alanları biraz daha kısa hale getirildi. Planı Çalıştır, plan işlemleri oku, sayfa bağlantıları, Saha planı düğmesi, filtreler ve giriş alanları daha az dikey alan kaplar.",
+      "Takvim günleri, Gantt çubukları, vardiya hücreleri ve tablo satırları tarih ve kapasite hizasını korumak için değiştirilmedi. İşlevler, etiketler, hesaplar ve kayıtlı veriler aynı kaldı."
+    ]
+  },
+  {
     "id": "2026-12-19-genel-bakis-sade",
     "title": "Genel Bakış yeniden düzenlendi",
     "created_at": "2026-12-19T13:08:38Z",

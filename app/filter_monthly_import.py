@@ -1,4 +1,5 @@
 """Read the approved monthly customer format without executing workbook code."""
+from calendar import monthrange
 import re
 import unicodedata
 from datetime import date, timedelta
@@ -268,8 +269,8 @@ def _has_monthly_table(sheet, values, date_xfs, has_styles):
     return len(_find_monthly_headers(values, cell_styles, date_xfs, has_styles, first_total=first_total, strict=False)) == 1
 
 
-# Downloaded template sheet. Files with the former name SİPARİŞ ŞABLONU still load.
-TEMPLATE_SHEETS = ('uretim talebi sablonu', 'siparis sablonu')
+TEMPLATE_NAME = 'Üretim planlama şablonu'
+TEMPLATE_SHEETS = ('uretim planlama sablonu', 'uretim talebi sablonu', 'siparis sablonu')
 
 
 def parse_filter_monthly(archive, shared):
@@ -300,9 +301,9 @@ def parse_filter_monthly(archive, shared):
         if len(fallback) == 1:
             chosen = fallback[0]
         elif len(fallback) > 1:
-            raise OrderImportError('Aylık müşteri dosyasında birden fazla Ocak–Aralık tablosu bulundu; sayfa adını Üretim Talebi Şablonu yapın.')
+            raise OrderImportError('Aylık müşteri dosyasında birden fazla Ocak–Aralık tablosu bulundu; sayfa adını Üretim planlama şablonu yapın.')
     if not chosen:
-        raise OrderImportError('Aylık müşteri dosyasında Üretim Talebi Şablonu, SİPARİŞ veya Çalışma Günler sayfası bulunamadı.')
+        raise OrderImportError('Aylık müşteri dosyasında Üretim planlama şablonu, SİPARİŞ veya Çalışma Günler sayfası bulunamadı.')
     name, path = chosen
     sheet = ET.fromstring(archive.read(path))
     values = _sheet_values(sheet, shared)
@@ -427,11 +428,11 @@ def parse_filter_monthly(archive, shared):
     return result
 
 
-def build_filter_monthly_template(year, reference_date: date | None = None):
+def build_filter_monthly_template(year, reference_date: date | None = None, working_days: list[int] | None = None):
     """Build the approved monthly Çubuk Filtre order sheet matching the operational layout."""
     from io import BytesIO
     from openpyxl import Workbook
-    from openpyxl.styles import Alignment, Border, Font, PatternFill, Side
+    from openpyxl.styles import Alignment, Border, Font, PatternFill, Protection, Side
     from openpyxl.utils import get_column_letter
     if type(year) is not int or not 2000 <= year <= 2100:
         raise OrderImportError('Sipariş yılı 2000–2100 arasında olmalıdır.')
@@ -442,7 +443,9 @@ def build_filter_monthly_template(year, reference_date: date | None = None):
             raise OrderImportError('Sipariş yılı 2000–2100 arasında olmalıdır.')
     workbook = Workbook()
     sheet = workbook.active
-    sheet.title = 'Üretim Talebi Şablonu'
+    sheet.title = TEMPLATE_NAME
+    sheet.protection.sheet = True
+    editable = Protection(locked=False)
     thin = Side(style='thin', color='000000')
     grid_border = Border(left=thin, right=thin, top=thin, bottom=thin)
 
@@ -460,14 +463,24 @@ def build_filter_monthly_template(year, reference_date: date | None = None):
 
     # Columns B..M stay aligned to Jan..Dec; each header cell carries an explicit month-year date
     # (built-in mmm-yy) so December-to-January rollover stays seamless in one sheet.
+    if working_days is not None and len(working_days) != 12:
+        raise OrderImportError('Çalışma günü için 12 aylık değer gerekli.')
     for column, month_num in enumerate(range(1, 13), 2):
-        day_cell = sheet.cell(1, column, 0)
-        day_cell.font = Font(size=10, color='595959')
-        day_cell.alignment = Alignment(horizontal='right', vertical='center')
         if reference_date is not None:
             col_year = reference_date.year + 1 if month_num < reference_date.month else reference_date.year
         else:
             col_year = year
+        first_weekday, days_in_month = monthrange(col_year, month_num)
+        if working_days is None:
+            days = sum((first_weekday + day) % 7 != 6 for day in range(days_in_month))
+        else:
+            days = working_days[column - 2]
+            if type(days) is not int or not 0 <= days <= days_in_month:
+                raise OrderImportError('Çalışma günü adedi ayın gün sayısını aşamaz ve negatif olamaz.')
+        day_cell = sheet.cell(1, column, days)
+        day_cell.protection = editable
+        day_cell.font = Font(size=10, color='595959')
+        day_cell.alignment = Alignment(horizontal='right', vertical='center')
         head_cell = sheet.cell(header_row, column, date(col_year, month_num, 1))
         head_cell.number_format = 'mmm-yy'
         head_cell.fill = PatternFill('solid', fgColor='FFFFFF')
@@ -507,6 +520,8 @@ def build_filter_monthly_template(year, reference_date: date | None = None):
             c = get_column_letter(column)
             value = formula_fn(c) if formula_fn else 0
             cell = sheet.cell(row, column, value)
+            if formula_fn is None:
+                cell.protection = editable
             cell.fill = PatternFill('solid', fgColor=bg)
             cell.font = Font(bold=bold_row, color=fg)
             cell.number_format = '#,##0'
@@ -514,6 +529,7 @@ def build_filter_monthly_template(year, reference_date: date | None = None):
             cell.border = grid_border
 
     sheet['A23'] = 'Yeşil: DRS kaynak adetleri. Turuncu: doğrudan ÇF ürünleri. Gri: hesaplanan DRS ürünleri.'
+    sheet['A24'] = 'Day: çalışma günü adedi. Gerekiyorsa bu değerleri düzenleyin.'
     sheet['A23'].font = Font(italic=True, size=9, color='595959')
     sheet.column_dimensions['A'].width = 20
     for column in range(2, 14):

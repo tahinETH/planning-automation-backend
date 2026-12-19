@@ -87,10 +87,12 @@ def remove_unused_product_type(seed, product):
 def preserve_type_retirement(seed, previous):
     """Old clients/backups cannot reactivate a retired type by omitting the flag."""
     seed = deepcopy(seed)
-    retired = {_code(row.get("product")) for row in (previous or {}).get("products", []) if row.get("retired") is True}
+    before = {_code(row.get("product")): row for row in (previous or {}).get("products", [])}
     for row in seed.get("products", []):
-        if "retired" in row and not isinstance(row["retired"], bool):
-            raise ValueError("Tip kullanım durumu doğru veya yanlış olmalıdır.")
-        if "retired" not in row and _code(row.get("product")) in retired:
-            row["retired"] = True
+        prior = before.get(_code(row.get("product")), {})
+        for field in ("retired", "planningInactive"):
+            if field in row and not isinstance(row[field], bool):
+                raise ValueError("Tip kullanım durumu doğru veya yanlış olmalıdır.")
+            if field not in row and prior.get(field) is True:
+                row[field] = True
     return seed

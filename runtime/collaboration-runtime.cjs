@@ -9509,10 +9509,12 @@ function currentJobRouteIdentity(machine) {
   return JSON.stringify(job.batchId ? [machine.id, job.batchId, job.product] : [machine.id, job.product, job.workOrder, job.start, job.originalQuantity ?? job.quantity]);
 }
 function retainRouteCommitments(seed, fixedBatches) {
-  const sharedIds = new Set([...fixedBatches, ...(seed.manualBatches ?? []).filter((batch) => batch.locked || batch.routeCommitted || hasRecordedTurningProduction(seed, batch))].flatMap((batch) => batch.sharedCharge ? [batch.sharedCharge.id] : []));
+  const inactiveProducts = new Set(seed.products.filter((product) => product.planningInactive).map((product) => product.product.toUpperCase()));
+  const savedCommitments = (seed.manualBatches ?? []).filter((batch) => batch.status === "planned" && inactiveProducts.has(batch.product.toUpperCase()));
+  const sharedIds = new Set([...fixedBatches, ...savedCommitments, ...(seed.manualBatches ?? []).filter((batch) => batch.locked || batch.routeCommitted || hasRecordedTurningProduction(seed, batch))].flatMap((batch) => batch.sharedCharge ? [batch.sharedCharge.id] : []));
   const ids = new Set(fixedBatches.map((batch) => batch.id));
   const represented = /* @__PURE__ */ new Set([...(seed.wipLots ?? []).map((lot) => lot.sourceBatchId), ...seed.machines.map((machine) => machine.currentJob.batchId)]);
-  return [...fixedBatches, ...(seed.manualBatches ?? []).filter((batch) => (batch.routeCommitted || batch.sharedCharge && sharedIds.has(batch.sharedCharge.id)) && batch.status === "planned" && !ids.has(batch.id) && !represented.has(batch.id))];
+  return [...fixedBatches, ...(seed.manualBatches ?? []).filter((batch) => (batch.routeCommitted || inactiveProducts.has(batch.product.toUpperCase()) || batch.sharedCharge && sharedIds.has(batch.sharedCharge.id)) && batch.status === "planned" && !ids.has(batch.id) && !represented.has(batch.id))];
 }
 function runScenario(seed, fixedBatches, strategy, optimizationGoal) {
   seed = reconcileTurningSeed(seed);
@@ -9705,7 +9707,8 @@ function runScenario(seed, fixedBatches, strategy, optimizationGoal) {
     const existingQuantity = existingByProduct.get(productCode) ?? 0;
     const assignedMachines = assignedMachinesByOrder.get(order.id) ?? unique(frozen.filter((batch) => batch.product.toUpperCase() === productCode).map((batch) => batch.machineId));
     let newlyPlanned = newlyPlannedByOrder.get(order.id) ?? 0;
-    if (!product || lot.missingProduct || product.retired && lot.quantity > 0) {
+    const stopReason = newChargeStopReason(product);
+    if (!product || lot.missingProduct || stopReason && lot.quantity > 0) {
       batches.push({
         ...nextScenarioIdentity(),
         product: order.product,
@@ -9717,8 +9720,8 @@ function runScenario(seed, fixedBatches, strategy, optimizationGoal) {
         dailyRate: 0,
         availableStart: 0,
         planEnd: 0,
-        reason: product?.retired ? "Tip kullan\u0131mdan kald\u0131r\u0131ld\u0131." : "\xDCr\xFCn parametreleri bulunamad\u0131.",
-        explanation: product?.retired ? "Yeni \u015Farj planlanmaz. Mevcut i\u015Fler ve \xFCretim kay\u0131tlar\u0131 korunur." : "\u015Earj b\xFCy\xFCkl\xFC\u011F\xFC, \xE7ap ve \xFCretim h\u0131z\u0131 olmadan sipari\u015F planlanamaz.",
+        reason: stopReason ?? "\xDCr\xFCn parametreleri bulunamad\u0131.",
+        explanation: stopReason ? "Yeni \u015Farj planlanmaz. Mevcut i\u015Fler ve \xFCretim kay\u0131tlar\u0131 korunur." : "\u015Earj b\xFCy\xFCkl\xFC\u011F\xFC, \xE7ap ve \xFCretim h\u0131z\u0131 olmadan sipari\u015F planlanamaz.",
         planColumn: 0,
         existingQuantity,
         start: 0,
@@ -10450,6 +10453,25 @@ function recalculateManualBatches(seed, sourceBatches, options = { allowPlanEndO
     }
   }
   return [...recalculated, ...unplanned].sort((a, b) => a.sequence - b.sequence);
+}
+function assertInactiveChargeBudget(seed, proposed) {
+  const remaining = new Map(seed.products.filter((product) => product.planningInactive).map((product) => [product.product.toUpperCase(), 0]));
+  for (const batch of seed.manualBatches ?? []) {
+    const code3 = batch.product.toUpperCase();
+    const available = remaining.get(code3);
+    if (batch.status === "planned" && available !== void 0) remaining.set(code3, available + batch.quantity);
+  }
+  for (const batch of proposed) {
+    const code3 = batch.product.toUpperCase();
+    const available = remaining.get(code3);
+    if (batch.status !== "planned" || available === void 0) continue;
+    if (batch.quantity > available) throw new Error(`${batch.product} planlamaya kapal\u0131. Planlanan adet art\u0131r\u0131lamaz.`);
+    remaining.set(code3, available - batch.quantity);
+  }
+}
+function newChargeStopReason(product) {
+  if (product?.retired) return "Tip kullan\u0131mdan kald\u0131r\u0131ld\u0131.";
+  if (product?.planningInactive) return "Tip planlamaya kapal\u0131.";
 }
 function plannedQueuesByMachine(result) {
   const queues = /* @__PURE__ */ new Map();
@@ -22537,6 +22559,7 @@ try {
       const extra = rebased.overflows.length > 3 ? ` (+${rebased.overflows.length - 3} i\u015F daha)` : "";
       throw Error(`Plan penceresini a\u015Fan ${rebased.overflows.length} i\u015F var (${preview}${extra}). Yay\u0131nlamadan \xF6nce Tezgahlar ekran\u0131nda Plan biti\u015Fi tarihini uzat\u0131n veya kuyru\u011Fu d\xFCzenleyin.`);
     }
+    assertInactiveChargeBudget(seed, rebased.result.batches);
     merged.manualBatches = rebased.result.batches;
     const published = structuredClone(seed);
     for (const field of personalProposalFields) {

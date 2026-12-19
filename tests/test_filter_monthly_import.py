@@ -394,7 +394,7 @@ def test_cf_mi26_template_sheet_is_explicit_source_and_overrides_legacy_source()
 def test_cf_mi27_downloadable_blank_template_round_trips_all_sources_and_derived_rows():
     from app.filter_monthly_import import build_filter_monthly_template
     result=parse_order_xlsx(build_filter_monthly_template(2027),allow_filter_monthly=True)
-    assert result['sheetName']=='Üretim Talebi Şablonu'
+    assert result['sheetName']=='Üretim planlama şablonu'
     assert result['year']==2027
     assert len(result['rows'])==7
     assert all(row['quantities']==[0]*12 for row in result['rows'])
@@ -423,6 +423,14 @@ def test_fb_template01_month_totals_include_each_group_once_and_hdev_row_removed
     assert sheet['A21'].value == 'Günlük Adet'
     assert '410-RBTR' not in (sheet['A23'].value or '')
     assert sheet.freeze_panes == 'B4'
+    assert sheet.protection.sheet
+    unlocked_rows = {1, *range(4, 12), *range(13, 17)}
+    for row in sheet.iter_rows():
+        for cell in row:
+            assert cell.protection.locked == (cell.column == 1 or cell.row not in unlocked_rows)
+    assert sheet['B17'].value == '=ROUNDUP(((B4+B7)*1.03)/15000,0)*15000'
+    assert sheet['B18'].value == '=ROUNDUP(SUM(B8:B10)*1.04/1000,0)*1000'
+    assert sheet['B19'].value == '=ROUNDUP(((B5+B6+B11)*1.04)/1000,0)*1100'
     for index in range(2, 14):
         col = get_column_letter(index)
         head = sheet.cell(3, index)
@@ -477,7 +485,7 @@ def test_fb_template02_cross_year_december_to_january_template_and_round_trip():
     result = parse_order_xlsx(output.getvalue(), allow_filter_monthly=True)
     assert result['year'] == 2026
     assert result['months'] == ['2026-12', '2027-01', '2027-02', '2027-03', '2027-04', '2027-05', '2027-06', '2027-07', '2027-08', '2027-09', '2027-10', '2027-11']
-    assert result['workingDays'][:3] == [26.0, 25.0, 0.0]
+    assert result['workingDays'][:3] == [26.0, 25.0, 24.0]
     products = by_product(result)
     assert products[C100]['quantities'][:3] == [450000, 585000, 0]
     assert products[P309]['quantities'][:3] == [449280, 483840, 0]
@@ -516,12 +524,28 @@ def test_fb_template04_endpoint_accepts_reference_date():
     from app.production_area import production_area
     token = production_area.set('cubuk-filtre')
     try:
-        response = main.get_filter_monthly_template(year=2026, reference_date='2026-12-10', _=None)
-        assert response.headers['Content-Disposition'] == 'attachment; filename="hazir-uretim-sablonu.xlsx"'
+        response = main.get_filter_monthly_template(
+            year=2026, reference_date='2026-12-10', _=None, working_days=[25] * 11 + [27],
+        )
+        from urllib.parse import unquote
+        assert unquote(response.headers['Content-Disposition']).endswith("''Üretim planlama şablonu.xlsx")
         parsed = parse_order_xlsx(response.body, allow_filter_monthly=True)
         assert parsed['months'][0] == '2026-12' and parsed['months'][1] == '2027-01'
+        assert parsed['workingDays'] == [27, *([25] * 11)]
+        for invalid_days in ([25] * 11, [32] * 12):
+            with pytest.raises(HTTPException) as invalid:
+                main.get_filter_monthly_template(year=2026, reference_date='2026-12-10', _=None, working_days=invalid_days)
+            assert invalid.value.status_code == 422
         with pytest.raises(HTTPException) as err:
             main.get_filter_monthly_template(year=2026, reference_date='invalid-date', _=None)
         assert err.value.status_code == 422
     finally:
         production_area.reset(token)
+
+
+def test_fb_template05_previous_template_name_remains_an_explicit_import_source():
+    previous_template = monthly_rows()
+    previous_template[9]['B'] = 80000
+    result = parse(extra=[('Üretim Talebi Şablonu', previous_template)])
+    assert result['sheetName'] == 'Üretim Talebi Şablonu'
+    assert by_product(result)[C100]['quantities'][0] == 90000

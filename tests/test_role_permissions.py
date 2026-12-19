@@ -586,3 +586,31 @@ def test_be_ap08_operator_cannot_edit_cubuk_filtre_downstream_rate_via_api(cubuk
     response = write_filter(cubuk_filtre_workspace, seed, role="operator", method="put", transaction_id="be-ap08-rate")
     assert response.status_code == 403, response.text
     assert db.planning_state() == original
+
+
+def test_planner_can_pause_and_resume_type_without_changing_production(workspace):
+    original = db.planning_state()["seed"]
+    paused = copy.deepcopy(original)
+    paused["products"][0]["planningInactive"] = True
+    denied = write(workspace, paused, role="viewer", transaction_id="type-viewer")
+    assert denied.status_code == 403, denied.text
+    response = write(workspace, paused, transaction_id="type-pause")
+    assert response.status_code == 200, response.text
+
+    imported = copy.deepcopy(db.planning_state()["seed"])
+    assert imported["products"][0]["planningInactive"] is True
+    del imported["products"][0]["planningInactive"]
+    imported["orders"][0]["quantity"] += 42
+    response = write(workspace, imported, method="put")
+    assert response.status_code == 200, response.text
+    db.init_database()
+    restored = db.planning_state()["seed"]
+    assert restored["products"][0]["planningInactive"] is True
+    assert restored["orders"][0]["quantity"] == imported["orders"][0]["quantity"]
+    for field in ("manualBatches", "productionHistory", "wipLots", "processCurrentJobs"):
+        assert restored.get(field) == original.get(field)
+
+    restored["products"][0]["planningInactive"] = False
+    response = write(workspace, restored, transaction_id="type-resume")
+    assert response.status_code == 200, response.text
+    assert db.planning_state()["seed"]["products"][0]["planningInactive"] is False

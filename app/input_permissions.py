@@ -18,7 +18,7 @@ ADMIN_FIELDS = (
 PRODUCT_FIELDS = {
     "generalMachine", "eligibleMachines", "alternativeMachines", "inactiveMachineIds",
     "batchSize", "dailyRate", "shiftRate", "parameterDailyRate", "diameter", "setupFamily",
-    "moq", "source", "customer", "targetWarehouse", "shipmentMultiple", "setupScrapPercent", "productionScrapPercent",
+    "moq", "planningInactive", "source", "customer", "targetWarehouse", "shipmentMultiple", "setupScrapPercent", "productionScrapPercent",
 }
 PLANNER_DOWNSTREAM_PROCESSES = {
     "drilling",
@@ -72,6 +72,8 @@ def assert_user_configuration(current: dict | None, candidate: dict, *, operatio
         raise InputPermissionError("Tipi yalnız yönetici silebilir.")
     for key, row in new_products.items():
         previous = old_products.get(key, {"product": key})
+        if key not in old_products and row.get("planningInactive") is True:
+            raise InputPermissionError("Yalnız kayıtlı bir tip planlamaya kapatılabilir.")
         if _without(previous, PRODUCT_FIELDS) != _without(row, PRODUCT_FIELDS):
             raise InputPermissionError("Proses ve rota parametrelerini yalnız yönetici değiştirebilir.")
         if is_cubuk_filtre:

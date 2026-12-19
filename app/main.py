@@ -1,5 +1,5 @@
 from __future__ import annotations
-from typing import Literal
+from typing import Annotated, Literal
 
 import json
 import mimetypes
@@ -218,9 +218,11 @@ def get_filter_monthly_template(
     year: int = Query(...),
     reference_date: str | None = Query(None),
     _: CurrentUser = Depends(current_user),
+    working_days: Annotated[list[int] | None, Query()] = None,
 ):
     from datetime import date as date_cls
-    from .filter_monthly_import import build_filter_monthly_template
+    from urllib.parse import quote
+    from .filter_monthly_import import TEMPLATE_NAME, build_filter_monthly_template
     if production_area.get() != "cubuk-filtre":
         raise HTTPException(status_code=422, detail="Aylık şablon yalnız Çubuk Filtre alanındadır.")
     ref_date = None
@@ -230,10 +232,10 @@ def get_filter_monthly_template(
         except ValueError:
             raise HTTPException(status_code=422, detail="Referans tarihi geçersiz.") from None
     try:
-        content = build_filter_monthly_template(year, reference_date=ref_date)
+        content = build_filter_monthly_template(year, reference_date=ref_date, working_days=working_days)
     except OrderImportError as error:
         raise HTTPException(status_code=422, detail=str(error)) from error
-    return Response(content, media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", headers={"Content-Disposition": 'attachment; filename="hazir-uretim-sablonu.xlsx"'})
+    return Response(content, media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", headers={"Content-Disposition": f"attachment; filename*=UTF-8''{quote(TEMPLATE_NAME)}.xlsx"})
 
 
 @app.get("/api/order-imports/history")
