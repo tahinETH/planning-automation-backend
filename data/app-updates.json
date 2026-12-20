@@ -1,5 +1,14 @@
 [
   {
+    "id": "2026-12-20-arsiv-yari-mamul",
+    "title": "Üretim arşivi ve Yarı mamül ekranları yenilendi",
+    "created_at": "2026-12-20T19:36:34Z",
+    "bullets": [
+      "Piston ve Çubuk Filtre üretim arşivinde seçili sekmeyi ve miktarları mavi vurguyla görebilirsiniz.",
+      "Yarı mamül ekranında filtreye uyan kayıt sayısını toplam kayıt sayısıyla karşılaştırabilirsiniz. İş emrini klavyeyle seçtiğinizde ayrıntılarda lot numarasının tamamı görünür."
+    ]
+  },
+  {
     "id": "2026-12-19-planlama-grafikleri",
     "title": "Planlama verileri grafiklerle gösteriliyor",
     "created_at": "2026-12-19T16:24:04Z",
