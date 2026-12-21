@@ -3160,6 +3160,11 @@ function shipmentStock(seed, snapshot) {
     else if (pending > open && (entries.length || open)) reason = "Sevk a\xE7\u0131k miktar\u0131 a\u015F\u0131yor. Paket pay\u0131n\u0131 kontrol edin.";
     else if (posted > own) reason = "Kay\u0131tl\u0131 teslim sevk miktar\u0131n\u0131 a\u015F\u0131yor.";
     else if (pending && entries.length) reason = "Sevk hen\xFCz stok kayd\u0131na i\u015Flenmedi.";
+    const gap = Math.max(0, ...entries.concat(delivered).map((h) => h.cpmUnexplainedQuantity ?? 0));
+    if (gap > 0) {
+      const excess = pending > open ? ` Sevk fark\u0131 ${pending - open} adet.` : "";
+      reason = `Nedeni bilinmeyen fark ${gap} adet.${excess} ${reason}`.trim();
+    }
     reserve(entries, excluded, usable, byEntry);
     reserve(active.filter((l) => !isReviewHold(l)), pending, (l) => l.availableQuantity, byLot);
     rows.push({ ...group, open, total, posted, excluded, reason, available: available - excluded });

@@ -8824,7 +8824,7 @@ function receiptGroups(seed, snapshot) {
 }
 function syncShipmentEvidence(seed, snapshot) {
   if (snapshot.area !== (seed.productionArea ?? "torna")) return null;
-  const open = new Set((seed.productionHistory ?? []).filter((h) => h.inventoryStatus === "semi-finished").map(keyOf));
+  const open = new Set((seed.productionHistory ?? []).filter((h) => h.inventoryStatus === "semi-finished" || h.inventoryStatus === "delivered" && h.cpmUnexplainedQuantity).map(keyOf));
   const evidence = [...receiptGroups(seed, snapshot).values()].filter((g) => open.has(keyOf(g))).sort((a, b) => keyOf(a).localeCompare(keyOf(b)));
   if (JSON.stringify(evidence) === JSON.stringify(seed.shipmentEvidence ?? [])) return null;
   return { ...seed, shipmentEvidence: evidence, planNeedsRecalculation: true };
@@ -8879,6 +8879,11 @@ function shipmentStock(seed, snapshot) {
     else if (pending > open && (entries.length || open)) reason = "Sevk a\xE7\u0131k miktar\u0131 a\u015F\u0131yor. Paket pay\u0131n\u0131 kontrol edin.";
     else if (posted > own) reason = "Kay\u0131tl\u0131 teslim sevk miktar\u0131n\u0131 a\u015F\u0131yor.";
     else if (pending && entries.length) reason = "Sevk hen\xFCz stok kayd\u0131na i\u015Flenmedi.";
+    const gap = Math.max(0, ...entries.concat(delivered).map((h) => h.cpmUnexplainedQuantity ?? 0));
+    if (gap > 0) {
+      const excess = pending > open ? ` Sevk fark\u0131 ${pending - open} adet.` : "";
+      reason = `Nedeni bilinmeyen fark ${gap} adet.${excess} ${reason}`.trim();
+    }
     reserve(entries, excluded, usable, byEntry);
     reserve(active.filter((l) => !isReviewHold(l)), pending, (l) => l.availableQuantity, byLot);
     rows.push({ ...group, open, total, posted, excluded, reason, available: available - excluded });
@@ -14823,6 +14828,13 @@ function sumArchivedTurningQuantities(seed, workOrder, product) {
   const scrapTotal = scrapEntries.reduce((sum, h) => sum + (h.completedQuantity ?? 0), 0);
   return { goodTotal, scrapTotal, goodEntries, scrapEntries };
 }
+function turningAssignment(job, target, archived) {
+  const assigned = job.originalQuantity ?? job.quantity;
+  if (!job.batchId && !job.interruptionId && !job.sharedCharge && job.cpmProvenance?.source !== "manual" && target && Number.isSafeInteger(target) && archived > 0 && archived < target && (assigned === target || assigned === target - archived)) {
+    return { assignedQty: target - archived, prior: archived };
+  }
+  return { assignedQty: assigned, prior: 0 };
+}
 function findNewerCpmWorkOrderForPartialSwitch(snapshot, seed, archivedOrWipWos, machine, currentWoCode, currentWo, currentLastRunAt) {
   const currentKey = currentWoCode.trim().toUpperCase();
   const currentMs = currentLastRunAt ? Date.parse(currentLastRunAt) : Number.NaN;
@@ -14860,9 +14872,6 @@ function findNewerCpmWorkOrderForPartialSwitch(snapshot, seed, archivedOrWipWos,
       continue;
     }
     const isRunningInTurning = wo.currentStage === "turning-in-progress" || turningStages.some((s) => s.opStatus === 10);
-    if (archivedOrWipWos.has(uoKey) && !openInterruptedWos.has(uoKey) && !isRunningInTurning) {
-      continue;
-    }
     const machOut = matchCpmMachineOutput(wo, machine.id, machine.name);
     const bd = machOut ? resolveCpmStageBreakdown(machOut) : resolveCpmTurningBreakdown(wo);
     const hasOutput = bd.totalProducedQty > 0 || bd.goodQty > 0;
@@ -14875,6 +14884,12 @@ function findNewerCpmWorkOrderForPartialSwitch(snapshot, seed, archivedOrWipWos,
     );
     const otherLastRunAt = machOut?.lastRunAt ?? wo.turningLastRunAt ?? latestStage?.lastRunAt ?? null;
     const otherMs = otherLastRunAt ? Date.parse(otherLastRunAt) : Number.NaN;
+    if (archivedOrWipWos.has(uoKey) && !openInterruptedWos.has(uoKey)) {
+      const previous = sumArchivedTurningQuantities(seed, uo, wo.product);
+      const archivedAt = Math.max(...previous.goodEntries.concat(previous.scrapEntries).flatMap((h) => [Date.parse(h.archivedAt), Date.parse(h.statusChangedAt ?? "")]).filter(Number.isFinite));
+      const age = Date.parse(snapshot.capturedAt) - otherMs;
+      if (!Number.isFinite(archivedAt) || !Number.isFinite(age) || age < 0 || age > THIRTY_DAYS_MS || otherMs <= archivedAt || bd.goodQty <= previous.goodTotal || wo.targetQty <= previous.goodTotal) continue;
+    }
     let isNewer = false;
     if (Number.isFinite(otherMs) && Number.isFinite(currentMs)) {
       isNewer = otherMs > currentMs;
@@ -15137,9 +15152,9 @@ function detectCpmTurningSync(seed, result, snapshot, nowSerial = factoryNowSeri
       }
       continue;
     }
-    const assignedQty = cj.originalQuantity ?? cj.quantity;
-    if (assignedQty <= 0) continue;
     const priorArchived = sumArchivedTurningQuantities(seed, woCode, cj.product);
+    const { assignedQty, prior } = turningAssignment(cj, isPistonArea ? cpm.targetQty : void 0, priorArchived.goodTotal);
+    if (assignedQty <= 0) continue;
     const effectiveProduced = priorArchived.goodTotal > 0 ? Math.max(0, cpmProduced - priorArchived.goodTotal) : cpmProduced;
     const effectiveScrap = priorArchived.scrapTotal > 0 ? Math.max(0, cpmScrap - priorArchived.scrapTotal) : cpmScrap;
     const effectiveTotalProduced = priorArchived.goodTotal > 0 || priorArchived.scrapTotal > 0 ? Math.max(0, cpmTotalProduced - priorArchived.goodTotal - priorArchived.scrapTotal) : cpmTotalProduced;
@@ -15164,7 +15179,7 @@ function detectCpmTurningSync(seed, result, snapshot, nowSerial = factoryNowSeri
       });
     }
     const lastRunIso = cpm.turningLastRunAt ?? latestTurningStage?.lastRunAt ?? null;
-    const completionRatio = assignedQty > 0 ? effectiveProduced / assignedQty : 0;
+    const completionRatio = (prior + effectiveProduced) / (prior + assignedQty);
     const partialSwitchNext = isPistonArea && !isManualLocked && effectiveProduced < assignedQty && completionRatio < CPM_TURNING_AUTO_COMPLETE_MIN_RATIO ? findNewerCpmWorkOrderForPartialSwitch(
       snapshot,
       seed,
@@ -15207,6 +15222,7 @@ function detectCpmTurningSync(seed, result, snapshot, nowSerial = factoryNowSeri
           product: cj.product,
           workOrder: woCode,
           assignedQty,
+          ...prior ? { cpmTargetQty: cpm.targetQty } : {},
           appRemainingQty: currentRemaining,
           cpmProducedQty: effectiveProduced,
           cpmTotalProducedQty: effectiveTotalProduced,
@@ -16029,13 +16045,17 @@ function applyCpmTurningAutoCompletions(seed, result, completions, nowSerial = f
     if (hasActiveProductionInterruption(nextSeed, cj.batchId, cj.interruptionId)) {
       throw new Error(`${machine.id} tezgah\u0131ndaki yar\u0131m kalan i\u015F otomatik ge\xE7irilemez.`);
     }
-    const assignedQty = cj.originalQuantity ?? cj.quantity;
+    const { assignedQty, prior } = turningAssignment(
+      cj,
+      item.cpmTargetQty,
+      sumArchivedTurningQuantities(nextSeed, item.workOrder, cj.product).goodTotal
+    );
     if (assignedQty <= 0) continue;
     const actualGoodQty = Math.round(item.cpmProducedQty);
     if (!Number.isSafeInteger(actualGoodQty) || actualGoodQty <= 0) {
       throw new Error(`${machine.id} i\xE7in 0 uygun \xFCr\xFCnle otomatik i\u015F ge\xE7i\u015Fi yap\u0131lamaz.`);
     }
-    if (actualGoodQty < assignedQty && actualGoodQty / assignedQty < CPM_TURNING_AUTO_COMPLETE_MIN_RATIO) {
+    if ((prior + actualGoodQty) / (prior + assignedQty) < CPM_TURNING_AUTO_COMPLETE_MIN_RATIO) {
       throw new Error(
         `${machine.id} uygun \xFCretimi (%${Math.round(actualGoodQty / assignedQty * 100)}) otomatik ge\xE7i\u015F e\u015Fi\u011Finin (%95) alt\u0131nda.`
       );
@@ -16049,7 +16069,12 @@ function applyCpmTurningAutoCompletions(seed, result, completions, nowSerial = f
     const appRemainingBefore = cj.remainingQuantity ?? assignedQty;
     const appProducedBefore = Math.max(0, assignedQty - appRemainingBefore);
     const completedAt = Math.min(nowSerial, Math.max(plannedStart, item.completedAtSerial));
-    const remainderAction = actualGoodQty < assignedQty ? "scrap" : "keep";
+    if (prior) {
+      if (!Number.isSafeInteger(item.cpmScrapQty) || item.cpmScrapQty < 0 || item.assignedQty !== assignedQty)
+        throw new Error("CPM yeniden a\xE7\u0131lan i\u015F miktar\u0131 de\u011Fi\u015Fti.");
+      cj.originalQuantity = cj.quantity = actualGoodQty + item.cpmScrapQty;
+    }
+    const remainderAction = actualGoodQty < (cj.originalQuantity ?? cj.quantity) ? "scrap" : "keep";
     const nonPistonActivity = item.activeNonPistonActivity ?? findActiveNonPistonActivityForAutoCompletion(
       nextSeed,
       machine,
@@ -16570,8 +16595,6 @@ function detectCpmTurningLifecycle(seed, result, snapshot, _nowSerial = factoryN
     const isShared = Boolean(cj.sharedCharge) || woMachines.length > 1;
     if (isShared || !isCpmTurningMachineInPilot(seedArea, machine.id, scope)) continue;
     if (cj.cpmProvenance?.source === "manual") continue;
-    const assignedQty = cj.originalQuantity ?? cj.quantity;
-    if (assignedQty <= 0) continue;
     const cpm = woMap.get(woKey);
     if (cpm && cpm.product.trim().toUpperCase() !== cj.product.trim().toUpperCase()) {
       continue;
@@ -16589,7 +16612,9 @@ function detectCpmTurningLifecycle(seed, result, snapshot, _nowSerial = factoryN
     const cumulativeScrap = Math.round(breakdown.scrapQty);
     const priorArchived = sumArchivedTurningQuantities(seed, woCode, cj.product);
     const effectiveGood = priorArchived.goodTotal > 0 ? Math.max(0, cumulativeGood - priorArchived.goodTotal) : cumulativeGood;
-    const completionRatio = assignedQty > 0 ? effectiveGood / assignedQty : 0;
+    const { assignedQty, prior } = turningAssignment(cj, cpm?.targetQty, priorArchived.goodTotal);
+    if (assignedQty <= 0) continue;
+    const completionRatio = (prior + effectiveGood) / (prior + assignedQty);
     if (effectiveGood >= assignedQty || completionRatio >= CPM_TURNING_AUTO_COMPLETE_MIN_RATIO) {
       continue;
     }
@@ -16612,6 +16637,7 @@ function detectCpmTurningLifecycle(seed, result, snapshot, _nowSerial = factoryN
       product: cj.product,
       workOrder: woCode,
       assignedQty,
+      ...prior ? { cpmTargetQty: cpm?.targetQty } : {},
       nextWorkOrder: nextCandidate.uretimNo,
       nextProduct: nextCandidate.product,
       nextTargetQty: nextCandidate.targetQty,
@@ -16939,9 +16965,9 @@ function applyCpmTurningLifecycle(seed, result, actions, nowSerial = factoryNowS
       if (!nextWoCode || !nextProd) {
         throw new Error(`${machine.id} i\xE7in s\u0131radaki CPM i\u015F emri veya \xFCr\xFCn bilgisi eksik.`);
       }
-      const assignedQty = cj.originalQuantity ?? cj.quantity;
-      if (assignedQty <= 0) continue;
       const priorArchived = sumArchivedTurningQuantities(nextSeed, action.workOrder, cj.product);
+      const { assignedQty } = turningAssignment(cj, action.cpmTargetQty, priorArchived.goodTotal);
+      if (assignedQty <= 0) continue;
       const deltaGoodQty = Math.max(0, Math.round(action.cpmGoodQty) - priorArchived.goodTotal);
       const deltaScrapQty = Math.max(0, Math.round(action.cpmScrapQty) - priorArchived.scrapTotal);
       if (deltaGoodQty >= assignedQty) {
@@ -17032,9 +17058,10 @@ function applyCpmTurningLifecycle(seed, result, actions, nowSerial = factoryNowS
       const nextProductDef = nextSeed.products.find(
         (p) => p.product.trim().toUpperCase() === nextProdKey
       );
-      const nextQty = targetBatch ? targetBatch.quantity : Math.max(1, Math.round(action.nextTargetQty ?? action.nextCpmGoodQty ?? 1));
-      const nextDiameter = targetBatch?.diameter || nextProductDef?.diameter || "";
       const nextPriorArchived = sumArchivedTurningQuantities(nextSeed, nextWoCode, nextProd);
+      const nextQty = targetBatch ? targetBatch.quantity : Math.round(action.nextTargetQty ?? action.nextCpmGoodQty ?? 1) - nextPriorArchived.goodTotal;
+      if (nextQty <= 0) throw new Error("CPM hedefi zaten ar\u015Fivde.");
+      const nextDiameter = targetBatch?.diameter || nextProductDef?.diameter || "";
       const nextEffectiveGood = Math.max(
         0,
         Math.round(action.nextCpmGoodQty ?? 0) - nextPriorArchived.goodTotal

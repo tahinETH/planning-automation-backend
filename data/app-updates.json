@@ -1,5 +1,14 @@
 [
   {
+    "id": "2026-12-21-piston-arsiv",
+    "title": "Piston arşivinde önceki üretim bir kez sayılır",
+    "created_at": "2026-12-21T15:45:00Z",
+    "bullets": [
+      "Torna iş değişiminde eski CPM kaydı aynı şarjı yeniden başlatmaz. Yeni üretim varsa kalan adet önceki üretimi de dikkate alır.",
+      "Arşiv düzeltmesinde nedeni bilinmeyen adetleri Kontrol bekleyenler bölümünde görebilirsiniz. Bu adetler teslim veya ıskarta toplamına eklenmez."
+    ]
+  },
+  {
     "id": "2026-12-21-teslim-saati",
     "title": "Saati bilinmeyen teslimatları planlarken seçin",
     "created_at": "2026-12-21T10:26:11Z",
