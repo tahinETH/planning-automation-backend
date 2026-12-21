@@ -5137,13 +5137,56 @@ function deliveryTimestampBounds(timestamp) {
   const lower = Date.parse(dayOnly ? `${timestamp}T00:00:00+03:00` : timestamp);
   return [lower, dayOnly ? lower + 864e5 - 1 : lower];
 }
-function windowMembership(timestamp, filter) {
-  const [value, latest] = deliveryTimestampBounds(timestamp);
+function observationKey(row) {
+  return JSON.stringify([
+    row.id,
+    row.cpm145hLineId,
+    row.product,
+    row.workOrder,
+    row.completedQuantity,
+    row.deliveredAt,
+    row.cpm145hDocumentAt,
+    row.wipAllocations,
+    row.statusChangedAt
+  ]);
+}
+function deliveryObservations(seed) {
+  const bounds = {};
+  const rows = seed.productionHistory ?? [];
+  const counts = /* @__PURE__ */ new Map();
+  for (const row of rows) {
+    if (row.cpm145hLineId) counts.set(row.cpm145hLineId, (counts.get(row.cpm145hLineId) ?? 0) + 1);
+  }
+  const moves = (seed.wipMovements ?? []).filter((m) => m.kind === "delivered" && m.occurredAtPrecision === "day");
+  for (const row of rows) {
+    const day = row.deliveredAt;
+    const allocation = row.wipAllocations?.[0];
+    const recorded = row.statusChangedAt;
+    if (row.inventoryStatus !== "delivered" || row.deliveredAtPrecision !== "day" || row.deliveredAtTime || !day || day !== row.cpm145hDocumentAt || !row.cpm145hLineId || counts.get(row.cpm145hLineId) !== 1 || row.statusChangeReason !== "145H Ambar Teslimat tamamland\u0131 (CPM)" || !allocation || row.wipAllocations?.length !== 1 || allocation.quantity !== row.completedQuantity || !recorded || !/(?:Z|[+-]\d{2}:\d{2})$/.test(recorded) || !Number.isFinite(Date.parse(recorded)) || factoryDateInput(recorded) !== day) continue;
+    const matches = moves.filter((m) => m.lotId === allocation.lotId && m.recordedAt === recorded);
+    const move = matches[0];
+    if (matches.length === 1 && move.quantity === allocation.quantity && move.note === row.statusChangeReason && Math.floor(move.occurredAt) === factoryNowSerial(day + "T00:00:00+03:00")) {
+      bounds[observationKey(row)] = recorded;
+    }
+  }
+  return bounds;
+}
+function planTimestamp(entry, filter) {
+  if (filter.observedBy && entry.deliveredAt && !entry.deliveredAtPrecision && (!Number.isFinite(Date.parse(entry.deliveredAtTime ?? "")) || !entry.cpm145hLineId && entry.statusChangeReason?.startsWith("145H Ambar Teslimat tamamland\u0131"))) {
+    return entry.deliveredAt.slice(0, 10);
+  }
+  return effectiveDeliveryTimestamp(entry);
+}
+function windowMembership(entry, timestamp, filter) {
+  const [value, upper] = deliveryTimestampBounds(timestamp);
   const start = Date.parse(filter.startAt), end = Date.parse(filter.endAt);
   if (![value, start, end].every(Number.isFinite)) return false;
-  const inside = (filter.includeStart ? value >= start : value > start) && latest <= end;
-  if (!inside && value !== latest && latest >= start && value <= end) return null;
-  return inside;
+  const proof = value !== upper && filter.observedBy?.[observationKey(entry)];
+  const observed = proof ? Date.parse(proof) : NaN;
+  const latest = observed >= value && observed <= upper && observed <= end ? observed : upper;
+  if (latest < start || latest === start && !filter.includeStart || value > end) return false;
+  if ((filter.includeStart ? value >= start : value > start) && latest <= end) return true;
+  return null;
 }
 function choiceKey(entry, source, filter) {
   return JSON.stringify([
@@ -5182,9 +5225,9 @@ function deductDeliveries(input, comparisonOnly = false) {
   const remainingByOrder = orders.map((order) => Math.max(0, order.quantity));
   const deductedByOrder = orders.map(() => 0);
   const seenIds = /* @__PURE__ */ new Set();
-  const candidates = input.filter.enabled ? (input.productionHistory ?? []).filter((entry) => entry.inventoryStatus === "delivered" && entry.completedQuantity > 0 && !seenIds.has(entry.id) && seenIds.add(entry.id)).map((entry) => ({ entry, deliveredAt: effectiveDeliveryTimestamp(entry) })).filter(({ entry, deliveredAt }) => {
+  const candidates = input.filter.enabled ? (input.productionHistory ?? []).filter((entry) => entry.inventoryStatus === "delivered" && entry.completedQuantity > 0 && !seenIds.has(entry.id) && seenIds.add(entry.id)).map((entry) => ({ entry, deliveredAt: planTimestamp(entry, input.filter) })).filter(({ entry, deliveredAt }) => {
     if (!deliveredAt) return false;
-    const inside = windowMembership(deliveredAt, input.filter);
+    const inside = windowMembership(entry, deliveredAt, input.filter);
     if (inside !== null) return inside;
     if (comparisonOnly) return true;
     const choice = input.filter.dayChoices?.[choiceKey(entry, input.orderImport, input.filter)];
@@ -22186,7 +22229,7 @@ function preparePlanRun(seed, request, createdAt = (/* @__PURE__ */ new Date()).
     const completedRangeCount = completedRanges.length;
     const sequenceCreatedAt = request.appendToExistingPlan ? seed.planRunSequence?.planId ?? seed.planRunSequence?.createdAt ?? seed.activePlanRun?.planId ?? seed.activePlanRun?.createdAt ?? createdAt : createdAt;
     const orderImport = orderImportMetadataForSeed(seed);
-    const requestedDeliveryFilter = orderImport ? { enabled: request.deliveryDeduction?.enabled ?? true, startAt: request.deliveryDeduction?.startAt ?? orderImport.shipmentsThrough ?? orderImport.importedAt, includeStart: request.deliveryDeduction?.includeStart ?? !orderImport.shipmentsThrough, endAt: createdAt, dayChoices: request.deliveryDeduction?.dayChoices } : void 0;
+    const requestedDeliveryFilter = orderImport ? { enabled: request.deliveryDeduction?.enabled ?? true, startAt: request.deliveryDeduction?.startAt ?? orderImport.shipmentsThrough ?? orderImport.importedAt, includeStart: request.deliveryDeduction?.includeStart ?? !orderImport.shipmentsThrough, endAt: createdAt, observedBy: deliveryObservations(seed), dayChoices: request.deliveryDeduction?.dayChoices } : void 0;
     const requestedShortageExtraCharge = normalizeShortageExtraChargePolicy(request.shortageExtraCharge ?? defaultPlanRunShortagePolicy(seed));
     const previousFilter = seed.planRunSequence?.deliveryDeductionFilter ?? seed.activePlanRun?.deliveryDeduction?.filter;
     const policy = request.appendToExistingPlan ? {
@@ -22251,7 +22294,7 @@ function preparePlanRun(seed, request, createdAt = (/* @__PURE__ */ new Date()).
       planningSeed.orderImportGrossOrders = clone3(monthly.orders);
     }
     const orderImport = orderImportMetadataForSeed(planningSeed);
-    const deliveryFilter = orderImport ? { enabled: planningSeed.monthlyCustomerDemand ? true : request.deliveryDeduction?.enabled ?? true, startAt: planningSeed.monthlyCustomerDemand ? orderImport.shipmentsThrough ?? orderImport.importedAt : request.deliveryDeduction?.startAt ?? orderImport.shipmentsThrough ?? orderImport.importedAt, includeStart: planningSeed.monthlyCustomerDemand ? false : request.deliveryDeduction?.includeStart ?? !orderImport.shipmentsThrough, endAt: createdAt, dayChoices: request.deliveryDeduction?.dayChoices } : void 0;
+    const deliveryFilter = orderImport ? { enabled: planningSeed.monthlyCustomerDemand ? true : request.deliveryDeduction?.enabled ?? true, startAt: planningSeed.monthlyCustomerDemand ? orderImport.shipmentsThrough ?? orderImport.importedAt : request.deliveryDeduction?.startAt ?? orderImport.shipmentsThrough ?? orderImport.importedAt, includeStart: planningSeed.monthlyCustomerDemand ? false : request.deliveryDeduction?.includeStart ?? !orderImport.shipmentsThrough, endAt: createdAt, observedBy: deliveryObservations(planningSeed), dayChoices: request.deliveryDeduction?.dayChoices } : void 0;
     const deduction = orderImport && deliveryFilter ? calculateDeliveryDeduction({
       orders: planningSeed.orderImportGrossOrders ?? planningSeed.orders,
       productionHistory: planRunDeliveryHistory(planningSeed),
