@@ -588,6 +588,7 @@ def _insert_planning_history(
 OPERATIONAL_ROOT_FIELDS = (
     "productionInterruptions",
     "productionCancellations",
+    "shipmentEvidence",
     "productionHistory",
     "wipLots",
     "wipMovements",
@@ -602,6 +603,8 @@ def preserve_live_operations(incoming: dict[str, Any], current: dict[str, Any] |
         return reconcile_turning_seed(incoming)
     merged = json.loads(json.dumps(incoming, ensure_ascii=False))
     changed_inputs = False
+    if "shipmentEvidence" not in current:
+        merged.pop("shipmentEvidence", None)
     for field in OPERATIONAL_ROOT_FIELDS:
         if field in current:
             if field != "planningEvents" and merged.get(field) != current[field]:

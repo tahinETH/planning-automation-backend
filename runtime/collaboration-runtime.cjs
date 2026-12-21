@@ -4165,111 +4165,6 @@ function processWaitWorkdays(seed, process2) {
   return item?.enabled ? item.workdays : 0;
 }
 
-// lib/production-interruptions.ts
-function validateProductionInterruption(input, quantity, startedAt, occurredAt) {
-  if (!input || typeof input.produced !== "boolean") throw new Error("\xDCretim oldu mu? Evet veya Hay\u0131r se\xE7in.");
-  if (!Number.isFinite(occurredAt) || occurredAt < startedAt) throw new Error("Ara verme tarihi \xFCretim ba\u015Flang\u0131c\u0131ndan \xF6nce olamaz.");
-  if (!Number.isInteger(quantity) || quantity <= 0) throw new Error("Mevcut i\u015Fin adedi ge\xE7ersiz.");
-  if (input.kind && !["partial-completion", "interruption"].includes(input.kind)) throw new Error("\xDCretim aktar\u0131m se\xE7imi ge\xE7ersiz.");
-  if (!input.produced) return 0;
-  if (!Number.isInteger(input.quantity) || input.quantity <= 0 || input.quantity >= quantity) throw new Error("\xDCretilen adet s\u0131f\u0131rdan b\xFCy\xFCk ve mevcut i\u015F adedinden k\xFC\xE7\xFCk olmal\u0131d\u0131r. \u0130\u015Fin tamam\u0131 \xFCretildiyse prosesi bitirin.");
-  if (!input.reason?.trim()) throw new Error(input.kind === "partial-completion" ? "\u0130\u015F de\u011Fi\u015Ftirme nedeni zorunludur." : "\u0130\u015Fe ara verme nedeni zorunludur.");
-  if (input.reason.trim().length > 2e3) throw new Error("\u0130\u015Fe ara verme nedeni en fazla 2000 karakter olabilir.");
-  return input.quantity;
-}
-function activeLotInterruptions(seed, lot) {
-  return (seed.productionInterruptions ?? []).filter((item) => isProductionInterruption(item) && !item.completedAt && lot?.interruptionIds?.includes(item.id));
-}
-function isProductionInterruption(item) {
-  return item.producedQuantity !== 0 && item.kind !== "partial-completion";
-}
-function isProtectedProductionRemainder(item) {
-  return item.producedQuantity !== 0;
-}
-function hasActiveProductionInterruption(seed, chargeId, interruptionId) {
-  const records2 = seed.productionInterruptions ?? [];
-  if (records2.some((item) => isProductionInterruption(item) && !item.completedAt && (Boolean(chargeId && item.chargeId === chargeId) || item.id === interruptionId))) return true;
-  return Boolean(interruptionId && !records2.some((item) => item.id === interruptionId));
-}
-function hasProtectedProductionRemainder(seed, chargeId, interruptionId) {
-  const records2 = seed.productionInterruptions ?? [];
-  if (records2.some((item) => isProtectedProductionRemainder(item) && (Boolean(chargeId && item.chargeId === chargeId) || item.id === interruptionId))) return true;
-  return Boolean(interruptionId && !records2.some((item) => item.id === interruptionId));
-}
-function finishProductionInterruptions(seed, chargeId, process2, completedAt) {
-  if (!chargeId) return;
-  for (const item of seed.productionInterruptions ?? []) if (item.chargeId === chargeId && item.process === process2 && !item.completedAt) item.completedAt = completedAt;
-}
-function hasRecordedTurningProduction(seed, batch) {
-  if (batch.sharedCharge && (seed.machines.some((machine) => machine.currentJob.quantity > 0 && machine.currentJob.sharedCharge?.id === batch.sharedCharge.id) || (seed.wipLots ?? []).some((lot) => lot.sharedCharge?.id === batch.sharedCharge.id) || (seed.productionHistory ?? []).some((entry) => entry.inventoryStatus !== "voided" && entry.completedQuantity > 0 && entry.sharedCharge?.id === batch.sharedCharge.id))) return true;
-  const key = (value) => (value ?? "").trim().toUpperCase();
-  const sameWork = (record) => Boolean(key(batch.workOrder)) && key(record.workOrder) === key(batch.workOrder) && key(record.product) === key(batch.product);
-  const events = (seed.productionInterruptions ?? []).filter((item) => item.chargeId === batch.id || item.id === batch.interruptionId || !item.chargeId && sameWork(item));
-  const eventIds = new Set(events.map((item) => item.id));
-  const linkedEvent = (ids) => ids?.some((id) => eventIds.has(id)) ?? false;
-  if (events.some((item) => item.producedQuantity !== 0)) return true;
-  if (batch.interruptionId && !events.some((item) => item.id === batch.interruptionId)) return true;
-  if (events.some((item) => item.id === batch.interruptionId && item.chargeId !== batch.id)) return true;
-  if (seed.machines.some((machine) => machine.currentJob.quantity > 0 && (machine.currentJob.batchId === batch.id || !machine.currentJob.batchId && sameWork(machine.currentJob)))) return true;
-  if ((seed.productionHistory ?? []).some((item) => item.inventoryStatus !== "voided" && item.completedQuantity !== 0 && (item.sourceBatchId === batch.id || (!item.sourceBatchId || item.sourceBatchId === item.id) && sameWork(item) || linkedEvent(item.interruptionIds)))) return true;
-  if ((seed.wipLots ?? []).some((item) => item.sourceBatchId === batch.id || (!item.sourceBatchId || item.sourceBatchId === item.sourceHistoryEntryId) && sameWork(item) || linkedEvent(item.interruptionIds))) return true;
-  return (seed.processCurrentJobs ?? []).some((item) => item.batchId === batch.id || !item.batchId && sameWork(item));
-}
-function protectedInterruptedBatches(seed, batches = []) {
-  const latest = /* @__PURE__ */ new Map();
-  for (const item of seed.productionInterruptions ?? []) if (item.process === "turning" && isProtectedProductionRemainder(item) && !item.completedAt && item.turningBatch) latest.set(item.chargeId, item);
-  return [...latest.values()].filter((item) => !seed.machines.some((machine) => machine.currentJob.batchId === item.chargeId && machine.currentJob.quantity > 0)).map((item) => {
-    const matches = (batch) => batch.id === item.chargeId && batch.interruptionId === item.id && batch.quantity === item.remainingQuantity;
-    return { ...batches.find(matches) ?? seed.manualBatches?.find(matches) ?? item.turningBatch };
-  });
-}
-function withInterruptedBatches(seed, batches) {
-  const live = protectedInterruptedBatches(seed, batches);
-  const known = new Set((seed.productionInterruptions ?? []).filter((item) => item.process === "turning" && isProtectedProductionRemainder(item) && item.turningBatch).map((item) => item.chargeId));
-  const result = batches.filter((batch) => !known.has(batch.id)).map((batch) => ({ ...batch }));
-  result.push(...live);
-  return result;
-}
-function canonicalSwitchSnapshot(snapshot, queueDefaults = false) {
-  if (!Array.isArray(snapshot) || snapshot.length !== 11 || !Array.isArray(snapshot[10])) throw new Error("Invalid switch snapshot");
-  const queue = [...snapshot[10]].map((batch) => queueDefaults ? { ...batch, locked: batch.locked ?? false, manuallyPlaced: batch.manuallyPlaced ?? false, workOrder: batch.workOrder ?? "" } : batch).sort((a, b) => a.machineId < b.machineId ? -1 : a.machineId > b.machineId ? 1 : a.planColumn - b.planColumn);
-  const stable2 = (value) => {
-    if (Array.isArray(value)) return value.map(stable2);
-    if (value && typeof value === "object") return Object.fromEntries(Object.entries(value).sort(([a], [b]) => a < b ? -1 : a > b ? 1 : 0).map(([key, item]) => [key, stable2(item)]));
-    return value;
-  };
-  return JSON.stringify(stable2([...snapshot.slice(0, 10), queue]));
-}
-function compactSnapshot(canonical) {
-  let a = 3735928559, b = 1103547991;
-  for (let index = 0; index < canonical.length; index++) {
-    const code3 = canonical.charCodeAt(index);
-    a = Math.imul(a ^ code3, 2654435761);
-    b = Math.imul(b ^ code3, 1597334677);
-  }
-  a = Math.imul(a ^ a >>> 16, 2246822507) ^ Math.imul(b ^ b >>> 13, 3266489909);
-  b = Math.imul(b ^ b >>> 16, 2246822507) ^ Math.imul(a ^ a >>> 13, 3266489909);
-  return `v2:${canonical.length}:${(a >>> 0).toString(16)}${(b >>> 0).toString(16)}`;
-}
-function productionSwitchSnapshot(seed, batches) {
-  return [seed.machines, seed.processCurrentJobs ?? [], seed.wipLots ?? [], seed.productionInterruptions ?? [], seed.processOperationOverrides ?? [], seed.processMasterData, seed.calendarEvents, seed.products, seed.holidays, seed.setupSettings, batches];
-}
-function productionSwitchSignature(seed, batches) {
-  return compactSnapshot(canonicalSwitchSnapshot(productionSwitchSnapshot(seed, batches)));
-}
-function assertProductionSwitchSnapshot(seed, batches, input) {
-  if (!input?.expectedSignature) return;
-  const current = productionSwitchSignature(seed, batches);
-  if (input.expectedSignature === current) return;
-  const displayed = canonicalSwitchSnapshot(productionSwitchSnapshot(seed, batches), true);
-  if (input.expectedSignature === compactSnapshot(displayed)) return;
-  try {
-    if (canonicalSwitchSnapshot(JSON.parse(input.expectedSignature), true) === displayed) return;
-  } catch {
-  }
-  throw new Error("Mevcut i\u015F veya kuyruk de\u011Fi\u015Fti. Pencereyi kapat\u0131p g\xFCncel kay\u0131tla yeniden a\xE7\u0131n.");
-}
-
 // lib/shared-charge.ts
 function chargeIdNamespace() {
   const value = BigInt(`0x${crypto.randomUUID().replace(/-/g, "")}`);
@@ -4877,6 +4772,111 @@ function dynamicFlowTiming(seed, calendarSeed, resource, predecessor, requestedS
   return { ...schedule(left), targetEnd };
 }
 
+// lib/production-interruptions.ts
+function validateProductionInterruption(input, quantity, startedAt, occurredAt) {
+  if (!input || typeof input.produced !== "boolean") throw new Error("\xDCretim oldu mu? Evet veya Hay\u0131r se\xE7in.");
+  if (!Number.isFinite(occurredAt) || occurredAt < startedAt) throw new Error("Ara verme tarihi \xFCretim ba\u015Flang\u0131c\u0131ndan \xF6nce olamaz.");
+  if (!Number.isInteger(quantity) || quantity <= 0) throw new Error("Mevcut i\u015Fin adedi ge\xE7ersiz.");
+  if (input.kind && !["partial-completion", "interruption"].includes(input.kind)) throw new Error("\xDCretim aktar\u0131m se\xE7imi ge\xE7ersiz.");
+  if (!input.produced) return 0;
+  if (!Number.isInteger(input.quantity) || input.quantity <= 0 || input.quantity >= quantity) throw new Error("\xDCretilen adet s\u0131f\u0131rdan b\xFCy\xFCk ve mevcut i\u015F adedinden k\xFC\xE7\xFCk olmal\u0131d\u0131r. \u0130\u015Fin tamam\u0131 \xFCretildiyse prosesi bitirin.");
+  if (!input.reason?.trim()) throw new Error(input.kind === "partial-completion" ? "\u0130\u015F de\u011Fi\u015Ftirme nedeni zorunludur." : "\u0130\u015Fe ara verme nedeni zorunludur.");
+  if (input.reason.trim().length > 2e3) throw new Error("\u0130\u015Fe ara verme nedeni en fazla 2000 karakter olabilir.");
+  return input.quantity;
+}
+function activeLotInterruptions(seed, lot) {
+  return (seed.productionInterruptions ?? []).filter((item) => isProductionInterruption(item) && !item.completedAt && lot?.interruptionIds?.includes(item.id));
+}
+function isProductionInterruption(item) {
+  return item.producedQuantity !== 0 && item.kind !== "partial-completion";
+}
+function isProtectedProductionRemainder(item) {
+  return item.producedQuantity !== 0;
+}
+function hasActiveProductionInterruption(seed, chargeId, interruptionId) {
+  const records2 = seed.productionInterruptions ?? [];
+  if (records2.some((item) => isProductionInterruption(item) && !item.completedAt && (Boolean(chargeId && item.chargeId === chargeId) || item.id === interruptionId))) return true;
+  return Boolean(interruptionId && !records2.some((item) => item.id === interruptionId));
+}
+function hasProtectedProductionRemainder(seed, chargeId, interruptionId) {
+  const records2 = seed.productionInterruptions ?? [];
+  if (records2.some((item) => isProtectedProductionRemainder(item) && (Boolean(chargeId && item.chargeId === chargeId) || item.id === interruptionId))) return true;
+  return Boolean(interruptionId && !records2.some((item) => item.id === interruptionId));
+}
+function finishProductionInterruptions(seed, chargeId, process2, completedAt) {
+  if (!chargeId) return;
+  for (const item of seed.productionInterruptions ?? []) if (item.chargeId === chargeId && item.process === process2 && !item.completedAt) item.completedAt = completedAt;
+}
+function hasRecordedTurningProduction(seed, batch) {
+  if (batch.sharedCharge && (seed.machines.some((machine) => machine.currentJob.quantity > 0 && machine.currentJob.sharedCharge?.id === batch.sharedCharge.id) || (seed.wipLots ?? []).some((lot) => lot.sharedCharge?.id === batch.sharedCharge.id) || (seed.productionHistory ?? []).some((entry) => entry.inventoryStatus !== "voided" && entry.completedQuantity > 0 && entry.sharedCharge?.id === batch.sharedCharge.id))) return true;
+  const key = (value) => (value ?? "").trim().toUpperCase();
+  const sameWork = (record) => Boolean(key(batch.workOrder)) && key(record.workOrder) === key(batch.workOrder) && key(record.product) === key(batch.product);
+  const events = (seed.productionInterruptions ?? []).filter((item) => item.chargeId === batch.id || item.id === batch.interruptionId || !item.chargeId && sameWork(item));
+  const eventIds = new Set(events.map((item) => item.id));
+  const linkedEvent = (ids) => ids?.some((id) => eventIds.has(id)) ?? false;
+  if (events.some((item) => item.producedQuantity !== 0)) return true;
+  if (batch.interruptionId && !events.some((item) => item.id === batch.interruptionId)) return true;
+  if (events.some((item) => item.id === batch.interruptionId && item.chargeId !== batch.id)) return true;
+  if (seed.machines.some((machine) => machine.currentJob.quantity > 0 && (machine.currentJob.batchId === batch.id || !machine.currentJob.batchId && sameWork(machine.currentJob)))) return true;
+  if ((seed.productionHistory ?? []).some((item) => item.inventoryStatus !== "voided" && item.completedQuantity !== 0 && (item.sourceBatchId === batch.id || (!item.sourceBatchId || item.sourceBatchId === item.id) && sameWork(item) || linkedEvent(item.interruptionIds)))) return true;
+  if ((seed.wipLots ?? []).some((item) => item.sourceBatchId === batch.id || (!item.sourceBatchId || item.sourceBatchId === item.sourceHistoryEntryId) && sameWork(item) || linkedEvent(item.interruptionIds))) return true;
+  return (seed.processCurrentJobs ?? []).some((item) => item.batchId === batch.id || !item.batchId && sameWork(item));
+}
+function protectedInterruptedBatches(seed, batches = []) {
+  const latest = /* @__PURE__ */ new Map();
+  for (const item of seed.productionInterruptions ?? []) if (item.process === "turning" && isProtectedProductionRemainder(item) && !item.completedAt && item.turningBatch) latest.set(item.chargeId, item);
+  return [...latest.values()].filter((item) => !seed.machines.some((machine) => machine.currentJob.batchId === item.chargeId && machine.currentJob.quantity > 0)).map((item) => {
+    const matches = (batch) => batch.id === item.chargeId && batch.interruptionId === item.id && batch.quantity === item.remainingQuantity;
+    return { ...batches.find(matches) ?? seed.manualBatches?.find(matches) ?? item.turningBatch };
+  });
+}
+function withInterruptedBatches(seed, batches) {
+  const live = protectedInterruptedBatches(seed, batches);
+  const known = new Set((seed.productionInterruptions ?? []).filter((item) => item.process === "turning" && isProtectedProductionRemainder(item) && item.turningBatch).map((item) => item.chargeId));
+  const result = batches.filter((batch) => !known.has(batch.id)).map((batch) => ({ ...batch }));
+  result.push(...live);
+  return result;
+}
+function canonicalSwitchSnapshot(snapshot, queueDefaults = false) {
+  if (!Array.isArray(snapshot) || snapshot.length !== 11 || !Array.isArray(snapshot[10])) throw new Error("Invalid switch snapshot");
+  const queue = [...snapshot[10]].map((batch) => queueDefaults ? { ...batch, locked: batch.locked ?? false, manuallyPlaced: batch.manuallyPlaced ?? false, workOrder: batch.workOrder ?? "" } : batch).sort((a, b) => a.machineId < b.machineId ? -1 : a.machineId > b.machineId ? 1 : a.planColumn - b.planColumn);
+  const stable2 = (value) => {
+    if (Array.isArray(value)) return value.map(stable2);
+    if (value && typeof value === "object") return Object.fromEntries(Object.entries(value).sort(([a], [b]) => a < b ? -1 : a > b ? 1 : 0).map(([key, item]) => [key, stable2(item)]));
+    return value;
+  };
+  return JSON.stringify(stable2([...snapshot.slice(0, 10), queue]));
+}
+function compactSnapshot(canonical) {
+  let a = 3735928559, b = 1103547991;
+  for (let index = 0; index < canonical.length; index++) {
+    const code3 = canonical.charCodeAt(index);
+    a = Math.imul(a ^ code3, 2654435761);
+    b = Math.imul(b ^ code3, 1597334677);
+  }
+  a = Math.imul(a ^ a >>> 16, 2246822507) ^ Math.imul(b ^ b >>> 13, 3266489909);
+  b = Math.imul(b ^ b >>> 16, 2246822507) ^ Math.imul(a ^ a >>> 13, 3266489909);
+  return `v2:${canonical.length}:${(a >>> 0).toString(16)}${(b >>> 0).toString(16)}`;
+}
+function productionSwitchSnapshot(seed, batches) {
+  return [seed.machines, seed.processCurrentJobs ?? [], seed.wipLots ?? [], seed.productionInterruptions ?? [], seed.processOperationOverrides ?? [], seed.processMasterData, seed.calendarEvents, seed.products, seed.holidays, seed.setupSettings, batches];
+}
+function productionSwitchSignature(seed, batches) {
+  return compactSnapshot(canonicalSwitchSnapshot(productionSwitchSnapshot(seed, batches)));
+}
+function assertProductionSwitchSnapshot(seed, batches, input) {
+  if (!input?.expectedSignature) return;
+  const current = productionSwitchSignature(seed, batches);
+  if (input.expectedSignature === current) return;
+  const displayed = canonicalSwitchSnapshot(productionSwitchSnapshot(seed, batches), true);
+  if (input.expectedSignature === compactSnapshot(displayed)) return;
+  try {
+    if (canonicalSwitchSnapshot(JSON.parse(input.expectedSignature), true) === displayed) return;
+  } catch {
+  }
+  throw new Error("Mevcut i\u015F veya kuyruk de\u011Fi\u015Fti. Pencereyi kapat\u0131p g\xFCncel kay\u0131tla yeniden a\xE7\u0131n.");
+}
+
 // lib/turning-queue-identity.ts
 function reconcileTurningQueue(seed, batches) {
   const inspected = inspectTurningQueue(seed, batches);
@@ -5333,6 +5333,359 @@ function routedDeliveryReadyAt(seed, routeCompletionSerial, family, lastProcess 
   const rule = family ? flowRule(seed, family, lastProcess, "delivery") : void 0;
   if (rule?.mode === "static") return addDepartmentWorkMinutes(seed, routeCompletionSerial, rule.minutes);
   return seed.productionArea === "cubuk-filtre" ? seed.monthlyCustomerDemand ? filterQualityReadyAt(seed, routeCompletionSerial) : routeCompletionSerial + 0.5 : addFactoryWorkdays(seed, routeCompletionSerial, processWaitWorkdays(seed, lastProcess));
+}
+
+// lib/production-archive.ts
+function productionHistoryLots(seed, entry) {
+  const matching = (seed.wipLots ?? []).filter((lot) => lot.product === entry.product && lot.workOrder === entry.workOrder);
+  if (entry.inventoryStatus === "delivered" && entry.wipAllocations) return matching.filter((lot) => entry.wipAllocations.some((item) => item.lotId === lot.id));
+  const direct = matching.filter((lot) => lot.sourceHistoryEntryId === entry.id);
+  return direct.length ? direct : matching.filter((lot) => lot.sourceHistoryEntryId === entry.sourceEntryId);
+}
+
+// lib/daily-demand.ts
+function assertFilterMonthlyPlan(plan, known) {
+  const twelve = (values) => Array.isArray(values) && values.length === 12;
+  if (!Number.isInteger(plan.year) || plan.year < 2e3 || plan.year > 2100 || !twelve(plan.workingDays) || plan.workingDays.some((days) => !(days >= 0 && days <= 31) || days * 2 % 1 !== 0)) throw new Error("\xC7al\u0131\u015Fma G\xFCnleri: y\u0131l veya ayl\u0131k i\u015F g\xFCn\xFC ge\xE7ersiz.");
+  if (plan.months !== void 0) {
+    if (!twelve(plan.months) || plan.months.some((month) => typeof month !== "string" || !/^\d{4}-(0[1-9]|1[0-2])$/.test(month))) {
+      throw new Error("\xC7al\u0131\u015Fma G\xFCnleri: ay ba\u015Fl\u0131klar\u0131 ge\xE7ersiz.");
+    }
+    const startYear = Number(plan.months[0].slice(0, 4)), startMonth = Number(plan.months[0].slice(5, 7));
+    if (startYear !== plan.year || startYear < 2e3 || startYear > 2100) throw new Error("\xC7al\u0131\u015Fma G\xFCnleri: ay ba\u015Fl\u0131\u011F\u0131 y\u0131l\u0131 ge\xE7ersiz.");
+    for (let i = 0; i < 12; i++) {
+      const total = startYear * 12 + (startMonth - 1) + i;
+      const expected = `${String(Math.floor(total / 12)).padStart(4, "0")}-${String(total % 12 + 1).padStart(2, "0")}`;
+      if (plan.months[i] !== expected || Math.floor(total / 12) > 2100) throw new Error("\xC7al\u0131\u015Fma G\xFCnleri: aylar ard\u0131\u015F\u0131k 12 ay olmal\u0131d\u0131r.");
+    }
+  }
+  if (!Array.isArray(plan.rows) || !plan.rows.length || plan.rows.length > 60) throw new Error("\xC7al\u0131\u015Fma G\xFCnleri: \xFCr\xFCn sat\u0131r\u0131 bulunamad\u0131.");
+  for (const row of plan.rows) {
+    if (!known.has(row.product) || !["internal", "external"].includes(row.kind) || !twelve(row.quantities) || row.quantities.some((n) => !Number.isSafeInteger(n) || n < 0)) throw new Error(`\xC7al\u0131\u015Fma G\xFCnleri: ${row.label || "sat\u0131r"} \xFCr\xFCn\xFC, t\xFCr\xFC veya ayl\u0131k adedi ge\xE7ersiz.`);
+  }
+}
+
+// lib/filter-monthly-demand.ts
+var FILTER_315 = "F.00V.P01.315";
+function filterMonthlyMonths(plan) {
+  if (Array.isArray(plan.months) && plan.months.length === 12) return plan.months;
+  return Array.from({ length: 12 }, (_, index) => `${plan.year}-${String(index + 1).padStart(2, "0")}`);
+}
+function filterMonthlyDateBounds(months) {
+  const firstMonth = months[0];
+  const lastMonth = months[months.length - 1];
+  const lastYear = Number(lastMonth.slice(0, 4));
+  const lastMonthNum = Number(lastMonth.slice(5, 7));
+  const lastDay = new Date(Date.UTC(lastYear, lastMonthNum, 0)).toISOString().slice(0, 10);
+  return { first: `${firstMonth}-01`, last: lastDay };
+}
+var FILTER_EXPECTED_GOOD_PERCENT = { "F.00V.P01.309": 96, [FILTER_315]: 96 };
+var integer = (n) => Number.isSafeInteger(n) && n >= 0;
+var dateValid = (s) => typeof s === "string" && /^\d{4}-\d{2}-\d{2}$/.test(s) && Number.isFinite(Date.parse(s)) && new Date(s).toISOString().slice(0, 10) === s;
+var serial = (s) => (Date.parse(`${s}T00:00:00Z`) - Date.UTC(1899, 11, 30)) / 864e5;
+var iso = (n) => new Date(Date.UTC(1899, 11, 30) + n * 864e5).toISOString().slice(0, 10);
+function filterGoodPieces(product, physical) {
+  if (!integer(physical)) throw new Error("Fiziksel adet ge\xE7ersiz.");
+  const percent = FILTER_EXPECTED_GOOD_PERCENT[product];
+  return percent === void 0 ? physical : Number(BigInt(physical) * BigInt(percent) / BigInt(100));
+}
+function filterRequiredInput(product, good) {
+  if (!integer(good)) throw new Error("Sa\u011Flam par\xE7a ihtiyac\u0131 ge\xE7ersiz.");
+  const percent = FILTER_EXPECTED_GOOD_PERCENT[product];
+  const result = percent === void 0 ? good : Number((BigInt(good) * BigInt(100) + BigInt(percent - 1)) / BigInt(percent));
+  if (!integer(result)) throw new Error("Gerekli giri\u015F adedi g\xFCvenli s\u0131n\u0131r\u0131 a\u015F\u0131yor.");
+  return result;
+}
+var FILTER_MONTHLY_RULES = [
+  { product: "F.00V.C15.100", label: "C100-DRS", inputs: ["501-RBTR", "003-RBCD"], percent: 103, unit: 15e3, output: 15e3 },
+  { product: "F.00V.C15.002", label: "002-DRS", inputs: ["001-RBCD", "001-NaP", "001-CtP"], percent: 104, unit: 1e3, output: 1e3 },
+  { product: "2.433.084.081", label: "081-DRS", inputs: ["481-HoP", "481-CtP/NaP", "424-HoP/CtP"], percent: 104, unit: 1e3, output: 1100 }
+];
+function defaultFilterMonthlyFormula(product) {
+  const rule = FILTER_MONTHLY_RULES.find((item) => item.product === product);
+  return rule ? { percent: rule.percent, unit: rule.unit, output: rule.output } : void 0;
+}
+function formatFilterMonthlyRule(formula) {
+  return `ceil(sum \xD7 ${formula.percent}/100 \xF7 ${formula.unit}) \xD7 ${formula.output}`;
+}
+function computeFilterMonthlyFormulaQuantities(row) {
+  const defaultRule = defaultFilterMonthlyFormula(row.product);
+  if (row.inputs.some((input) => input.quantities.length !== 12 || input.quantities.some((n) => !integer(n)))) {
+    throw new Error("Kaynak adet tam say\u0131 ve s\u0131f\u0131r veya daha b\xFCy\xFCk olmal\u0131d\u0131r.");
+  }
+  if (!defaultRule) return [...row.inputs[0].quantities];
+  const formula = row.formula ?? defaultRule;
+  if (!integer(formula.percent) || formula.percent < 1 || formula.percent > 1e3 || !integer(formula.unit) || formula.unit < 1 || !integer(formula.output) || formula.output < 1) {
+    throw new Error("Form\xFCl parametreleri ge\xE7ersiz: katsay\u0131 %1\u20131000, b\xF6len ve \xE7arpan pozitif tam say\u0131 olmal\u0131d\u0131r.");
+  }
+  const quantities = Array.from({ length: 12 }, (_, month) => {
+    const total = row.inputs.reduce((sum, input) => sum + BigInt(input.quantities[month]), BigInt(0));
+    return Number((total * BigInt(formula.percent) + BigInt(100 * formula.unit - 1)) / BigInt(100 * formula.unit) * BigInt(formula.output));
+  });
+  if (quantities.some((n) => !integer(n))) throw new Error("Hesaplanan adet g\xFCvenli s\u0131n\u0131r\u0131 a\u015F\u0131yor.");
+  return quantities;
+}
+function recalculateFilterMonthlyRows(rows) {
+  return rows.map((row) => {
+    const defaultRule = defaultFilterMonthlyFormula(row.product);
+    const formulaQuantities = computeFilterMonthlyFormulaQuantities(row);
+    if (!defaultRule) return { ...row, quantities: formulaQuantities };
+    const overrides = row.manualOverrides;
+    if (overrides !== void 0) {
+      if (!Array.isArray(overrides) || overrides.length !== 12 || overrides.some((value) => value !== null && !integer(value))) {
+        throw new Error("Elle girilen ayl\u0131k adet tam say\u0131 ve s\u0131f\u0131r veya daha b\xFCy\xFCk olmal\u0131d\u0131r.");
+      }
+    }
+    const effectiveFormula = row.formula ?? defaultRule;
+    const isDefaultFormula = effectiveFormula.percent === defaultRule.percent && effectiveFormula.unit === defaultRule.unit && effectiveFormula.output === defaultRule.output;
+    const hasOverride = Boolean(overrides?.some((value) => value !== null));
+    const quantities = formulaQuantities.map((value, month) => overrides?.[month] != null ? overrides[month] : value);
+    const nextRow = {
+      ...row,
+      rule: formatFilterMonthlyRule(effectiveFormula),
+      quantities
+    };
+    if (isDefaultFormula) delete nextRow.formula;
+    else nextRow.formula = { ...effectiveFormula };
+    if (hasOverride) nextRow.manualOverrides = [...overrides];
+    else delete nextRow.manualOverrides;
+    return nextRow;
+  });
+}
+function filterDeliveryBaselineFor(seed, year) {
+  return seed.filterMonthlyDeliveryBaselines?.find((item) => item.year === year) ?? (seed.monthlyCustomerDemand?.year === year ? seed.monthlyCustomerDemand.deliveryBaseline : void 0) ?? (seed.filterInitialStockSetup?.deliveryBaseline?.year === year ? seed.filterInitialStockSetup.deliveryBaseline : void 0);
+}
+function promoteFilterMonthlyEvidence(seed) {
+  if (seed.productionArea !== "cubuk-filtre") return;
+  const monthly = seed.monthlyCustomerDemand;
+  if (!seed.filterInitialStockSetup && monthly?.stockReconciliation) seed.filterInitialStockSetup = structuredClone({ ...monthly.stockReconciliation, sourceRows: monthly.stockReconciliation.sourceRows ?? monthly.openingStock?.rows });
+  const baseline = monthly?.deliveryBaseline ?? (monthly && seed.orderImport?.shipmentsThrough ? { year: monthly.year, snapshotDate: monthly.snapshotDate, importedAt: monthly.importedAt, shipmentsThrough: seed.orderImport.shipmentsThrough, handovers: monthly.handovers } : seed.filterInitialStockSetup?.deliveryBaseline);
+  if (baseline && !seed.filterMonthlyDeliveryBaselines?.some((item) => item.year === baseline.year)) seed.filterMonthlyDeliveryBaselines = [...seed.filterMonthlyDeliveryBaselines ?? [], structuredClone(baseline)];
+}
+function isCalendarYearFilterMonthly(plan) {
+  return !Array.isArray(plan.months) || plan.months.length !== 12 || plan.months[0] === `${plan.year}-01` && plan.months[11] === `${plan.year}-12`;
+}
+function enumerateFilterMonthlyRange(startDate, endDate, year) {
+  if (!dateValid(startDate) || !dateValid(endDate) || startDate > endDate) return null;
+  if (year !== void 0 && (startDate < `${year}-01-01` || endDate > `${year + 1}-12-31`)) return null;
+  const sy = Number(startDate.slice(0, 4)), sm = Number(startDate.slice(5, 7));
+  const ey = Number(endDate.slice(0, 4)), em = Number(endDate.slice(5, 7));
+  const count = (ey - sy) * 12 + (em - sm) + 1;
+  if (count < 1 || count > 12) return null;
+  const months = [];
+  let y = sy, m = sm;
+  for (let i = 0; i < count; i++) {
+    months.push(`${y}-${String(m).padStart(2, "0")}`);
+    m += 1;
+    if (m > 12) {
+      m = 1;
+      y += 1;
+    }
+  }
+  return months;
+}
+function filterDemandDayShifts(seed, date) {
+  return machineDayCapacity(seed, { id: "CF-DEMAND", shiftFactor: 2 }, serial(date)).shifts;
+}
+function buildFilterMonthlyOrders(seed, data) {
+  if (seed.productionArea !== "cubuk-filtre" || data.format !== "filter-monthly") throw new Error("Ayl\u0131k dosya yaln\u0131z \xC7ubuk Filtre alan\u0131na uygulanabilir.");
+  assertFilterMonthlyPlan(data, new Set(seed.products.map((p) => p.product)));
+  const planMonths = filterMonthlyMonths(data);
+  const calendarRollover = isCalendarYearFilterMonthly(data);
+  const startMonth = data.startDate.slice(0, 7), endMonth = data.endDate.slice(0, 7);
+  let activeMonths;
+  let allowedYears;
+  if (calendarRollover) {
+    const ranged = enumerateFilterMonthlyRange(data.startDate, data.endDate, data.year);
+    if (![data.startDate, data.endDate, data.snapshotDate].every(dateValid) || !ranged) throw new Error("Ayl\u0131k sipari\u015F tarihlerini ve y\u0131l\u0131 kontrol edin.");
+    activeMonths = ranged;
+    allowedYears = /* @__PURE__ */ new Set([String(data.year), String(data.year + 1)]);
+  } else {
+    const { first, last } = filterMonthlyDateBounds(planMonths);
+    if (![data.startDate, data.endDate, data.snapshotDate].every(dateValid) || data.startDate > data.endDate || data.startDate < first || data.endDate > last) throw new Error("Ayl\u0131k sipari\u015F tarihlerini ve y\u0131l\u0131 kontrol edin.");
+    activeMonths = planMonths.filter((month) => month >= startMonth && month <= endMonth);
+    allowedYears = new Set(planMonths.map((month) => month.slice(0, 4)));
+  }
+  if (!Array.isArray(data.handovers) || data.handovers.length > 720 || !Array.isArray(data.exceptions) || data.exceptions.length > 1e3) throw new Error("Teslimat veya tarihli ihtiya\xE7 listesi ge\xE7ersiz.");
+  const products = new Set(data.rows.map((r) => r.product));
+  if (products.size !== data.rows.length) throw new Error("Ayl\u0131k \xFCr\xFCn tekrarl\u0131.");
+  for (const row of data.rows) {
+    if (row.formula !== void 0 || row.manualOverrides !== void 0) {
+      if (!defaultFilterMonthlyFormula(row.product)) throw new Error("Form\xFCl veya elle adet yaln\u0131z DRS hesaplanan sat\u0131rlarda kullan\u0131labilir.");
+      recalculateFilterMonthlyRows([row]);
+    }
+  }
+  const manualDelivery = Boolean(data.manualDeliveryMode);
+  const handovers = /* @__PURE__ */ new Map();
+  for (const h of data.handovers) {
+    const key = `${h.product}:${h.month}`;
+    const validMonth = /^\d{4}-(0[1-9]|1[0-2])$/.test(h.month) && allowedYears.has(h.month.slice(0, 4));
+    const futureDisallowed = h.quantity > 0 && h.month > data.snapshotDate.slice(0, 7) && !(manualDelivery && h.month >= startMonth && h.month <= endMonth);
+    if (!products.has(h.product) || !validMonth || !integer(h.quantity) || handovers.has(key) || futureDisallowed) throw new Error("Teslim edilen adet, ay veya \xFCr\xFCn ge\xE7ersiz / tekrarl\u0131.");
+    handovers.set(key, h.quantity);
+  }
+  if (data.openingStock) {
+    if (!dateValid(data.openingStock.cutoffDate) || !Array.isArray(data.openingStock.rows) || data.openingStock.rows.length > 100) throw new Error("Stok kayna\u011F\u0131 ge\xE7ersiz.");
+    const seen = /* @__PURE__ */ new Set();
+    for (const row of data.openingStock.rows) {
+      if (seen.has(row.product) || !seed.products.some((p) => p.product === row.product) || [row.delivered, row.visual, row.heat, row.milling, row.grinding].some((n) => n !== null && !integer(n))) throw new Error("Stok kayna\u011F\u0131 \xFCr\xFCn / adet ge\xE7ersiz.");
+      seen.add(row.product);
+    }
+  }
+  const exceptionKeys = /* @__PURE__ */ new Set();
+  for (const e of data.exceptions) {
+    const key = `${e.product}:${e.date}`;
+    if (!products.has(e.product) || !dateValid(e.date) || e.date < data.startDate || e.date > data.endDate || !integer(e.quantity) || exceptionKeys.has(key)) throw new Error("Tarihli ihtiya\xE7 ge\xE7ersiz / tekrarl\u0131.");
+    exceptionKeys.add(key);
+  }
+  const rows = [];
+  const dailyRows = [];
+  for (const row of data.rows) for (const month of activeMonths) {
+    const m = calendarRollover ? Number(month.slice(5, 7)) - 1 : planMonths.indexOf(month);
+    const ordered = row.quantities[m], key = `${row.product}:${month}`;
+    if (ordered > 0 && month <= data.snapshotDate.slice(0, 7) && !handovers.has(key)) throw new Error(`${row.label} ${month}: tamamlanan teslimat\u0131 girin; yoksa 0 ile do\u011Frulay\u0131n.`);
+    const delivered = handovers.get(key) ?? 0;
+    const remaining = Math.max(0, ordered - delivered);
+    rows.push({ product: row.product, month, ordered, delivered, remaining });
+    const exceptions = data.exceptions.filter((e) => e.product === row.product && e.date.startsWith(month));
+    const assigned = exceptions.reduce((s, e) => s + e.quantity, 0);
+    if (!integer(assigned) || assigned > remaining) throw new Error(`${row.label} ${month}: tarihli adet ayl\u0131k kalan ihtiyac\u0131 a\u015F\u0131yor.`);
+    dailyRows.push(...exceptions.filter((e) => e.quantity > 0));
+    const days = [];
+    const monthYear = Number(month.slice(0, 4)), monthNum = Number(month.slice(5, 7));
+    const end = Math.min(serial(data.endDate), serial(new Date(Date.UTC(monthYear, monthNum, 0)).toISOString().slice(0, 10)));
+    for (let day = Math.max(serial(`${month}-01`), serial(data.startDate)); day <= end; day++) {
+      const date = iso(day);
+      if (exceptions.some((e) => e.date === date)) continue;
+      const weight = filterDemandDayShifts(seed, date);
+      if (weight > 0) days.push({ date, weight });
+    }
+    const residual = remaining - assigned, total = days.reduce((s, d) => s + d.weight, 0);
+    if (residual > 0 && total === 0) throw new Error(`${row.label} ${month}: kalan ihtiyac\u0131 da\u011F\u0131tacak \xE7al\u0131\u015Fma g\xFCn\xFC yok.`);
+    let cumulativeWeight = 0, previous = 0;
+    for (const day of days) {
+      cumulativeWeight += day.weight;
+      const cumulative = Number(BigInt(residual) * BigInt(cumulativeWeight) / BigInt(total));
+      const quantity = cumulative - previous;
+      previous = cumulative;
+      if (quantity > 0) dailyRows.push({ product: row.product, date: day.date, quantity });
+    }
+  }
+  dailyRows.sort((a, b) => a.date.localeCompare(b.date) || a.product.localeCompare(b.product));
+  const orders = [];
+  for (const product of products) {
+    const days = dailyRows.filter((r) => r.product === product);
+    if (!days.length) continue;
+    let quantity = 0;
+    const milestones = days.map((d) => ({ id: `monthly-${product}-${d.date}`, date: d.date, quantity: quantity += d.quantity }));
+    if (!integer(quantity)) throw new Error("Y\u0131ll\u0131k ihtiya\xE7 g\xFCvenli adet s\u0131n\u0131r\u0131n\u0131 a\u015F\u0131yor.");
+    orders.push({
+      id: `monthly-${product}`,
+      product,
+      sourceRow: data.rows.find((r) => r.product === product).sourceRow,
+      quantity,
+      savedPlanned: 0,
+      savedDifference: 0,
+      savedMachines: [],
+      dueDate: milestones.at(-1).date,
+      allowPartial: true,
+      partialDeliveryQuantity: 0,
+      partialDeliveryDate: "",
+      deliveryMilestones: milestones
+    });
+  }
+  return { orders, rows, dailyRows };
+}
+var PERCENT_SCALE = BigInt(1e8);
+function zeroBatchFilter(seed, product) {
+  if (seed.productionArea !== "cubuk-filtre" || FILTER_EXPECTED_GOOD_PERCENT[product] !== void 0) return void 0;
+  return seed.products.find((item) => item.product === product && item.batchSize === 0);
+}
+function filterInputFactor(item) {
+  const rates = [item.setupScrapPercent ?? 0, item.productionScrapPercent ?? 0];
+  if (rates.some((n) => !Number.isFinite(n) || n < 0) || rates[0] + rates[1] >= 100)
+    throw new Error("\xC7ubuk Filtre \u0131skarta oranlar\u0131n\u0131 kontrol edin.");
+  return PERCENT_SCALE + rates.reduce((sum, rate) => sum + BigInt(Math.round(rate * 1e6)), BigInt(0));
+}
+function filterSupplyGoodPieces(seed, product, physical, completed = false) {
+  return seed.productionArea === "cubuk-filtre" && seed.monthlyCustomerDemand && !completed ? filterGoodPieces(product, physical) : physical;
+}
+function filterTurningGoodPieces(seed, product, physical) {
+  const zero = zeroBatchFilter(seed, product);
+  if (!zero) return filterSupplyGoodPieces(seed, product, physical);
+  if (!integer(physical)) throw new Error("Fiziksel adet ge\xE7ersiz.");
+  return Number(BigInt(physical) * PERCENT_SCALE / filterInputFactor(zero));
+}
+function filterCommittedSupply(seed, batches) {
+  const rows = [];
+  if (!seed.customerDemand) for (const [product, quantity] of Object.entries(seed.openingStock ?? {})) rows.push({ id: `opening:${product}`, product, quantity, completed: true });
+  for (const [index, row] of (seed.processStockSettings?.opening ?? []).entries()) rows.push({ id: `stock:${index}`, product: row.product, quantity: row.quantity, completed: row.groupId === "warehouse" });
+  for (const machine of seed.machines) if (machine.currentJob.quantity > 0) rows.push({ id: `current:${machine.id}`, product: machine.currentJob.product, quantity: machine.currentJob.quantity, chargeId: machine.currentJob.sharedCharge?.id });
+  for (const entry of seed.productionHistory ?? []) if ((entry.inventoryStatus ?? "semi-finished") === "semi-finished") {
+    const lots = (seed.wipLots ?? []).filter((lot) => lot.sourceHistoryEntryId === entry.id && lot.availableQuantity > 0 && !["delivered", "scrapped"].includes(lot.stage));
+    const linked = lots.reduce((sum, lot) => sum + lot.availableQuantity, 0);
+    if (linked > entry.completedQuantity) throw new Error(`${entry.product}: \u015Farj ve ar\u015Fiv miktarlar\u0131 uzla\u015Fm\u0131yor.`);
+    for (const lot of lots) rows.push({ id: `wip:${lot.id}`, product: lot.product, quantity: lot.availableQuantity, completed: lot.stage === "delivery-ready", chargeId: lot.sharedCharge?.id });
+    if (entry.completedQuantity > linked) rows.push({ id: `history:${entry.id}`, product: entry.product, quantity: entry.completedQuantity - linked, chargeId: entry.sharedCharge?.id });
+  }
+  for (const batch of batches) if (batch.status === "planned" && batch.quantity > 0) rows.push({ id: `batch:${batch.id}`, product: batch.product, quantity: batch.quantity, chargeId: batch.sharedCharge?.id, planned: true });
+  const cumulative = /* @__PURE__ */ new Map();
+  return rows.sort((a, b) => Number(Boolean(a.planned)) - Number(Boolean(b.planned)) || a.id.localeCompare(b.id)).map((row) => {
+    const turning = row.planned || row.id.startsWith("current:");
+    const pooled = turning && zeroBatchFilter(seed, row.product);
+    const forecast = turning ? filterTurningGoodPieces : filterSupplyGoodPieces;
+    if (!pooled && !row.chargeId || row.completed) return { ...row, quantity: filterSupplyGoodPieces(seed, row.product, row.quantity, row.completed) };
+    const key = pooled ? row.product : `${row.product}:${row.chargeId}`, before = cumulative.get(key) ?? 0, after = before + row.quantity;
+    cumulative.set(key, after);
+    return { ...row, quantity: forecast(seed, row.product, after) - forecast(seed, row.product, before) };
+  });
+}
+function filterInputForShortage(seed, product, good) {
+  const zero = zeroBatchFilter(seed, product);
+  if (zero) {
+    if (!integer(good)) throw new Error("Sa\u011Flam par\xE7a ihtiyac\u0131 ge\xE7ersiz.");
+    const result = Number((BigInt(good) * filterInputFactor(zero) + PERCENT_SCALE - BigInt(1)) / PERCENT_SCALE);
+    if (!integer(result)) throw new Error("Gerekli giri\u015F adedi g\xFCvenli s\u0131n\u0131r\u0131 a\u015F\u0131yor.");
+    return result;
+  }
+  return seed.productionArea === "cubuk-filtre" && seed.monthlyCustomerDemand ? filterRequiredInput(product, good) : good;
+}
+function filterHistoryGoodPieces(seed, entry) {
+  if (seed.productionArea !== "cubuk-filtre" || !seed.monthlyCustomerDemand) return entry.completedQuantity;
+  const lots = (seed.wipLots ?? []).filter((l) => l.sourceHistoryEntryId === entry.id && l.availableQuantity > 0 && !["delivered", "scrapped"].includes(l.stage));
+  const linked = lots.reduce((s, l) => s + l.availableQuantity, 0);
+  if (linked > entry.completedQuantity) throw new Error(`${entry.product}: \u015Farj ve ar\u015Fiv miktarlar\u0131 uzla\u015Fm\u0131yor.`);
+  return lots.reduce((s, l) => s + filterSupplyGoodPieces(seed, l.product, l.availableQuantity, l.stage === "delivery-ready"), 0) + filterSupplyGoodPieces(seed, entry.product, entry.completedQuantity - linked);
+}
+
+// lib/delivery-readiness.ts
+function datedEvents(seed, result, processPlan) {
+  const representedBatchIds = /* @__PURE__ */ new Set([
+    ...processPlan.jobs.filter((job) => job.source === "turning-plan" && Boolean(seed.processMasterData)).map((job) => job.batchId),
+    ...(seed.wipLots ?? []).map((lot) => lot.sourceBatchId).filter(Boolean)
+  ]);
+  const representedLotIds = new Set(processPlan.jobs.filter((job) => job.source === "wip" && job.deliveryReadyAt > 0).map((job) => job.batchId));
+  const filterQuantities = seed.productionArea === "cubuk-filtre" ? new Map(filterCommittedSupply(seed, result.batches).map((row) => [row.id, row.quantity])) : void 0;
+  const routed = processPlan.jobs.filter((job) => {
+    const lot = seed.wipLots?.find((item) => item.id === job.wipLotId);
+    return !lot || lot.stage !== "on-hold" && lot.stage !== "unclassified";
+  }).filter((job) => job.quantity > 0 && job.deliveryReadyAt > 0 && (Boolean(processMasterDataForProduct(seed.processMasterData, job.product)?.route) || job.operations.some((operation) => operation.process === "gkm") || (seed.wipLots ?? []).some((lot) => lot.id === job.wipLotId && lot.stage === "delivery-ready"))).map((job) => ({ id: `route:${job.batchId}`, product: job.product.toUpperCase(), quantity: filterQuantities?.get(job.source === "wip" ? `wip:${job.wipLotId}` : job.source === "current-turning" ? `current:${job.turningMachineId}` : `batch:${job.batchId}`) ?? filterSupplyGoodPieces(seed, job.product, job.quantity, Boolean(seed.wipLots?.find((lot) => lot.id === job.wipLotId && lot.stage === "delivery-ready"))), readyAt: job.deliveryReadyAt, source: "routed", routeSource: job.source, wipLotId: job.wipLotId }));
+  const fallbackBatches = result.batches.filter((batch) => !seed.processMasterData && batch.status === "planned" && !hasActiveProductionInterruption(seed, batch.id, batch.interruptionId) && batch.quantity > 0 && batch.end > 0 && !representedBatchIds.has(batch.id)).map((batch) => ({ id: `batch:${batch.id}`, product: batch.product.toUpperCase(), quantity: filterTurningGoodPieces(seed, batch.product, batch.quantity), readyAt: turningDeliveryReadyAt(batch.end), source: "turning-fallback" }));
+  const fallbackReadyWip = (seed.wipLots ?? []).filter((lot) => !seed.processMasterData && lot.stage === "delivery-ready" && lot.availableQuantity > 0 && lot.readyAt > 0 && !representedLotIds.has(lot.id)).map((lot) => ({ id: `wip:${lot.id}`, product: lot.product.toUpperCase(), quantity: lot.availableQuantity, readyAt: lot.readyAt, source: "wip-fallback", wipLotId: lot.id }));
+  const { byLot } = shipmentStock(seed);
+  return [...routed, ...fallbackBatches, ...fallbackReadyWip].map((event) => event.wipLotId && byLot.has(event.wipLotId) ? { ...event, quantity: Math.max(0, event.quantity - byLot.get(event.wipLotId)) } : event).filter((event) => event.quantity > 0 && Number.isFinite(event.readyAt) && event.readyAt > 0).sort((left, right) => left.readyAt - right.readyAt || left.id.localeCompare(right.id));
+}
+function buildDeliveryReadinessEvents(seed, result, plan = buildDownstreamProcessPlan(seed, result)) {
+  return datedEvents(seed, result, plan);
+}
+function deliveryReadyQuantityByDate(seed, result, product, serial2) {
+  return deliveryReadyQuantityFromEvents(seed, buildDeliveryReadinessEvents(seed, result), product, serial2);
+}
+function deliveryReadyQuantityFromEvents(seed, events, product, serial2) {
+  const code3 = product.trim().toUpperCase();
+  const dueDay = Math.floor(serial2);
+  const openingStock = seed.customerDemand ? 0 : Math.max(0, seed.openingStock?.[code3] ?? 0);
+  return openingStock + events.filter((event) => event.product === code3 && Math.floor(event.readyAt) <= dueDay).reduce((sum, event) => sum + event.quantity, 0);
 }
 
 // lib/weekly-plan-status.ts
@@ -7907,6 +8260,16 @@ function getWarehouseTransferredQty(cpmWo) {
   const raw = cpmWo?.warehouseTransferredQty;
   return typeof raw === "number" && Number.isFinite(raw) && raw > 0 ? raw : 0;
 }
+function packageShare(seed, doc) {
+  if (doc.packageReview) return null;
+  const saved = seed.productionHistory?.filter((h2) => h2.cpm145hLineId === doc.lineId) ?? [];
+  if (!saved.length) return doc.ownQuantity ?? doc.quantity;
+  const [h] = saved;
+  if (saved.length !== 1 || h.inventoryStatus !== "delivered" || receiptKey(h.workOrder, h.product) !== receiptKey(doc.trace, doc.product) || h.cpm145hDocumentAt !== doc.documentAt || (h.cpm145hDocumentQuantity ?? h.completedQuantity) !== doc.quantity || doc.ownQuantity != null && doc.ownQuantity !== h.completedQuantity) return null;
+  if (h.cpm145hDocumentQuantity == null) return h.completedQuantity;
+  if (!h.cpm145hPackageNumber || doc.packageNumber && h.cpm145hPackageNumber !== doc.packageNumber || !Number.isSafeInteger(h.completedQuantity) || h.completedQuantity <= 0 || h.completedQuantity > doc.quantity || h.wipAllocations?.length !== 1 || h.wipAllocations[0].quantity !== h.completedQuantity || !seed.wipLots?.some((l) => l.id === h.wipAllocations[0].lotId && l.deliveredQuantity === h.completedQuantity && receiptKey(l.workOrder, l.product) === receiptKey(doc.trace, doc.product))) return null;
+  return h.completedQuantity;
+}
 function receiptKey(wo, product) {
   return JSON.stringify([(wo ?? "").trim(), product.trim().toUpperCase()]);
 }
@@ -8350,356 +8713,103 @@ function compareParameters(seed, snapshot, mode = "audit") {
   };
 }
 
-// lib/production-archive.ts
-function productionHistoryLots(seed, entry) {
-  const matching = (seed.wipLots ?? []).filter((lot) => lot.product === entry.product && lot.workOrder === entry.workOrder);
-  if (entry.inventoryStatus === "delivered" && entry.wipAllocations) return matching.filter((lot) => entry.wipAllocations.some((item) => item.lotId === lot.id));
-  const direct = matching.filter((lot) => lot.sourceHistoryEntryId === entry.id);
-  return direct.length ? direct : matching.filter((lot) => lot.sourceHistoryEntryId === entry.sourceEntryId);
+// lib/shipment-stock.ts
+var keyOf = (row) => receiptKey(row.workOrder, row.product);
+function indexRows(rows) {
+  const groups = /* @__PURE__ */ new Map();
+  for (const row of rows) {
+    if (!row.workOrder?.trim()) continue;
+    const key = keyOf(row);
+    const group = groups.get(key) ?? [];
+    group.push(row);
+    groups.set(key, group);
+  }
+  return groups;
 }
-
-// lib/daily-demand.ts
-function assertFilterMonthlyPlan(plan, known) {
-  const twelve = (values) => Array.isArray(values) && values.length === 12;
-  if (!Number.isInteger(plan.year) || plan.year < 2e3 || plan.year > 2100 || !twelve(plan.workingDays) || plan.workingDays.some((days) => !(days >= 0 && days <= 31) || days * 2 % 1 !== 0)) throw new Error("\xC7al\u0131\u015Fma G\xFCnleri: y\u0131l veya ayl\u0131k i\u015F g\xFCn\xFC ge\xE7ersiz.");
-  if (plan.months !== void 0) {
-    if (!twelve(plan.months) || plan.months.some((month) => typeof month !== "string" || !/^\d{4}-(0[1-9]|1[0-2])$/.test(month))) {
-      throw new Error("\xC7al\u0131\u015Fma G\xFCnleri: ay ba\u015Fl\u0131klar\u0131 ge\xE7ersiz.");
-    }
-    const startYear = Number(plan.months[0].slice(0, 4)), startMonth = Number(plan.months[0].slice(5, 7));
-    if (startYear !== plan.year || startYear < 2e3 || startYear > 2100) throw new Error("\xC7al\u0131\u015Fma G\xFCnleri: ay ba\u015Fl\u0131\u011F\u0131 y\u0131l\u0131 ge\xE7ersiz.");
-    for (let i = 0; i < 12; i++) {
-      const total = startYear * 12 + (startMonth - 1) + i;
-      const expected = `${String(Math.floor(total / 12)).padStart(4, "0")}-${String(total % 12 + 1).padStart(2, "0")}`;
-      if (plan.months[i] !== expected || Math.floor(total / 12) > 2100) throw new Error("\xC7al\u0131\u015Fma G\xFCnleri: aylar ard\u0131\u015F\u0131k 12 ay olmal\u0131d\u0131r.");
+function receiptGroups(seed, snapshot) {
+  const groups = new Map((seed.shipmentEvidence ?? []).map((row) => [keyOf(row), row]));
+  if (snapshot?.area !== "torna" || !Number.isFinite(Date.parse(snapshot.capturedAt))) return groups;
+  const conflicts = conflictingReceiptKeys(snapshot.workOrders);
+  for (const order of snapshot.workOrders) {
+    const workOrder = order.uretimNo.trim(), product = order.product.trim().toUpperCase();
+    const key = receiptKey(workOrder, product);
+    const proof = warehouse145hEvidence(order, snapshot.capturedAt);
+    if (conflicts.has(key) || proof.status === "review") {
+      groups.set(key, { workOrder, product, lines: [], review: true });
+    } else if (proof.status === "empty") groups.delete(key);
+    else if (proof.status === "confirmed") {
+      const prior = groups.get(key);
+      const lines = proof.lines.map((line) => {
+        const old = prior?.lines.find((d) => d.lineId === line.lineId && d.quantity === line.quantity && d.documentAt === line.documentAt && d.source === line.source);
+        return !line.packageReview && line.ownQuantity == null && old?.ownQuantity ? old : line;
+      });
+      groups.set(key, { workOrder, product, lines });
     }
   }
-  if (!Array.isArray(plan.rows) || !plan.rows.length || plan.rows.length > 60) throw new Error("\xC7al\u0131\u015Fma G\xFCnleri: \xFCr\xFCn sat\u0131r\u0131 bulunamad\u0131.");
-  for (const row of plan.rows) {
-    if (!known.has(row.product) || !["internal", "external"].includes(row.kind) || !twelve(row.quantities) || row.quantities.some((n) => !Number.isSafeInteger(n) || n < 0)) throw new Error(`\xC7al\u0131\u015Fma G\xFCnleri: ${row.label || "sat\u0131r"} \xFCr\xFCn\xFC, t\xFCr\xFC veya ayl\u0131k adedi ge\xE7ersiz.`);
+  return groups;
+}
+function syncShipmentEvidence(seed, snapshot) {
+  if (seed.productionArea === "cubuk-filtre" || snapshot.area !== "torna") return null;
+  const open = new Set((seed.productionHistory ?? []).filter((h) => h.inventoryStatus === "semi-finished").map(keyOf));
+  const evidence = [...receiptGroups(seed, snapshot).values()].filter((g) => open.has(keyOf(g))).sort((a, b) => keyOf(a).localeCompare(keyOf(b)));
+  if (JSON.stringify(evidence) === JSON.stringify(seed.shipmentEvidence ?? [])) return null;
+  return { ...seed, shipmentEvidence: evidence, planNeedsRecalculation: true };
+}
+function isReviewHold(lot) {
+  return lot.stage === "on-hold" && lot.cpmBalanceReview;
+}
+function productionHolds(seed) {
+  const held = /* @__PURE__ */ new Map();
+  for (const lot of seed.wipLots ?? []) {
+    if (isReviewHold(lot)) held.set(lot.sourceHistoryEntryId, (held.get(lot.sourceHistoryEntryId) ?? 0) + lot.availableQuantity);
+  }
+  return held;
+}
+function reserve(rows, quantity, capacity, result) {
+  for (const row of rows) {
+    const take = Math.min(quantity, Math.max(0, capacity(row)));
+    if (take > 0) result.set(row.id, take);
+    quantity -= take;
+    if (!quantity) break;
   }
 }
-
-// lib/filter-monthly-demand.ts
-var FILTER_315 = "F.00V.P01.315";
-function filterMonthlyMonths(plan) {
-  if (Array.isArray(plan.months) && plan.months.length === 12) return plan.months;
-  return Array.from({ length: 12 }, (_, index) => `${plan.year}-${String(index + 1).padStart(2, "0")}`);
-}
-function filterMonthlyDateBounds(months) {
-  const firstMonth = months[0];
-  const lastMonth = months[months.length - 1];
-  const lastYear = Number(lastMonth.slice(0, 4));
-  const lastMonthNum = Number(lastMonth.slice(5, 7));
-  const lastDay = new Date(Date.UTC(lastYear, lastMonthNum, 0)).toISOString().slice(0, 10);
-  return { first: `${firstMonth}-01`, last: lastDay };
-}
-var FILTER_EXPECTED_GOOD_PERCENT = { "F.00V.P01.309": 96, [FILTER_315]: 96 };
-var integer = (n) => Number.isSafeInteger(n) && n >= 0;
-var dateValid = (s) => typeof s === "string" && /^\d{4}-\d{2}-\d{2}$/.test(s) && Number.isFinite(Date.parse(s)) && new Date(s).toISOString().slice(0, 10) === s;
-var serial = (s) => (Date.parse(`${s}T00:00:00Z`) - Date.UTC(1899, 11, 30)) / 864e5;
-var iso = (n) => new Date(Date.UTC(1899, 11, 30) + n * 864e5).toISOString().slice(0, 10);
-function filterGoodPieces(product, physical) {
-  if (!integer(physical)) throw new Error("Fiziksel adet ge\xE7ersiz.");
-  const percent = FILTER_EXPECTED_GOOD_PERCENT[product];
-  return percent === void 0 ? physical : Number(BigInt(physical) * BigInt(percent) / BigInt(100));
-}
-function filterRequiredInput(product, good) {
-  if (!integer(good)) throw new Error("Sa\u011Flam par\xE7a ihtiyac\u0131 ge\xE7ersiz.");
-  const percent = FILTER_EXPECTED_GOOD_PERCENT[product];
-  const result = percent === void 0 ? good : Number((BigInt(good) * BigInt(100) + BigInt(percent - 1)) / BigInt(percent));
-  if (!integer(result)) throw new Error("Gerekli giri\u015F adedi g\xFCvenli s\u0131n\u0131r\u0131 a\u015F\u0131yor.");
+function shipmentStock(seed, snapshot) {
+  const rows = [];
+  const byEntry = /* @__PURE__ */ new Map(), byLot = /* @__PURE__ */ new Map();
+  const result = { rows, byEntry, byLot };
+  if (seed.productionArea === "cubuk-filtre" || !snapshot && !seed.shipmentEvidence?.length) return result;
+  const groups = receiptGroups(seed, snapshot);
+  const targets = new Set([...groups.values()].map((g) => g.workOrder));
+  const history = indexRows((seed.productionHistory ?? []).filter((h) => targets.has(h.workOrder?.trim())));
+  const lots = indexRows((seed.wipLots ?? []).filter((l) => targets.has(l.workOrder?.trim())));
+  const held = productionHolds(seed);
+  const usable = (h) => Math.max(0, h.completedQuantity - (held.get(h.id) ?? 0));
+  for (const group of groups.values()) {
+    const key = keyOf(group);
+    const saved = history.get(key) ?? [];
+    const entries = saved.filter((h) => h.inventoryStatus === "semi-finished");
+    const delivered = saved.filter((h) => h.inventoryStatus === "delivered");
+    const linked = lots.get(key) ?? [];
+    const active = linked.filter((l) => l.availableQuantity > 0 && l.stage !== "delivered" && l.stage !== "scrapped").sort((a, b) => Number(b.stage === "delivery-ready") - Number(a.stage === "delivery-ready") || a.readyAt - b.readyAt);
+    const open = active.reduce((n, l) => n + l.availableQuantity, 0);
+    const available = entries.reduce((n, h) => n + usable(h), 0);
+    const posted = Math.max(delivered.reduce((n, h) => n + h.completedQuantity, 0), linked.reduce((n, l) => n + l.deliveredQuantity, 0));
+    const total = group.lines.reduce((n, d) => n + d.quantity, 0);
+    const shares = group.lines.map((doc) => packageShare(seed, doc));
+    const own = shares.reduce((n, q) => n + (q ?? 0), 0);
+    const pending = Math.max(0, own - posted);
+    const excluded = pending && open && pending >= open ? available : Math.min(available, pending);
+    let reason = "";
+    if (group.review || shares.some((q) => q == null)) reason = "Evrak veya paket pay\u0131 do\u011Frulanamad\u0131.";
+    else if (saved.some((h) => h.inventoryStatus === "voided") && !posted && !open) reason = "Ar\u015Fiv kayd\u0131 iptal edilmi\u015F.";
+    else if (pending > open && (entries.length || open)) reason = "Sevk a\xE7\u0131k miktar\u0131 a\u015F\u0131yor. Paket pay\u0131n\u0131 kontrol edin.";
+    else if (posted > own) reason = "Kay\u0131tl\u0131 teslim sevk miktar\u0131n\u0131 a\u015F\u0131yor.";
+    else if (pending && entries.length) reason = "Sevk hen\xFCz stok kayd\u0131na i\u015Flenmedi.";
+    reserve(entries, excluded, usable, byEntry);
+    reserve(active.filter((l) => !isReviewHold(l)), pending, (l) => l.availableQuantity, byLot);
+    rows.push({ ...group, open, total, posted, excluded, reason, available: available - excluded });
+  }
   return result;
-}
-var FILTER_MONTHLY_RULES = [
-  { product: "F.00V.C15.100", label: "C100-DRS", inputs: ["501-RBTR", "003-RBCD"], percent: 103, unit: 15e3, output: 15e3 },
-  { product: "F.00V.C15.002", label: "002-DRS", inputs: ["001-RBCD", "001-NaP", "001-CtP"], percent: 104, unit: 1e3, output: 1e3 },
-  { product: "2.433.084.081", label: "081-DRS", inputs: ["481-HoP", "481-CtP/NaP", "424-HoP/CtP"], percent: 104, unit: 1e3, output: 1100 }
-];
-function defaultFilterMonthlyFormula(product) {
-  const rule = FILTER_MONTHLY_RULES.find((item) => item.product === product);
-  return rule ? { percent: rule.percent, unit: rule.unit, output: rule.output } : void 0;
-}
-function formatFilterMonthlyRule(formula) {
-  return `ceil(sum \xD7 ${formula.percent}/100 \xF7 ${formula.unit}) \xD7 ${formula.output}`;
-}
-function computeFilterMonthlyFormulaQuantities(row) {
-  const defaultRule = defaultFilterMonthlyFormula(row.product);
-  if (row.inputs.some((input) => input.quantities.length !== 12 || input.quantities.some((n) => !integer(n)))) {
-    throw new Error("Kaynak adet tam say\u0131 ve s\u0131f\u0131r veya daha b\xFCy\xFCk olmal\u0131d\u0131r.");
-  }
-  if (!defaultRule) return [...row.inputs[0].quantities];
-  const formula = row.formula ?? defaultRule;
-  if (!integer(formula.percent) || formula.percent < 1 || formula.percent > 1e3 || !integer(formula.unit) || formula.unit < 1 || !integer(formula.output) || formula.output < 1) {
-    throw new Error("Form\xFCl parametreleri ge\xE7ersiz: katsay\u0131 %1\u20131000, b\xF6len ve \xE7arpan pozitif tam say\u0131 olmal\u0131d\u0131r.");
-  }
-  const quantities = Array.from({ length: 12 }, (_, month) => {
-    const total = row.inputs.reduce((sum, input) => sum + BigInt(input.quantities[month]), BigInt(0));
-    return Number((total * BigInt(formula.percent) + BigInt(100 * formula.unit - 1)) / BigInt(100 * formula.unit) * BigInt(formula.output));
-  });
-  if (quantities.some((n) => !integer(n))) throw new Error("Hesaplanan adet g\xFCvenli s\u0131n\u0131r\u0131 a\u015F\u0131yor.");
-  return quantities;
-}
-function recalculateFilterMonthlyRows(rows) {
-  return rows.map((row) => {
-    const defaultRule = defaultFilterMonthlyFormula(row.product);
-    const formulaQuantities = computeFilterMonthlyFormulaQuantities(row);
-    if (!defaultRule) return { ...row, quantities: formulaQuantities };
-    const overrides = row.manualOverrides;
-    if (overrides !== void 0) {
-      if (!Array.isArray(overrides) || overrides.length !== 12 || overrides.some((value) => value !== null && !integer(value))) {
-        throw new Error("Elle girilen ayl\u0131k adet tam say\u0131 ve s\u0131f\u0131r veya daha b\xFCy\xFCk olmal\u0131d\u0131r.");
-      }
-    }
-    const effectiveFormula = row.formula ?? defaultRule;
-    const isDefaultFormula = effectiveFormula.percent === defaultRule.percent && effectiveFormula.unit === defaultRule.unit && effectiveFormula.output === defaultRule.output;
-    const hasOverride = Boolean(overrides?.some((value) => value !== null));
-    const quantities = formulaQuantities.map((value, month) => overrides?.[month] != null ? overrides[month] : value);
-    const nextRow = {
-      ...row,
-      rule: formatFilterMonthlyRule(effectiveFormula),
-      quantities
-    };
-    if (isDefaultFormula) delete nextRow.formula;
-    else nextRow.formula = { ...effectiveFormula };
-    if (hasOverride) nextRow.manualOverrides = [...overrides];
-    else delete nextRow.manualOverrides;
-    return nextRow;
-  });
-}
-function filterDeliveryBaselineFor(seed, year) {
-  return seed.filterMonthlyDeliveryBaselines?.find((item) => item.year === year) ?? (seed.monthlyCustomerDemand?.year === year ? seed.monthlyCustomerDemand.deliveryBaseline : void 0) ?? (seed.filterInitialStockSetup?.deliveryBaseline?.year === year ? seed.filterInitialStockSetup.deliveryBaseline : void 0);
-}
-function promoteFilterMonthlyEvidence(seed) {
-  if (seed.productionArea !== "cubuk-filtre") return;
-  const monthly = seed.monthlyCustomerDemand;
-  if (!seed.filterInitialStockSetup && monthly?.stockReconciliation) seed.filterInitialStockSetup = structuredClone({ ...monthly.stockReconciliation, sourceRows: monthly.stockReconciliation.sourceRows ?? monthly.openingStock?.rows });
-  const baseline = monthly?.deliveryBaseline ?? (monthly && seed.orderImport?.shipmentsThrough ? { year: monthly.year, snapshotDate: monthly.snapshotDate, importedAt: monthly.importedAt, shipmentsThrough: seed.orderImport.shipmentsThrough, handovers: monthly.handovers } : seed.filterInitialStockSetup?.deliveryBaseline);
-  if (baseline && !seed.filterMonthlyDeliveryBaselines?.some((item) => item.year === baseline.year)) seed.filterMonthlyDeliveryBaselines = [...seed.filterMonthlyDeliveryBaselines ?? [], structuredClone(baseline)];
-}
-function isCalendarYearFilterMonthly(plan) {
-  return !Array.isArray(plan.months) || plan.months.length !== 12 || plan.months[0] === `${plan.year}-01` && plan.months[11] === `${plan.year}-12`;
-}
-function enumerateFilterMonthlyRange(startDate, endDate, year) {
-  if (!dateValid(startDate) || !dateValid(endDate) || startDate > endDate) return null;
-  if (year !== void 0 && (startDate < `${year}-01-01` || endDate > `${year + 1}-12-31`)) return null;
-  const sy = Number(startDate.slice(0, 4)), sm = Number(startDate.slice(5, 7));
-  const ey = Number(endDate.slice(0, 4)), em = Number(endDate.slice(5, 7));
-  const count = (ey - sy) * 12 + (em - sm) + 1;
-  if (count < 1 || count > 12) return null;
-  const months = [];
-  let y = sy, m = sm;
-  for (let i = 0; i < count; i++) {
-    months.push(`${y}-${String(m).padStart(2, "0")}`);
-    m += 1;
-    if (m > 12) {
-      m = 1;
-      y += 1;
-    }
-  }
-  return months;
-}
-function filterDemandDayShifts(seed, date) {
-  return machineDayCapacity(seed, { id: "CF-DEMAND", shiftFactor: 2 }, serial(date)).shifts;
-}
-function buildFilterMonthlyOrders(seed, data) {
-  if (seed.productionArea !== "cubuk-filtre" || data.format !== "filter-monthly") throw new Error("Ayl\u0131k dosya yaln\u0131z \xC7ubuk Filtre alan\u0131na uygulanabilir.");
-  assertFilterMonthlyPlan(data, new Set(seed.products.map((p) => p.product)));
-  const planMonths = filterMonthlyMonths(data);
-  const calendarRollover = isCalendarYearFilterMonthly(data);
-  const startMonth = data.startDate.slice(0, 7), endMonth = data.endDate.slice(0, 7);
-  let activeMonths;
-  let allowedYears;
-  if (calendarRollover) {
-    const ranged = enumerateFilterMonthlyRange(data.startDate, data.endDate, data.year);
-    if (![data.startDate, data.endDate, data.snapshotDate].every(dateValid) || !ranged) throw new Error("Ayl\u0131k sipari\u015F tarihlerini ve y\u0131l\u0131 kontrol edin.");
-    activeMonths = ranged;
-    allowedYears = /* @__PURE__ */ new Set([String(data.year), String(data.year + 1)]);
-  } else {
-    const { first, last } = filterMonthlyDateBounds(planMonths);
-    if (![data.startDate, data.endDate, data.snapshotDate].every(dateValid) || data.startDate > data.endDate || data.startDate < first || data.endDate > last) throw new Error("Ayl\u0131k sipari\u015F tarihlerini ve y\u0131l\u0131 kontrol edin.");
-    activeMonths = planMonths.filter((month) => month >= startMonth && month <= endMonth);
-    allowedYears = new Set(planMonths.map((month) => month.slice(0, 4)));
-  }
-  if (!Array.isArray(data.handovers) || data.handovers.length > 720 || !Array.isArray(data.exceptions) || data.exceptions.length > 1e3) throw new Error("Teslimat veya tarihli ihtiya\xE7 listesi ge\xE7ersiz.");
-  const products = new Set(data.rows.map((r) => r.product));
-  if (products.size !== data.rows.length) throw new Error("Ayl\u0131k \xFCr\xFCn tekrarl\u0131.");
-  for (const row of data.rows) {
-    if (row.formula !== void 0 || row.manualOverrides !== void 0) {
-      if (!defaultFilterMonthlyFormula(row.product)) throw new Error("Form\xFCl veya elle adet yaln\u0131z DRS hesaplanan sat\u0131rlarda kullan\u0131labilir.");
-      recalculateFilterMonthlyRows([row]);
-    }
-  }
-  const manualDelivery = Boolean(data.manualDeliveryMode);
-  const handovers = /* @__PURE__ */ new Map();
-  for (const h of data.handovers) {
-    const key = `${h.product}:${h.month}`;
-    const validMonth = /^\d{4}-(0[1-9]|1[0-2])$/.test(h.month) && allowedYears.has(h.month.slice(0, 4));
-    const futureDisallowed = h.quantity > 0 && h.month > data.snapshotDate.slice(0, 7) && !(manualDelivery && h.month >= startMonth && h.month <= endMonth);
-    if (!products.has(h.product) || !validMonth || !integer(h.quantity) || handovers.has(key) || futureDisallowed) throw new Error("Teslim edilen adet, ay veya \xFCr\xFCn ge\xE7ersiz / tekrarl\u0131.");
-    handovers.set(key, h.quantity);
-  }
-  if (data.openingStock) {
-    if (!dateValid(data.openingStock.cutoffDate) || !Array.isArray(data.openingStock.rows) || data.openingStock.rows.length > 100) throw new Error("Stok kayna\u011F\u0131 ge\xE7ersiz.");
-    const seen = /* @__PURE__ */ new Set();
-    for (const row of data.openingStock.rows) {
-      if (seen.has(row.product) || !seed.products.some((p) => p.product === row.product) || [row.delivered, row.visual, row.heat, row.milling, row.grinding].some((n) => n !== null && !integer(n))) throw new Error("Stok kayna\u011F\u0131 \xFCr\xFCn / adet ge\xE7ersiz.");
-      seen.add(row.product);
-    }
-  }
-  const exceptionKeys = /* @__PURE__ */ new Set();
-  for (const e of data.exceptions) {
-    const key = `${e.product}:${e.date}`;
-    if (!products.has(e.product) || !dateValid(e.date) || e.date < data.startDate || e.date > data.endDate || !integer(e.quantity) || exceptionKeys.has(key)) throw new Error("Tarihli ihtiya\xE7 ge\xE7ersiz / tekrarl\u0131.");
-    exceptionKeys.add(key);
-  }
-  const rows = [];
-  const dailyRows = [];
-  for (const row of data.rows) for (const month of activeMonths) {
-    const m = calendarRollover ? Number(month.slice(5, 7)) - 1 : planMonths.indexOf(month);
-    const ordered = row.quantities[m], key = `${row.product}:${month}`;
-    if (ordered > 0 && month <= data.snapshotDate.slice(0, 7) && !handovers.has(key)) throw new Error(`${row.label} ${month}: tamamlanan teslimat\u0131 girin; yoksa 0 ile do\u011Frulay\u0131n.`);
-    const delivered = handovers.get(key) ?? 0;
-    const remaining = Math.max(0, ordered - delivered);
-    rows.push({ product: row.product, month, ordered, delivered, remaining });
-    const exceptions = data.exceptions.filter((e) => e.product === row.product && e.date.startsWith(month));
-    const assigned = exceptions.reduce((s, e) => s + e.quantity, 0);
-    if (!integer(assigned) || assigned > remaining) throw new Error(`${row.label} ${month}: tarihli adet ayl\u0131k kalan ihtiyac\u0131 a\u015F\u0131yor.`);
-    dailyRows.push(...exceptions.filter((e) => e.quantity > 0));
-    const days = [];
-    const monthYear = Number(month.slice(0, 4)), monthNum = Number(month.slice(5, 7));
-    const end = Math.min(serial(data.endDate), serial(new Date(Date.UTC(monthYear, monthNum, 0)).toISOString().slice(0, 10)));
-    for (let day = Math.max(serial(`${month}-01`), serial(data.startDate)); day <= end; day++) {
-      const date = iso(day);
-      if (exceptions.some((e) => e.date === date)) continue;
-      const weight = filterDemandDayShifts(seed, date);
-      if (weight > 0) days.push({ date, weight });
-    }
-    const residual = remaining - assigned, total = days.reduce((s, d) => s + d.weight, 0);
-    if (residual > 0 && total === 0) throw new Error(`${row.label} ${month}: kalan ihtiyac\u0131 da\u011F\u0131tacak \xE7al\u0131\u015Fma g\xFCn\xFC yok.`);
-    let cumulativeWeight = 0, previous = 0;
-    for (const day of days) {
-      cumulativeWeight += day.weight;
-      const cumulative = Number(BigInt(residual) * BigInt(cumulativeWeight) / BigInt(total));
-      const quantity = cumulative - previous;
-      previous = cumulative;
-      if (quantity > 0) dailyRows.push({ product: row.product, date: day.date, quantity });
-    }
-  }
-  dailyRows.sort((a, b) => a.date.localeCompare(b.date) || a.product.localeCompare(b.product));
-  const orders = [];
-  for (const product of products) {
-    const days = dailyRows.filter((r) => r.product === product);
-    if (!days.length) continue;
-    let quantity = 0;
-    const milestones = days.map((d) => ({ id: `monthly-${product}-${d.date}`, date: d.date, quantity: quantity += d.quantity }));
-    if (!integer(quantity)) throw new Error("Y\u0131ll\u0131k ihtiya\xE7 g\xFCvenli adet s\u0131n\u0131r\u0131n\u0131 a\u015F\u0131yor.");
-    orders.push({
-      id: `monthly-${product}`,
-      product,
-      sourceRow: data.rows.find((r) => r.product === product).sourceRow,
-      quantity,
-      savedPlanned: 0,
-      savedDifference: 0,
-      savedMachines: [],
-      dueDate: milestones.at(-1).date,
-      allowPartial: true,
-      partialDeliveryQuantity: 0,
-      partialDeliveryDate: "",
-      deliveryMilestones: milestones
-    });
-  }
-  return { orders, rows, dailyRows };
-}
-var PERCENT_SCALE = BigInt(1e8);
-function zeroBatchFilter(seed, product) {
-  if (seed.productionArea !== "cubuk-filtre" || FILTER_EXPECTED_GOOD_PERCENT[product] !== void 0) return void 0;
-  return seed.products.find((item) => item.product === product && item.batchSize === 0);
-}
-function filterInputFactor(item) {
-  const rates = [item.setupScrapPercent ?? 0, item.productionScrapPercent ?? 0];
-  if (rates.some((n) => !Number.isFinite(n) || n < 0) || rates[0] + rates[1] >= 100)
-    throw new Error("\xC7ubuk Filtre \u0131skarta oranlar\u0131n\u0131 kontrol edin.");
-  return PERCENT_SCALE + rates.reduce((sum, rate) => sum + BigInt(Math.round(rate * 1e6)), BigInt(0));
-}
-function filterSupplyGoodPieces(seed, product, physical, completed = false) {
-  return seed.productionArea === "cubuk-filtre" && seed.monthlyCustomerDemand && !completed ? filterGoodPieces(product, physical) : physical;
-}
-function filterTurningGoodPieces(seed, product, physical) {
-  const zero = zeroBatchFilter(seed, product);
-  if (!zero) return filterSupplyGoodPieces(seed, product, physical);
-  if (!integer(physical)) throw new Error("Fiziksel adet ge\xE7ersiz.");
-  return Number(BigInt(physical) * PERCENT_SCALE / filterInputFactor(zero));
-}
-function filterCommittedSupply(seed, batches) {
-  const rows = [];
-  if (!seed.customerDemand) for (const [product, quantity] of Object.entries(seed.openingStock ?? {})) rows.push({ id: `opening:${product}`, product, quantity, completed: true });
-  for (const [index, row] of (seed.processStockSettings?.opening ?? []).entries()) rows.push({ id: `stock:${index}`, product: row.product, quantity: row.quantity, completed: row.groupId === "warehouse" });
-  for (const machine of seed.machines) if (machine.currentJob.quantity > 0) rows.push({ id: `current:${machine.id}`, product: machine.currentJob.product, quantity: machine.currentJob.quantity, chargeId: machine.currentJob.sharedCharge?.id });
-  for (const entry of seed.productionHistory ?? []) if ((entry.inventoryStatus ?? "semi-finished") === "semi-finished") {
-    const lots = (seed.wipLots ?? []).filter((lot) => lot.sourceHistoryEntryId === entry.id && lot.availableQuantity > 0 && !["delivered", "scrapped"].includes(lot.stage));
-    const linked = lots.reduce((sum, lot) => sum + lot.availableQuantity, 0);
-    if (linked > entry.completedQuantity) throw new Error(`${entry.product}: \u015Farj ve ar\u015Fiv miktarlar\u0131 uzla\u015Fm\u0131yor.`);
-    for (const lot of lots) rows.push({ id: `wip:${lot.id}`, product: lot.product, quantity: lot.availableQuantity, completed: lot.stage === "delivery-ready", chargeId: lot.sharedCharge?.id });
-    if (entry.completedQuantity > linked) rows.push({ id: `history:${entry.id}`, product: entry.product, quantity: entry.completedQuantity - linked, chargeId: entry.sharedCharge?.id });
-  }
-  for (const batch of batches) if (batch.status === "planned" && batch.quantity > 0) rows.push({ id: `batch:${batch.id}`, product: batch.product, quantity: batch.quantity, chargeId: batch.sharedCharge?.id, planned: true });
-  const cumulative = /* @__PURE__ */ new Map();
-  return rows.sort((a, b) => Number(Boolean(a.planned)) - Number(Boolean(b.planned)) || a.id.localeCompare(b.id)).map((row) => {
-    const turning = row.planned || row.id.startsWith("current:");
-    const pooled = turning && zeroBatchFilter(seed, row.product);
-    const forecast = turning ? filterTurningGoodPieces : filterSupplyGoodPieces;
-    if (!pooled && !row.chargeId || row.completed) return { ...row, quantity: filterSupplyGoodPieces(seed, row.product, row.quantity, row.completed) };
-    const key = pooled ? row.product : `${row.product}:${row.chargeId}`, before = cumulative.get(key) ?? 0, after = before + row.quantity;
-    cumulative.set(key, after);
-    return { ...row, quantity: forecast(seed, row.product, after) - forecast(seed, row.product, before) };
-  });
-}
-function filterInputForShortage(seed, product, good) {
-  const zero = zeroBatchFilter(seed, product);
-  if (zero) {
-    if (!integer(good)) throw new Error("Sa\u011Flam par\xE7a ihtiyac\u0131 ge\xE7ersiz.");
-    const result = Number((BigInt(good) * filterInputFactor(zero) + PERCENT_SCALE - BigInt(1)) / PERCENT_SCALE);
-    if (!integer(result)) throw new Error("Gerekli giri\u015F adedi g\xFCvenli s\u0131n\u0131r\u0131 a\u015F\u0131yor.");
-    return result;
-  }
-  return seed.productionArea === "cubuk-filtre" && seed.monthlyCustomerDemand ? filterRequiredInput(product, good) : good;
-}
-function filterHistoryGoodPieces(seed, entry) {
-  if (seed.productionArea !== "cubuk-filtre" || !seed.monthlyCustomerDemand) return entry.completedQuantity;
-  const lots = (seed.wipLots ?? []).filter((l) => l.sourceHistoryEntryId === entry.id && l.availableQuantity > 0 && !["delivered", "scrapped"].includes(l.stage));
-  const linked = lots.reduce((s, l) => s + l.availableQuantity, 0);
-  if (linked > entry.completedQuantity) throw new Error(`${entry.product}: \u015Farj ve ar\u015Fiv miktarlar\u0131 uzla\u015Fm\u0131yor.`);
-  return lots.reduce((s, l) => s + filterSupplyGoodPieces(seed, l.product, l.availableQuantity, l.stage === "delivery-ready"), 0) + filterSupplyGoodPieces(seed, entry.product, entry.completedQuantity - linked);
-}
-
-// lib/delivery-readiness.ts
-function datedEvents(seed, result, processPlan) {
-  const representedBatchIds = /* @__PURE__ */ new Set([
-    ...processPlan.jobs.filter((job) => job.source === "turning-plan" && Boolean(seed.processMasterData)).map((job) => job.batchId),
-    ...(seed.wipLots ?? []).map((lot) => lot.sourceBatchId).filter(Boolean)
-  ]);
-  const representedLotIds = new Set(processPlan.jobs.filter((job) => job.source === "wip" && job.deliveryReadyAt > 0).map((job) => job.batchId));
-  const filterQuantities = seed.productionArea === "cubuk-filtre" ? new Map(filterCommittedSupply(seed, result.batches).map((row) => [row.id, row.quantity])) : void 0;
-  const routed = processPlan.jobs.filter((job) => {
-    const lot = seed.wipLots?.find((item) => item.id === job.wipLotId);
-    return !lot || lot.stage !== "on-hold" && lot.stage !== "unclassified";
-  }).filter((job) => job.quantity > 0 && job.deliveryReadyAt > 0 && (Boolean(processMasterDataForProduct(seed.processMasterData, job.product)?.route) || job.operations.some((operation) => operation.process === "gkm") || (seed.wipLots ?? []).some((lot) => lot.id === job.wipLotId && lot.stage === "delivery-ready"))).map((job) => ({ id: `route:${job.batchId}`, product: job.product.toUpperCase(), quantity: filterQuantities?.get(job.source === "wip" ? `wip:${job.wipLotId}` : job.source === "current-turning" ? `current:${job.turningMachineId}` : `batch:${job.batchId}`) ?? filterSupplyGoodPieces(seed, job.product, job.quantity, Boolean(seed.wipLots?.find((lot) => lot.id === job.wipLotId && lot.stage === "delivery-ready"))), readyAt: job.deliveryReadyAt, source: "routed", routeSource: job.source, wipLotId: job.wipLotId }));
-  const fallbackBatches = result.batches.filter((batch) => !seed.processMasterData && batch.status === "planned" && !hasActiveProductionInterruption(seed, batch.id, batch.interruptionId) && batch.quantity > 0 && batch.end > 0 && !representedBatchIds.has(batch.id)).map((batch) => ({ id: `batch:${batch.id}`, product: batch.product.toUpperCase(), quantity: filterTurningGoodPieces(seed, batch.product, batch.quantity), readyAt: turningDeliveryReadyAt(batch.end), source: "turning-fallback" }));
-  const fallbackReadyWip = (seed.wipLots ?? []).filter((lot) => !seed.processMasterData && lot.stage === "delivery-ready" && lot.availableQuantity > 0 && lot.readyAt > 0 && !representedLotIds.has(lot.id)).map((lot) => ({ id: `wip:${lot.id}`, product: lot.product.toUpperCase(), quantity: lot.availableQuantity, readyAt: lot.readyAt, source: "wip-fallback" }));
-  return [...routed, ...fallbackBatches, ...fallbackReadyWip].filter((event) => Number.isFinite(event.readyAt) && event.readyAt > 0).sort((left, right) => left.readyAt - right.readyAt || left.id.localeCompare(right.id));
-}
-function buildDeliveryReadinessEvents(seed, result, plan = buildDownstreamProcessPlan(seed, result)) {
-  return datedEvents(seed, result, plan);
-}
-function deliveryReadyQuantityByDate(seed, result, product, serial2) {
-  return deliveryReadyQuantityFromEvents(seed, buildDeliveryReadinessEvents(seed, result), product, serial2);
-}
-function deliveryReadyQuantityFromEvents(seed, events, product, serial2) {
-  const code3 = product.trim().toUpperCase();
-  const dueDay = Math.floor(serial2);
-  const openingStock = seed.customerDemand ? 0 : Math.max(0, seed.openingStock?.[code3] ?? 0);
-  return openingStock + events.filter((event) => event.product === code3 && Math.floor(event.readyAt) <= dueDay).reduce((sum, event) => sum + event.quantity, 0);
 }
 
 // lib/parameter-deactivation.ts
@@ -9391,14 +9501,10 @@ function semiFinishedProduction(seed) {
   return (seed.productionHistory ?? []).filter((entry) => (entry.inventoryStatus ?? "semi-finished") === "semi-finished");
 }
 function usableProductionHistory(seed) {
-  const held = /* @__PURE__ */ new Map();
-  for (const lot of seed.wipLots ?? []) {
-    if (lot.stage === "on-hold" && lot.cpmBalanceReview) {
-      held.set(lot.sourceHistoryEntryId, (held.get(lot.sourceHistoryEntryId) ?? 0) + lot.availableQuantity);
-    }
-  }
+  const held = productionHolds(seed);
+  const { byEntry } = shipmentStock(seed);
   return semiFinishedProduction(seed).map((entry) => {
-    const unavailable = held.get(entry.id) ?? 0;
+    const unavailable = (held.get(entry.id) ?? 0) + (byEntry.get(entry.id) ?? 0);
     return unavailable ? { ...entry, completedQuantity: Math.max(0, entry.completedQuantity - unavailable) } : entry;
   }).filter((entry) => entry.completedQuantity > 0);
 }
@@ -22219,6 +22325,7 @@ function scenarioPlanningSeed(seed) {
   }
   scenario.productionInterruptions = [];
   scenario.productionCancellations = [];
+  delete scenario.shipmentEvidence;
   scenario.productionHistory = [];
   scenario.wipLots = [];
   scenario.wipMovements = [];
@@ -22247,7 +22354,7 @@ function mergeRemainderLocks(liveSeed, proposals, reset = false) {
 function mergeScenarioWithLiveOperations(scenarioSeed, liveSeed) {
   assertProductionArea(scenarioSeed, liveSeed.productionArea ?? "torna");
   const merged = copy(scenarioSeed);
-  const changedOperations = ["productionHistory", "wipLots", "processCurrentJobs", "productionInterruptions", "productionCancellations"].some((field) => JSON.stringify(scenarioSeed[field] ?? []) !== JSON.stringify(liveSeed[field] ?? [])) || scenarioSeed.machines.some((machine) => {
+  const changedOperations = ["shipmentEvidence", "productionHistory", "wipLots", "processCurrentJobs", "productionInterruptions", "productionCancellations"].some((field) => JSON.stringify(scenarioSeed[field] ?? []) !== JSON.stringify(liveSeed[field] ?? [])) || scenarioSeed.machines.some((machine) => {
     const live = liveSeed.machines.find((item) => item.id === machine.id);
     return live && (JSON.stringify(machine.currentJob) !== JSON.stringify(live.currentJob) || machine.operationalAvailableStart !== live.operationalAvailableStart);
   });
@@ -22295,6 +22402,8 @@ function mergeScenarioWithLiveOperations(scenarioSeed, liveSeed) {
   const proposals = merged.manualBatches ?? [];
   merged.manualBatches = mergeRemainderLocks(liveSeed, proposals, merged.planningResetVersion === 1);
   if (merged.planningResetVersion === 1) merged.processOperationOverrides = mergeResetProcessOverrides(merged, liveSeed);
+  if (liveSeed.shipmentEvidence) merged.shipmentEvidence = copy(liveSeed.shipmentEvidence);
+  else delete merged.shipmentEvidence;
   merged.productionHistory = copy(liveSeed.productionHistory ?? []);
   merged.wipLots = copy(liveSeed.wipLots ?? []);
   merged.wipMovements = copy(liveSeed.wipMovements ?? []);
@@ -22777,6 +22886,15 @@ try {
           const rawSync = applyCpmRawMaterialAutoSync(curSeed, snapshot, today);
           if (rawSync.changed) actions.syncCpmRawMaterials(snapshot, today);
         });
+      }
+      if (area === "torna" && request.latestCpmSnapshot === true && isCpmWipSyncEnabled(area, pilotScope) && pilotScope.turningMachineIdsByArea.torna === null) {
+        const updated = syncShipmentEvidence(workingSeed, snapshot);
+        if (updated) {
+          workingResult = scenarioResultFromBatches(updated, updated.manualBatches ?? []);
+          workingSeed = updated;
+          requiresRecalc = true;
+          appliedSteps.push("shipment-evidence");
+        }
       }
       if (appliedSteps.length > 0) {
         assertTurningIdentityTransition(seed, workingSeed);

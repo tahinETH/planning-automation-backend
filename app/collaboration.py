@@ -14,7 +14,7 @@ MAX_INPUT = 32 * 1024 * 1024
 MAX_OUTPUT = 32 * 1024 * 1024
 RUNTIME_TIMEOUT = 20
 
-FACTS = ("productionInterruptions", "productionCancellations", "productionHistory", "wipLots", "wipMovements", "chargeJourneyNotes", "planningEvents", "processCurrentJobs")
+FACTS = ("productionInterruptions", "productionCancellations", "shipmentEvidence", "productionHistory", "wipLots", "wipMovements", "chargeJourneyNotes", "planningEvents", "processCurrentJobs")
 
 
 def init_collaboration(db):

@@ -151,6 +151,20 @@ def build_production_archive_workbook(payload: dict[str, Any]) -> bytes:
     for index, section in enumerate(sections):
         _build_archive_sheet(workbook, section, payload, first=index == 0)
 
+    for group in payload.get("shipmentSheets", []):
+        sheet = workbook.create_sheet(group["title"])
+        sheet.append(["Şarj / iş emri", "Ürün", "Son sevk tarihi", "Son sevk", "145H toplamı",
+                      "Açık miktar", "Kayıtlı teslim", "Plan dışında", "Kontrol nedeni", "Evrak satırları"])
+        for cell, width in zip(sheet[1], (20, 20, 24, 15, 16, 16, 16, 16, 56, 64), strict=True):
+            cell.fill = _fill(NAVY)
+            cell.font = Font(name="Aptos", bold=True, color=WHITE)
+            sheet.column_dimensions[cell.column_letter].width = width
+        for row in group["rows"]:
+            sheet.append([row.get(field) for field in ("workOrder", "product", "lastDate", "latest",
+                          "total", "open", "posted", "excluded", "reason", "documents")])
+            sheet.cell(sheet.max_row, 10).alignment = Alignment(wrap_text=True)
+        sheet.freeze_panes = "C2"
+        sheet.auto_filter.ref = sheet.dimensions
     output = BytesIO()
     literal_text_cells(workbook)
     workbook.save(output)

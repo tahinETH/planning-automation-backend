@@ -6,7 +6,7 @@ from typing import Any
 
 OPERATIONS = {
     "productionInterruptions", "productionCancellations", "scenarioProvenance",
-    "machines", "productionHistory", "wipLots", "wipMovements", "planningEvents",
+    "machines", "shipmentEvidence", "productionHistory", "wipLots", "wipMovements", "planningEvents",
     "processCurrentJobs", "chargeJourneyNotes", "manualBatches", "savedBatches",
     "processOperationOverrides", "plannedThroughProcess", "initialProcessPlanComplete", "activePlanRun", "lastAutomaticPlan", "planRunSequence", "planNeedsRecalculation",
     "filterInitialStockSetup",
@@ -42,7 +42,7 @@ import json
 REFRESH_GROUPS: dict[str, dict[str, Any]] = {
     "physical": {
         "label": "Üretim kayıtları ve plan",
-        "fields": ("machines", "productionHistory", "wipLots", "wipMovements", "productionInterruptions",
+        "fields": ("machines", "shipmentEvidence", "productionHistory", "wipLots", "wipMovements", "productionInterruptions",
                    "productionCancellations", "processCurrentJobs", "manualBatches", "savedBatches",
                    "processOperationOverrides", "plannedThroughProcess", "initialProcessPlanComplete", "activePlanRun", "lastAutomaticPlan", "planRunSequence",
                    "planNeedsRecalculation", "scenarioProvenance", "filterInitialStockSetup"),

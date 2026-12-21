@@ -312,7 +312,26 @@ class ProductionArchiveExportSection(BaseModel):
     rows: list[ProductionArchiveExportRow]
 
 
+class ShipmentExportRow(BaseModel):
+    workOrder: str = Field(max_length=120)
+    product: str = Field(max_length=100)
+    lastDate: str | None = Field(default=None, max_length=50)
+    latest: int | None = Field(default=None, ge=0)
+    total: int = Field(ge=0)
+    open: int = Field(ge=0)
+    posted: int = Field(ge=0)
+    excluded: int = Field(ge=0)
+    reason: str = Field(max_length=240)
+    documents: str = Field(max_length=32767)
+
+
+class ShipmentExportSheet(BaseModel):
+    title: Literal["Sevk edilenler", "Kontrol bekleyenler"]
+    rows: list[ShipmentExportRow]
+
+
 class ProductionArchiveExportPayload(BaseModel):
+    shipmentSheets: list[ShipmentExportSheet] = Field(default_factory=list, max_length=2)
     generatedAt: str
     filtered: bool = False
     sections: list[ProductionArchiveExportSection] = Field(default_factory=list)

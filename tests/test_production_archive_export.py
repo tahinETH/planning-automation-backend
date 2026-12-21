@@ -156,3 +156,15 @@ def test_journey_mixed_package_keeps_full_receipt_and_other_share():
         assert sheet["C2"].value == 2513
         assert sheet.cell(1, sheet.max_column).value == "Diğer şarjlardan (adet)"
         assert sheet.cell(2, sheet.max_column).value == 519
+
+
+def test_shipment_sheets_keep_the_last_transfer_separate_from_saved_delivery():
+    from app.models import ProductionArchiveExportPayload
+    row = dict(workOrder="320-TEST", product="R1", lastDate="2026-12-16", latest=200,
+               total=700, open=1000, posted=0, excluded=700, reason="Kontrol", documents="=1+1")
+    payload = ProductionArchiveExportPayload(**archive_payload(), shipmentSheets=[
+        {"title": title, "rows": [row]} for title in ("Sevk edilenler", "Kontrol bekleyenler")])
+    workbook = load_workbook(BytesIO(build_production_archive_workbook(payload.model_dump())))
+    for sheet in ("Sevk edilenler", "Kontrol bekleyenler"):
+        assert [cell.value for cell in workbook[sheet][2]][3:8] == [200, 700, 1000, 0, 700]
+        assert workbook[sheet]["J2"].data_type == "s"
