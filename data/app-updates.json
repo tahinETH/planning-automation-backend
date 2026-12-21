@@ -1,5 +1,14 @@
 [
   {
+    "id": "2026-12-21-teslim-saati",
+    "title": "Saati bilinmeyen teslimatları planlarken seçin",
+    "created_at": "2026-12-21T10:26:11Z",
+    "bullets": [
+      "Piston ve Çubuk Filtre için Plan oluştur ekranında ürün, şarj, teslim tarihi ve adedi kontrol edin.",
+      "Her belirsiz teslimat için Dahil et veya Hariç tut seçin. Teslimatın kayıtlı tarihi ve saati değişmez."
+    ]
+  },
+  {
     "id": "2026-12-21-filtre-sevk",
     "title": "Çubuk Filtre sevkleri üretim arşivinde",
     "created_at": "2026-12-21T07:33:05Z",

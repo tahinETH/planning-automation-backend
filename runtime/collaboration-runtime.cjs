@@ -5137,14 +5137,27 @@ function deliveryTimestampBounds(timestamp) {
   const lower = Date.parse(dayOnly ? `${timestamp}T00:00:00+03:00` : timestamp);
   return [lower, dayOnly ? lower + 864e5 - 1 : lower];
 }
-var uncertainCutoff = () => new Error("Teslim saati bilinmeyen g\xFCn kesim aral\u0131\u011F\u0131n\u0131n i\xE7inde b\xF6l\xFCn\xFCyor. Tam g\xFCn\xFC kapsayan tarih aral\u0131\u011F\u0131n\u0131 se\xE7in veya ger\xE7ek teslim saatini do\u011Frulay\u0131n.");
-function isInsideFilter(timestamp, filter) {
+function windowMembership(timestamp, filter) {
   const [value, latest] = deliveryTimestampBounds(timestamp);
   const start = Date.parse(filter.startAt), end = Date.parse(filter.endAt);
   if (![value, start, end].every(Number.isFinite)) return false;
   const inside = (filter.includeStart ? value >= start : value > start) && latest <= end;
-  if (!inside && value !== latest && latest >= start && value <= end) throw uncertainCutoff();
+  if (!inside && value !== latest && latest >= start && value <= end) return null;
   return inside;
+}
+function choiceKey(entry, source, filter) {
+  return JSON.stringify([
+    source.id,
+    source.importedAt,
+    source.shipmentsThrough,
+    filter.startAt,
+    filter.includeStart,
+    entry.id,
+    entry.product,
+    entry.workOrder,
+    entry.completedQuantity,
+    effectiveDeliveryTimestamp(entry)
+  ]);
 }
 function validateFilter(filter) {
   const start = Date.parse(filter.startAt);
@@ -5152,7 +5165,7 @@ function validateFilter(filter) {
   if (!Number.isFinite(start) || !Number.isFinite(end)) throw new Error("Teslimat ba\u015Flang\u0131\xE7 veya plan \xE7al\u0131\u015Fma zaman\u0131 ge\xE7ersiz.");
   if (start > end) throw new Error("Teslimat ba\u015Flang\u0131\xE7 zaman\u0131 plan\u0131n \xE7al\u0131\u015Fma zaman\u0131ndan sonra olamaz.");
 }
-function deductDeliveries(input) {
+function deductDeliveries(input, comparisonOnly = false) {
   validateFilter(input.filter);
   if (input.filter.enabled && input.orderImport.shipmentsThrough && (Date.parse(input.filter.startAt) < Date.parse(input.orderImport.shipmentsThrough) || Date.parse(input.filter.startAt) === Date.parse(input.orderImport.shipmentsThrough) && input.filter.includeStart)) throw new Error("Bu tarihe kadar teslimatlar g\xFCnl\xFCk Excel bakiyesinden d\xFC\u015F\xFCld\xFC. Teslimat ba\u015Flang\u0131c\u0131n\u0131 dosya kesiminden sonra se\xE7in.");
   const orders = input.orders.map((order) => ({ ...order, deliveryMilestones: order.deliveryMilestones?.map((milestone) => ({ ...milestone })) }));
@@ -5169,7 +5182,17 @@ function deductDeliveries(input) {
   const remainingByOrder = orders.map((order) => Math.max(0, order.quantity));
   const deductedByOrder = orders.map(() => 0);
   const seenIds = /* @__PURE__ */ new Set();
-  const candidates = input.filter.enabled ? (input.productionHistory ?? []).filter((entry) => entry.inventoryStatus === "delivered" && entry.completedQuantity > 0 && !seenIds.has(entry.id) && seenIds.add(entry.id)).map((entry) => ({ entry, deliveredAt: effectiveDeliveryTimestamp(entry) })).filter(({ deliveredAt }) => deliveredAt && isInsideFilter(deliveredAt, input.filter)).sort((left, right) => left.deliveredAt.localeCompare(right.deliveredAt) || left.entry.id.localeCompare(right.entry.id)) : [];
+  const candidates = input.filter.enabled ? (input.productionHistory ?? []).filter((entry) => entry.inventoryStatus === "delivered" && entry.completedQuantity > 0 && !seenIds.has(entry.id) && seenIds.add(entry.id)).map((entry) => ({ entry, deliveredAt: effectiveDeliveryTimestamp(entry) })).filter(({ entry, deliveredAt }) => {
+    if (!deliveredAt) return false;
+    const inside = windowMembership(deliveredAt, input.filter);
+    if (inside !== null) return inside;
+    if (comparisonOnly) return true;
+    const choice = input.filter.dayChoices?.[choiceKey(entry, input.orderImport, input.filter)];
+    if (choice !== "include" && choice !== "exclude") {
+      throw new Error("Teslim saati bilinmeyen her kay\u0131t i\xE7in Dahil et veya Hari\xE7 tut se\xE7in.");
+    }
+    return choice === "include";
+  }).sort((left, right) => left.deliveredAt.localeCompare(right.deliveredAt) || left.entry.id.localeCompare(right.entry.id)) : [];
   const items = [];
   for (const { entry, deliveredAt } of candidates) {
     const product = entry.product.trim().toUpperCase();
@@ -5265,7 +5288,7 @@ function calculateDeliveryDeduction(input) {
     enabled: true,
     startAt: earlierStart ? input.filter.startAt : coverageStart,
     includeStart: earlierStart ? input.filter.includeStart : !input.orderImport.shipmentsThrough
-  } });
+  } }, true);
   const selectedIds = new Set(selected.snapshot.items.map((item) => item.entryId));
   return {
     ...selected,
@@ -22163,13 +22186,14 @@ function preparePlanRun(seed, request, createdAt = (/* @__PURE__ */ new Date()).
     const completedRangeCount = completedRanges.length;
     const sequenceCreatedAt = request.appendToExistingPlan ? seed.planRunSequence?.planId ?? seed.planRunSequence?.createdAt ?? seed.activePlanRun?.planId ?? seed.activePlanRun?.createdAt ?? createdAt : createdAt;
     const orderImport = orderImportMetadataForSeed(seed);
-    const requestedDeliveryFilter = orderImport ? { enabled: request.deliveryDeduction?.enabled ?? true, startAt: request.deliveryDeduction?.startAt ?? orderImport.shipmentsThrough ?? orderImport.importedAt, includeStart: request.deliveryDeduction?.includeStart ?? !orderImport.shipmentsThrough, endAt: createdAt } : void 0;
+    const requestedDeliveryFilter = orderImport ? { enabled: request.deliveryDeduction?.enabled ?? true, startAt: request.deliveryDeduction?.startAt ?? orderImport.shipmentsThrough ?? orderImport.importedAt, includeStart: request.deliveryDeduction?.includeStart ?? !orderImport.shipmentsThrough, endAt: createdAt, dayChoices: request.deliveryDeduction?.dayChoices } : void 0;
     const requestedShortageExtraCharge = normalizeShortageExtraChargePolicy(request.shortageExtraCharge ?? defaultPlanRunShortagePolicy(seed));
+    const previousFilter = seed.planRunSequence?.deliveryDeductionFilter ?? seed.activePlanRun?.deliveryDeduction?.filter;
     const policy = request.appendToExistingPlan ? {
       includePriorBacklog: seed.planRunSequence?.includePriorBacklog ?? seed.activePlanRun?.includePriorBacklog ?? true,
       allowProductionBeforeScope: seed.planRunSequence?.allowProductionBeforeScope ?? seed.activePlanRun?.allowProductionBeforeScope ?? true,
       shortageExtraCharge: normalizeShortageExtraChargePolicy(seed.planRunSequence?.shortageExtraCharge ?? seed.activePlanRun?.shortageExtraCharge),
-      deliveryDeductionFilter: seed.planRunSequence?.deliveryDeductionFilter ?? seed.activePlanRun?.deliveryDeduction?.filter ?? requestedDeliveryFilter
+      deliveryDeductionFilter: previousFilter && requestedDeliveryFilter?.dayChoices ? { ...previousFilter, dayChoices: { ...requestedDeliveryFilter.dayChoices, ...previousFilter.dayChoices } } : previousFilter ?? requestedDeliveryFilter
     } : {
       includePriorBacklog: request.includePriorBacklog ?? false,
       allowProductionBeforeScope: request.allowProductionBeforeScope ?? false,
@@ -22227,7 +22251,7 @@ function preparePlanRun(seed, request, createdAt = (/* @__PURE__ */ new Date()).
       planningSeed.orderImportGrossOrders = clone3(monthly.orders);
     }
     const orderImport = orderImportMetadataForSeed(planningSeed);
-    const deliveryFilter = orderImport ? { enabled: planningSeed.monthlyCustomerDemand ? true : request.deliveryDeduction?.enabled ?? true, startAt: planningSeed.monthlyCustomerDemand ? orderImport.shipmentsThrough ?? orderImport.importedAt : request.deliveryDeduction?.startAt ?? orderImport.shipmentsThrough ?? orderImport.importedAt, includeStart: planningSeed.monthlyCustomerDemand ? false : request.deliveryDeduction?.includeStart ?? !orderImport.shipmentsThrough, endAt: createdAt } : void 0;
+    const deliveryFilter = orderImport ? { enabled: planningSeed.monthlyCustomerDemand ? true : request.deliveryDeduction?.enabled ?? true, startAt: planningSeed.monthlyCustomerDemand ? orderImport.shipmentsThrough ?? orderImport.importedAt : request.deliveryDeduction?.startAt ?? orderImport.shipmentsThrough ?? orderImport.importedAt, includeStart: planningSeed.monthlyCustomerDemand ? false : request.deliveryDeduction?.includeStart ?? !orderImport.shipmentsThrough, endAt: createdAt, dayChoices: request.deliveryDeduction?.dayChoices } : void 0;
     const deduction = orderImport && deliveryFilter ? calculateDeliveryDeduction({
       orders: planningSeed.orderImportGrossOrders ?? planningSeed.orders,
       productionHistory: planRunDeliveryHistory(planningSeed),
