@@ -953,3 +953,34 @@ def test_rz_source_quantities_count_unique_components_and_block_unproved_shares(
     for changes in [dict(ownQuantity=2514), dict(packageReview=True), dict(packageNumber=None)]:
         with pytest.raises(ValueError):
             CpmWarehouseDocument.model_validate({**verified, **changes})
+
+
+def test_filter_main_collector_reads_230_documents_without_enabling_piston_operations(monkeypatch):
+    def query(conn, sql, params=None):
+        if "SELECT DISTINCT MALKOD FROM (" in sql:
+            return [("F.00V.C15.100",)]
+        if "GROUP BY URETIMNO" in sql:
+            return [("230-2600001", "F.00V.C15.100", 1000, "2026-01-01", 1)]
+        if "WITH LatestRuns AS" in sql:
+            return [("230-2600001", "T1", "V", 1000, 10, "011", "test", 1000, 0, 10,
+                     "M", "test", "", datetime.now(), None, "V", 0)]
+        return []
+
+    def read(conn, orders, detail):
+        assert not detail
+        for order in orders:
+            order.update(warehouse145hStatus="read", warehouse145hDocuments=[dict(
+                lineId='["3","X","1"]', trace=order["uretimNo"], product=order["product"],
+                source="196", destination="145H", cancellationCode="0", quantity=700,
+                documentAt="2026-01-02")])
+
+    monkeypatch.setattr(collector, "_query", query)
+    monkeypatch.setattr(collector, "_read_stock_evidence", read)
+    snap = collector.collect_cubuk_filtre_snapshot(None, collector_id="selsa-lan-collector", trigger_kind="manual")
+    parsed = CpmPistonSnapshotPayload.model_validate(snap)
+    assert parsed.workOrders[0].warehouse145hDocuments[0].quantity == 700
+    assert parsed.workOrders[0].warehouseTransferredQty == 0
+    snap["workOrders"][0]["uretimNo"] = "320-2600001"
+    snap["workOrders"][0]["warehouse145hDocuments"][0]["trace"] = "320-2600001"
+    with pytest.raises(ValueError):
+        CpmPistonSnapshotPayload.model_validate(snap)

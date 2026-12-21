@@ -5618,6 +5618,7 @@ function filterTurningGoodPieces(seed, product, physical) {
 }
 function filterCommittedSupply(seed, batches) {
   const rows = [];
+  const { byEntry, byLot } = shipmentStock(seed);
   if (!seed.customerDemand) for (const [product, quantity] of Object.entries(seed.openingStock ?? {})) rows.push({ id: `opening:${product}`, product, quantity, completed: true });
   for (const [index, row] of (seed.processStockSettings?.opening ?? []).entries()) rows.push({ id: `stock:${index}`, product: row.product, quantity: row.quantity, completed: row.groupId === "warehouse" });
   for (const machine of seed.machines) if (machine.currentJob.quantity > 0) rows.push({ id: `current:${machine.id}`, product: machine.currentJob.product, quantity: machine.currentJob.quantity, chargeId: machine.currentJob.sharedCharge?.id });
@@ -5625,8 +5626,14 @@ function filterCommittedSupply(seed, batches) {
     const lots = (seed.wipLots ?? []).filter((lot) => lot.sourceHistoryEntryId === entry.id && lot.availableQuantity > 0 && !["delivered", "scrapped"].includes(lot.stage));
     const linked = lots.reduce((sum, lot) => sum + lot.availableQuantity, 0);
     if (linked > entry.completedQuantity) throw new Error(`${entry.product}: \u015Farj ve ar\u015Fiv miktarlar\u0131 uzla\u015Fm\u0131yor.`);
-    for (const lot of lots) rows.push({ id: `wip:${lot.id}`, product: lot.product, quantity: lot.availableQuantity, completed: lot.stage === "delivery-ready", chargeId: lot.sharedCharge?.id });
-    if (entry.completedQuantity > linked) rows.push({ id: `history:${entry.id}`, product: entry.product, quantity: entry.completedQuantity - linked, chargeId: entry.sharedCharge?.id });
+    let excluded = byEntry.get(entry.id) ?? 0;
+    for (const lot of lots) {
+      const dispatched = byLot.get(lot.id) ?? 0;
+      excluded -= dispatched;
+      rows.push({ id: `wip:${lot.id}`, product: lot.product, quantity: lot.availableQuantity - dispatched, completed: lot.stage === "delivery-ready", chargeId: lot.sharedCharge?.id });
+    }
+    const remainder = entry.completedQuantity - linked - Math.max(0, excluded);
+    if (remainder > 0) rows.push({ id: `history:${entry.id}`, product: entry.product, quantity: remainder, chargeId: entry.sharedCharge?.id });
   }
   for (const batch of batches) if (batch.status === "planned" && batch.quantity > 0) rows.push({ id: `batch:${batch.id}`, product: batch.product, quantity: batch.quantity, chargeId: batch.sharedCharge?.id, planned: true });
   const cumulative = /* @__PURE__ */ new Map();
@@ -5673,7 +5680,7 @@ function datedEvents(seed, result, processPlan) {
   const fallbackBatches = result.batches.filter((batch) => !seed.processMasterData && batch.status === "planned" && !hasActiveProductionInterruption(seed, batch.id, batch.interruptionId) && batch.quantity > 0 && batch.end > 0 && !representedBatchIds.has(batch.id)).map((batch) => ({ id: `batch:${batch.id}`, product: batch.product.toUpperCase(), quantity: filterTurningGoodPieces(seed, batch.product, batch.quantity), readyAt: turningDeliveryReadyAt(batch.end), source: "turning-fallback" }));
   const fallbackReadyWip = (seed.wipLots ?? []).filter((lot) => !seed.processMasterData && lot.stage === "delivery-ready" && lot.availableQuantity > 0 && lot.readyAt > 0 && !representedLotIds.has(lot.id)).map((lot) => ({ id: `wip:${lot.id}`, product: lot.product.toUpperCase(), quantity: lot.availableQuantity, readyAt: lot.readyAt, source: "wip-fallback", wipLotId: lot.id }));
   const { byLot } = shipmentStock(seed);
-  return [...routed, ...fallbackBatches, ...fallbackReadyWip].map((event) => event.wipLotId && byLot.has(event.wipLotId) ? { ...event, quantity: Math.max(0, event.quantity - byLot.get(event.wipLotId)) } : event).filter((event) => event.quantity > 0 && Number.isFinite(event.readyAt) && event.readyAt > 0).sort((left, right) => left.readyAt - right.readyAt || left.id.localeCompare(right.id));
+  return [...routed, ...fallbackBatches, ...fallbackReadyWip].map((event) => event.wipLotId && byLot.has(event.wipLotId) && !(event.source === "routed" && filterQuantities?.has(`wip:${event.wipLotId}`)) ? { ...event, quantity: Math.max(0, event.quantity - byLot.get(event.wipLotId)) } : event).filter((event) => event.quantity > 0 && Number.isFinite(event.readyAt) && event.readyAt > 0).sort((left, right) => left.readyAt - right.readyAt || left.id.localeCompare(right.id));
 }
 function buildDeliveryReadinessEvents(seed, result, plan = buildDownstreamProcessPlan(seed, result)) {
   return datedEvents(seed, result, plan);
@@ -8728,10 +8735,11 @@ function indexRows(rows) {
 }
 function receiptGroups(seed, snapshot) {
   const groups = new Map((seed.shipmentEvidence ?? []).map((row) => [keyOf(row), row]));
-  if (snapshot?.area !== "torna" || !Number.isFinite(Date.parse(snapshot.capturedAt))) return groups;
+  if (snapshot?.area !== (seed.productionArea ?? "torna") || !Number.isFinite(Date.parse(snapshot.capturedAt))) return groups;
   const conflicts = conflictingReceiptKeys(snapshot.workOrders);
   for (const order of snapshot.workOrders) {
     const workOrder = order.uretimNo.trim(), product = order.product.trim().toUpperCase();
+    if (snapshot.area === "cubuk-filtre" && !workOrder.startsWith("230-")) continue;
     const key = receiptKey(workOrder, product);
     const proof = warehouse145hEvidence(order, snapshot.capturedAt);
     if (conflicts.has(key) || proof.status === "review") {
@@ -8749,7 +8757,7 @@ function receiptGroups(seed, snapshot) {
   return groups;
 }
 function syncShipmentEvidence(seed, snapshot) {
-  if (seed.productionArea === "cubuk-filtre" || snapshot.area !== "torna") return null;
+  if (snapshot.area !== (seed.productionArea ?? "torna")) return null;
   const open = new Set((seed.productionHistory ?? []).filter((h) => h.inventoryStatus === "semi-finished").map(keyOf));
   const evidence = [...receiptGroups(seed, snapshot).values()].filter((g) => open.has(keyOf(g))).sort((a, b) => keyOf(a).localeCompare(keyOf(b)));
   if (JSON.stringify(evidence) === JSON.stringify(seed.shipmentEvidence ?? [])) return null;
@@ -8777,7 +8785,7 @@ function shipmentStock(seed, snapshot) {
   const rows = [];
   const byEntry = /* @__PURE__ */ new Map(), byLot = /* @__PURE__ */ new Map();
   const result = { rows, byEntry, byLot };
-  if (seed.productionArea === "cubuk-filtre" || !snapshot && !seed.shipmentEvidence?.length) return result;
+  if (!snapshot && !seed.shipmentEvidence?.length) return result;
   const groups = receiptGroups(seed, snapshot);
   const targets = new Set([...groups.values()].map((g) => g.workOrder));
   const history = indexRows((seed.productionHistory ?? []).filter((h) => targets.has(h.workOrder?.trim())));
@@ -22887,7 +22895,8 @@ try {
           if (rawSync.changed) actions.syncCpmRawMaterials(snapshot, today);
         });
       }
-      if (area === "torna" && request.latestCpmSnapshot === true && isCpmWipSyncEnabled(area, pilotScope) && pilotScope.turningMachineIdsByArea.torna === null) {
+      const canProjectShipments = area === "cubuk-filtre" ? pilotScope === CPM_PHASE1_PILOT_SCOPE || pilotScope === CPM_UNRESTRICTED_SCOPE : isCpmWipSyncEnabled(area, pilotScope) && pilotScope.turningMachineIdsByArea.torna === null;
+      if (request.latestCpmSnapshot === true && canProjectShipments) {
         const updated = syncShipmentEvidence(workingSeed, snapshot);
         if (updated) {
           workingResult = scenarioResultFromBatches(updated, updated.manualBatches ?? []);

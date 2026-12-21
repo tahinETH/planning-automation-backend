@@ -1,5 +1,14 @@
 [
   {
+    "id": "2026-12-21-filtre-sevk",
+    "title": "Çubuk Filtre sevkleri üretim arşivinde",
+    "created_at": "2026-12-21T07:33:05Z",
+    "bullets": [
+      "Sevk edilenler ve Kontrol bekleyenler sekmelerini kullanın. Teslim edilenler kayıtlı teslimleri gösterir.",
+      "Yeni plan doğrulanmış sevk miktarını mevcut saymaz. Güncel evrak okunamadığında yalnızca kayıtlı sevk bilgisi kullanılır."
+    ]
+  },
+  {
     "id": "2026-12-21-sevk-kontrol",
     "title": "Piston sevkleri ve teslim kayıtları ayrıldı",
     "created_at": "2026-12-21T06:53:57Z",

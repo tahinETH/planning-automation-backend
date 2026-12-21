@@ -609,10 +609,12 @@ class CpmPistonSnapshotPayload(BaseModel):
             if (order.warehouse145hStatus == "read") != (order.warehouse145hDocuments is not None):
                 raise ValueError("145H okuma durumu ile satır listesi uyuşmuyor.")
             if order.warehouse145hStatus is not None:
-                if self.area != "torna" or order.warehouseTransferredQty or order.warehouseLastTransferAt:
+                if self.area == "cubuk-filtre" and not order.uretimNo.startswith("230-"):
+                    raise ValueError("Çubuk Filtre sevkinde 230 iş emri gerekir.")
+                if order.warehouseTransferredQty or order.warehouseLastTransferAt:
                     raise ValueError("145H inceleme verisi otomatik teslimat özeti ile birleştirilemez.")
             for line in (order.warehouse145hDocuments or []) + (order.otherStockMovements or []):
-                if (self.area != "torna" or line.trace != order.uretimNo or
+                if ((self.area != "torna" and order.otherStockMovements) or line.trace != order.uretimNo or
                         line.product.upper() != order.product.upper() or line.lineId in seen_lines):
                     raise ValueError("Stok hareketi iş emri veya ürünle eşleşmiyor ya da tekrarlanmış.")
                 seen_lines.add(line.lineId)

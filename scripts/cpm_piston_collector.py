@@ -981,7 +981,7 @@ def _attach_package_sources(conn, orders: list[dict[str, Any]]) -> None:
                 if (not serial or not rid or not output or not number or active != 1 or
                         _trace_text(product) != line["product"] or _trace_text(depot) != line["source"] or
                         _trace_text(source) != line["source"] or qty != line["quantity"] or packed != qty or
-                        not trace.startswith("320-") or not amount or amount < 0 or not float(amount).is_integer() or
+                        not trace.startswith("230-" if line["trace"].startswith("230-") else "320-") or not amount or amount < 0 or not float(amount).is_integer() or
                         direction not in (0, 1) or (direction == 0 and (rid != output or trace != line["trace"]))):
                     break
                 item = (_trace_text(number), direction, trace, int(amount))
@@ -1659,7 +1659,8 @@ def _collect_area_snapshot(
     request_id: str | None = None,
 ) -> dict[str, Any]:
     is_filter = area == "cubuk-filtre"
-    capture = not is_filter and collector_id == "selsa-lan-collector"
+    read_shipments = collector_id == "selsa-lan-collector"
+    capture = not is_filter and read_shipments
     skod9 = "230" if is_filter else "320"
     wo_prefix = "230-" if is_filter else "320-"
     raw_scope = "141+230" if is_filter else "141+320"
@@ -1963,7 +1964,7 @@ def _collect_area_snapshot(
         else {}
     )
     # Never feed unverified lines to the legacy automatic delivery path.
-    warehouse_transfers_by_wo = {} if capture else _query_warehouse_145_transfers(conn, wo_ids)
+    warehouse_transfers_by_wo = {} if read_shipments else _query_warehouse_145_transfers(conn, wo_ids)
 
     stage_order = FILTER_STAGE_ORDER if is_filter else STAGE_ORDER
     work_orders: list[dict[str, Any]] = []
@@ -2035,8 +2036,8 @@ def _collect_area_snapshot(
             }
         )
 
-    if capture:
-        detail = _review_orders(work_orders)
+    if read_shipments:
+        detail = _review_orders(work_orders) if capture else set()
         _read_stock_evidence(conn, work_orders, detail)
         try:
             _attach_package_sources(conn, work_orders)
@@ -2047,7 +2048,8 @@ def _collect_area_snapshot(
                     line.pop("packageNumber", None)
                     line.pop("ownQuantity", None)
                     line["packageReview"] = True
-        _read_operation_evidence(conn, work_orders, detail)
+        if capture:
+            _read_operation_evidence(conn, work_orders, detail)
 
     # 6. Cycle times (MAMKYN.NKOD1) & resources (URTKYN)
     cycle_rows = _query(
