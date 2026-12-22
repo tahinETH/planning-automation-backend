@@ -153,7 +153,20 @@ class DeliveryPlanPayload(BaseModel):
     rows: list[DeliveryPlanRow]
 
 
+class DeliveryDateInput(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    id: str = Field(min_length=1, max_length=512)
+    date: str = Field(pattern=r"^\d{4}-\d{2}-\d{2}$")
+
+    @field_validator("date")
+    @classmethod
+    def real_date(cls, value: str) -> str:
+        date.fromisoformat(value)
+        return value
+
+
 class DeliveryReportRequest(BaseModel):
+    manualDates: list[DeliveryDateInput] = Field(default_factory=list, max_length=20000)
     model_config = ConfigDict(extra="forbid")
     expectedRevision: str = Field(min_length=1, max_length=100)
     startDate: str = Field(pattern=r"^\d{4}-\d{2}-\d{2}$")

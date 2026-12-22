@@ -82,6 +82,8 @@ def _turning_snapshot(seed: dict) -> dict | None:
 
 def run_delivery_runtime(seed: dict, scope: dict, today: str) -> tuple[dict, str]:
     runtime_payload = {"seed": seed, "range": {key: scope[key] for key in ("startDate", "endDate")}, "today": today, "turningSnapshot": _turning_snapshot(seed)}
+    if scope.get("manualDates"):
+        runtime_payload["manualDates"] = scope["manualDates"]
     if scope.get("granularity") is not None:
         runtime_payload["granularity"] = scope["granularity"]
     try:

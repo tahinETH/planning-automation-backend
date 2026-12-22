@@ -239,6 +239,37 @@ def build_delivery_plan(template_path: Path, payload: dict) -> bytes:
             _text(verification.cell(6, 2), payload["verification"]["basis"])
         verification.column_dimensions["A"].width = 28
         verification.column_dimensions["B"].width = 75
+    forecasts = payload.get("verification", {}).get("manualForecasts", [])
+    if forecasts:
+        sheet.merge_cells("D1:J2")
+        notice = sheet["D1"]
+        _text(notice, f"{len(forecasts)} iş için manuel tahmin var. Manuel tarihler sayfasını inceleyin.")
+        notice.fill = PatternFill("solid", fgColor="FFF0CF")
+        notice.font = Font(bold=True, color="774E09", size=10)
+        notice.alignment = Alignment(horizontal="center", vertical="center", wrap_text=True)
+        manual = workbook.create_sheet("Manuel tarihler")
+        manual.freeze_panes = "A2"
+        labels = ["İş emri", "Ürün", "Adet", "Planlanan teslim tarihi", "Dönem", "Otomatik tarih eksikliği", "Kayıt kimliği"]
+        for col, (label, width) in enumerate(zip(labels, [24, 22, 12, 29, 19, 66, 44]), 1):
+            manual.column_dimensions[get_column_letter(col)].width = width
+            head = manual.cell(1, col)
+            _text(head, label)
+            head.fill = PatternFill("solid", fgColor="224663")
+            head.font = Font(bold=True, color="FFFFFF")
+        manual.row_dimensions[1].height = 24
+        for index, item in enumerate(forecasts, 2):
+            planned = _parse_date(item["date"], "Manuel teslim tarihi")
+            _text(manual.cell(index, 1), item["workOrder"] or "—")
+            _text(manual.cell(index, 2), item["product"])
+            manual.cell(index, 3, item["quantity"]).number_format = "#,##0"
+            manual.cell(index, 4, planned).number_format = "dd.mm.yyyy"
+            _text(manual.cell(index, 5), "Dönem içinde" if start_date <= planned <= end_date else "Dönem dışında")
+            reasons = dict.fromkeys(reason["message"] for reason in item["reasons"])
+            _text(manual.cell(index, 6), " ".join(reasons))
+            manual.cell(index, 6).alignment = Alignment(wrap_text=True, vertical="center")
+            _text(manual.cell(index, 7), item["id"])
+            manual.row_dimensions[index].height = 36
+        manual.auto_filter.ref = f"A1:G{len(forecasts) + 1}"
     output = BytesIO()
     workbook.save(output)
     return output.getvalue()

@@ -3700,7 +3700,7 @@ function summarizeDeliveryPlan(payload) {
     }
   };
 }
-function buildDeliveryReport(inputSeed, result, range, today = factoryDateInput(), granularity, snapshot) {
+function buildDeliveryReport(inputSeed, result, range, today = factoryDateInput(), granularity, snapshot, manualDates = []) {
   try {
     const seed = structuredClone(inputSeed);
     rollForwardUnfinishedProduction(seed, (Date.parse(`${today}T00:00:00Z`) - Date.UTC(1899, 11, 30)) / 864e5, { turning: false });
@@ -3764,7 +3764,26 @@ function buildDeliveryReport(inputSeed, result, range, today = factoryDateInput(
       const message = machineId ? blockedMachines.get(machineId) : void 0;
       if (message) row.reasons = [{ code: "turning-projection-blocked", message }];
     }
-    const sources = { events: readiness.events, products: readiness.undated.map((row) => row.product) };
+    const dates = new Map(manualDates.map((input) => [input.id, input.date]));
+    const pending = readiness.undated;
+    if (manualDates.length && (dates.size !== manualDates.length || dates.size !== pending.length || pending.some((row) => !dates.has(row.id)))) {
+      throw new Error("Tarihi bekleyen i\u015Fler de\u011Fi\u015Fti. \xD6nizlemeyi yenileyin ve her i\u015Fe bir tarih girin.");
+    }
+    const manualForecasts = manualDates.length ? pending.map((row) => {
+      const date = dates.get(row.id);
+      if (!Number.isFinite(isoDateToSerial(date)) || date < today) throw new Error("Planlanan teslim tarihi i\xE7in bug\xFCn\xFC veya sonraki bir g\xFCn\xFC se\xE7in.");
+      return { ...row, date };
+    }) : [];
+    const sources = {
+      events: [...readiness.events, ...manualForecasts.map((row) => ({
+        id: `manual:${row.id}`,
+        product: row.product,
+        quantity: row.quantity,
+        readyAt: isoDateToSerial(row.date),
+        source: "manual"
+      }))],
+      products: pending.map((row) => row.product)
+    };
     let payload;
     let weeklyFallback = false;
     try {
@@ -3774,7 +3793,15 @@ function buildDeliveryReport(inputSeed, result, range, today = factoryDateInput(
       payload = buildDeliveryPlanPayload(seed, projected, range, today, sources, "weekly");
       weeklyFallback = true;
     }
-    return { ...weeklyFallback ? { weeklyFallback } : {}, ...summarizeDeliveryPlan(payload), ...readiness, payload, error: "", complete: readiness.undated.length === 0 };
+    return {
+      ...weeklyFallback ? { weeklyFallback } : {},
+      ...summarizeDeliveryPlan(payload),
+      ...readiness,
+      ...manualForecasts.length ? { manualForecasts, undated: [], undatedQuantity: 0 } : {},
+      payload,
+      error: "",
+      complete: pending.length === manualForecasts.length
+    };
   } catch (error) {
     return {
       error: error instanceof Error ? error.message : "Teslimat bilgileri hesaplanamad\u0131.",

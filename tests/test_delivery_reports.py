@@ -395,3 +395,49 @@ def test_run_delivery_runtime_closes_drilling_cpm_balance_hold(monkeypatch):
     assert report["complete"] is True
     assert report["undatedQuantity"] == 0
     assert report["total"] == 1993
+
+
+@pytest.mark.parametrize("period", ["daily", "weekly"])
+def test_manual_dates_require_exact_jobs_and_match_verified_workbook(saved, client, period):
+    from copy import deepcopy
+    from datetime import date, timedelta
+
+    state, scope = saved
+    today = scope["startDate"]
+    after = (date.fromisoformat(today) + timedelta(days=1)).isoformat()
+    state["seed"]["wipLots"] = [
+        {"id": key, "product": "PART-B", "workOrder": "=1012", "availableQuantity": qty,
+         "stage": "on-hold", "completedSteps": []} for key, qty in [("first", 37), ("second", 13)]
+    ]
+    original = deepcopy(state)
+    request = {"expectedRevision": state["updatedAt"], **scope, "granularity": period}
+    def preview(dates):
+        return client.post("/api/delivery-plan/preview", json={**request, "manualDates": dates})
+    first = {"id": "first", "date": today}
+    second = {"id": "second", "date": today}
+    assert preview([]).json()["report"]["undatedQuantity"] == 50
+    for invalid in [[first], [first, first], [first, {**second, "date": "2026-02-30"}],
+                    [first, {**second, "id": "other"}], [first, {**second, "quantity": 100}]]:
+        assert preview(invalid).status_code == 422
+    dates = [first, second]
+    checked = preview(dates)
+    assert checked.status_code == 200, checked.text
+    snap = checked.json()
+    report = snap["report"]
+    assert report["complete"] and report["undated"] == [] and report["remaining"] == 50
+    assert report["total"] == 130 and report["delivered"] == 80
+    assert not report["events"]
+    export = {**request, "digest": snap["digest"], "calculationDate": today, "manualDates": dates}
+    changed = {**export, "manualDates": [first, {**second, "date": after}]}
+    assert client.post("/api/delivery-plan/export", json=changed).status_code == 409
+    response = client.post("/api/delivery-plan/export", json=export)
+    assert response.status_code == 200, response.text[:120] if response.status_code != 200 else ""
+    book = load_workbook(BytesIO(response.content))
+    assert "manuel" in book["Teslimat Planı"]["D1"].value
+    manual = book["Manuel tarihler"]
+    assert manual["A2"].data_type == "s" and manual["A2"].value == "=1012"
+    assert manual["C2"].value + manual["C3"].value == 50
+    assert manual["D2"].value.date().isoformat() == today
+    assert "Manuel" in book["Rapor doğrulaması"]["B6"].value
+    assert state == original
+    assert preview([]).json()["report"]["undatedQuantity"] == 50
