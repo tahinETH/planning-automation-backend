@@ -608,6 +608,9 @@ class CpmPistonSnapshotPayload(BaseModel):
 
     @model_validator(mode="after")
     def _check_uniqueness(self) -> "CpmPistonSnapshotPayload":
+        if self.area == "cubuk-filtre" and self.rawMaterials:
+            if self.rawMaterialScope != "141+230" or any(row.unit.strip().upper() != "KG" for row in self.rawMaterials):
+                raise ValueError("Çubuk Filtre hammadde stokları 141 ve 230 ambarlarından kg olarak gelmelidir.")
         if self.warehouseStocks is not None:
             if self.area != "torna" or self.rawMaterialScope != "141+320":
                 raise ValueError("Ambar listesi yalnız Piston 141 ve 320 kapsamına aittir.")

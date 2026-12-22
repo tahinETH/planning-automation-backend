@@ -1132,3 +1132,89 @@ def test_collect_urtrko_per_machine_turning_outputs_and_fallback():
             raise RuntimeError("transient query failure")
 
     assert collector._query_urtrko_turning_machine_outputs(_FailingConn(), ["230-SHARED-1"], ("010",)) == {}
+
+
+def test_filter_material_sync_on_ingest_without_browser(cpm_env, monkeypatch, tmp_path):
+    from app import database as db
+    from app.config import settings
+    from app.production_area import production_area
+
+    monkeypatch.delenv("CPM_PILOT_MODE", raising=False)
+    monkeypatch.setitem(settings.__dict__, "database_path", tmp_path / "planning.sqlite")
+    monkeypatch.setitem(settings.__dict__, "upload_dir", tmp_path / "uploads")
+    db.init_database()
+    seed = json.loads((Path(__file__).parent / "fixtures/filter-meeting.json").read_text())["seed"]
+    seed["planNeedsRecalculation"] = True
+    seed["rawMaterialSettings"] = {
+        "stockDate": "2026-11-02", "scrapPercent": 2,
+        "stocks": [{"materialCode": "Z130003", "kg": 100}, {"materialCode": "Z130004", "kg": 25}],
+    }
+    token = production_area.set("cubuk-filtre")
+    try:
+        db.init_database()
+        opening = db.save_planning_state(
+            seed, can_manage_settings=True, flow_settings_version=1, route_placement_version=1,
+            production_split_version=1, process_wait_settings_version=1, stock_planning_version=1,
+            monthly_planning_version=1,
+        )
+    finally:
+        production_area.reset(token)
+
+    client = TestClient(app)
+    headers = {"X-CPM-Collector-Token": "test-collector-secret-token", "X-Production-Area": "cubuk-filtre"}
+    payload = _sample_filter_payload()
+    payload["rawMaterials"][0]["materialCode"] = "Z130003"
+    payload["productStocks"] = []
+    payload["workOrders"] = []
+
+    def ingest(reading):
+        response = client.post("/api/cpm/collector/ingest", headers=headers, json=reading)
+        assert response.status_code == 200, response.text
+        return response.json()["autoSync"]
+
+    applied = ingest(payload)
+    assert applied["status"] == "applied", applied
+    assert applied["appliedSteps"] == ["raw-materials"]
+    assert applied["worldRevision"] != opening["updatedAt"]
+    current = client.get("/api/planning-state", headers=_auth_headers(role="admin")).json()
+    saved = current["seed"]
+    assert current["updatedAt"] == applied["worldRevision"]
+    assert saved["planNeedsRecalculation"] is True
+    for key in ("manualBatches", "machines", "wipLots", "orders"):
+        assert saved.get(key) == opening["seed"].get(key)
+    material = saved["rawMaterialSettings"]
+    assert material["stockDate"] == "2026-11-30"
+    assert material["scrapPercent"] == 2
+    rows = {row["materialCode"]: row for row in material["stocks"]}
+    assert rows["Z130003"]["kg"] == 825.5
+    assert rows["Z130003"]["provenance"]["previousManualEntry"]["value"] == 100
+    assert rows["Z130004"]["kg"] == 25
+    assert ingest(payload)["worldRevision"] == current["updatedAt"]
+    older = _sample_filter_payload(captured_at="2026-11-30T11:31:59+03:00")
+    older["rawMaterials"][0]["materialCode"] = "Z130002"
+    assert ingest(older)["worldRevision"] == current["updatedAt"]
+    assert client.get("/api/planning-state", headers=_auth_headers(role="admin")).json()["seed"] == saved
+
+
+@pytest.mark.parametrize("field,value", [("unit", "ADET"), ("rawMaterialScope", "141+320")])
+def test_filter_material_rejects_incompatible_units_and_depots(cpm_env, field, value):
+    payload = _sample_filter_payload()
+    target = payload if field == "rawMaterialScope" else payload["rawMaterials"][0]
+    target[field] = value
+    response = TestClient(app).post("/api/cpm/collector/ingest", json=payload, headers={
+        "X-CPM-Collector-Token": "test-collector-secret-token", "X-Production-Area": "cubuk-filtre",
+    })
+    assert response.status_code == 422
+
+
+def test_filter_material_command_is_scoped_to_its_own_area(monkeypatch):
+    from app.cpm.config import validate_cpm_pilot_command
+
+    monkeypatch.delenv("CPM_PILOT_MODE", raising=False)
+    command = {"kind": "syncCpmRawMaterials", "args": [_sample_filter_payload()]}
+    validate_cpm_pilot_command("cubuk-filtre", command)
+    with pytest.raises(ValueError, match="141"):
+        validate_cpm_pilot_command("cubuk-filtre", {**command, "args": [_sample_piston_payload()]})
+    monkeypatch.setenv("CPM_PILOT_MODE", "strict")
+    with pytest.raises(ValueError, match="Çubuk Filtre"):
+        validate_cpm_pilot_command("cubuk-filtre", command)

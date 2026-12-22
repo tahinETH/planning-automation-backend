@@ -199,6 +199,11 @@ def test_turning_shift_rate_guidance_is_retrievable_with_visible_units():
     cpm = ToolSession(None, False).execute("read_knowledge", '{"topic_id":"cpm-comparison"}')
     assert "1.950 uygun ve 18 ıskarta" in cpm["body"]
     assert "sevk belgesi değildir" in cpm["body"]
+    assert "Hammadde eşitlemesi" in cpm["body"]
+    materials = ToolSession(None, False).execute("read_knowledge", '{"topic_id":"raw-material-consumption"}')
+    assert "CPM’den Eşitle (141 + 230)" in materials["body"]
+    assert "ekranı açmanız gerekmez" in materials["body"]
+    assert "varsayılan pilotta yazma kapalıdır" not in materials["body"]
 
 
 def test_delivery_coverage_guidance_exposes_operator_choices_without_implementation_details():

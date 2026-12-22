@@ -14439,16 +14439,13 @@ function saveChargeJourneyNote(seed, input, updatedAt = (/* @__PURE__ */ new Dat
 var CPM_PHASE1_PILOT_TURNING_MACHINE_IDS = ["C-01", "C-10", "C-13"];
 var CPM_PHASE1_PILOT_SCOPE = {
   id: "phase-1-pilot",
-  label: "Faz 1 Pilot: Tam Piston CPM (Torna, Proses, Stoklar & Hammadde)",
+  label: "Piston ve \xC7ubuk Filtre hammadde e\u015Fitlemesi",
   turningMachineIdsByArea: {
     torna: null,
     "cubuk-filtre": []
   },
-  highlightedPilotMachineIdsByArea: {
-    torna: CPM_PHASE1_PILOT_TURNING_MACHINE_IDS
-  },
   stockReconciliationAreas: ["torna"],
-  rawMaterialSyncAreas: ["torna"],
+  rawMaterialSyncAreas: ["torna", "cubuk-filtre"],
   wipSyncAreas: ["torna"],
   downstreamMachineSyncAreas: ["torna"]
 };
@@ -21256,7 +21253,9 @@ function applyCpmRawMaterialAutoSync(seed, snapshot, today) {
       keptManualCodes: []
     };
   }
-  if (!Number.isFinite(Date.parse(snapshot.capturedAt))) {
+  if (!Number.isFinite(Date.parse(snapshot.capturedAt)) || !snapshot.rawMaterials?.length || seedArea === "cubuk-filtre" && (snapshot.rawMaterialScope !== "141+230" || snapshot.rawMaterials.some(
+    (row) => row.unit?.trim().toUpperCase() !== "KG" || !Number.isFinite(row.totalAvailableKg) || !Number.isFinite(row.depot141Kg) || !Number.isFinite(row.depot230Kg ?? 0) || Math.abs(row.totalAvailableKg - row.depot141Kg - (row.depot230Kg ?? 0)) > 0.01
+  ))) {
     return {
       changed: false,
       nextSettings: current,
@@ -21921,6 +21920,7 @@ function createProductionActions({ seed, result, commitOperationalChange: commit
       if (!snapshot || typeof snapshot !== "object") return args;
       const compacted = {
         ...snapshot,
+        warehouseStocks: void 0,
         rawMaterials: snapshot.rawMaterials ?? [],
         productStocks: [],
         workOrders: [],
@@ -23008,7 +23008,7 @@ try {
           }
         });
       }
-      if (isCpmRawMaterialSyncEnabled(area, pilotScope)) {
+      if (request.latestCpmSnapshot !== false && isCpmRawMaterialSyncEnabled(area, pilotScope)) {
         runStep("raw-materials", "syncCpmRawMaterials", (actions, curSeed) => {
           const rawSync = applyCpmRawMaterialAutoSync(curSeed, snapshot, today);
           if (rawSync.changed) actions.syncCpmRawMaterials(snapshot, today);

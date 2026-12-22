@@ -136,8 +136,8 @@ def validate_cpm_pilot_command(area: str, command: dict) -> None:
     Modes:
     - `phase-1` (default): all Piston (`torna`) CPM sync commands allowed (turning progress,
       auto-completions, lifecycle switch/reopen, downstream machines, WIP lots/orphan import,
-      excess WIP resolution); `syncCpmSharedChargeCompletions` and `cubuk-filtre` CPM commands
-      remain rejected.
+      excess WIP resolution). Filter permits raw material sync. Shared charge completion
+      and Filter production automation stay disabled.
     - `phase-1-strict`: restricts Piston (`torna`) turning sync strictly to C-01, C-10, C-13
       and blocks WIP / downstream / excess WIP commands.
     - `unrestricted`: allows all CPM commands across both areas.
@@ -161,6 +161,12 @@ def validate_cpm_pilot_command(area: str, command: dict) -> None:
         return
     if kind == "syncCpmSharedChargeCompletions":
         raise ValueError("Faz 1 CPM pilot kapsamında ortak şarj otomatik tamamlama kapalıdır.")
+    if area == "cubuk-filtre" and kind == "syncCpmRawMaterials" and mode not in {"phase-1-strict", "strict"}:
+        args = command.get("args")
+        snapshot = args[0] if isinstance(args, list) and args else None
+        if not isinstance(snapshot, dict) or snapshot.get("area") != area or snapshot.get("rawMaterialScope") != "141+230":
+            raise ValueError("Çubuk Filtre için 141 ve 230 ambarlarının CPM kaydı gerekir.")
+        return
     if area != "torna":
         raise ValueError("Faz 1 CPM pilot kapsamında Çubuk Filtre Torna otomatik eşitlemesi kapalıdır.")
     strict_blocked_kinds = {
