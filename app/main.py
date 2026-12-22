@@ -30,6 +30,7 @@ from .calendar_export import build_calendar_event_workbook
 from .overview_export import build_overview_workbook
 from .order_import import MAX_XLSX_BYTES, OrderImportError, parse_order_xlsx
 from .production_archive_export import build_journey_workbook, build_production_archive_workbook
+from .daily_production_export import DailyProductionExportPayload, build_daily_production_workbook
 from .production_sync import production_snapshot, production_sync_status_payload, pull_production_state
 from .ravi.routes import router as ravi_router
 from .type_requests import router as type_requests_router
@@ -352,6 +353,19 @@ def export_charge_journey(payload: JourneyExportPayload, _: CurrentUser = Depend
         iter([content]),
         media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
         headers={"Content-Disposition": 'attachment; filename="Sarj_Yolculugu.xlsx"'},
+    )
+
+
+@app.post("/api/daily-production/export")
+def export_daily_production(payload: DailyProductionExportPayload, _: CurrentUser = Depends(current_user)):
+    if production_area.get() != "torna":
+        raise HTTPException(422, "Bu günlük üretim raporu yalnızca Piston için hazırlanabilir.")
+    content = build_daily_production_workbook(payload)
+    filename = f"Piston_Uretim_Teslimat_{payload.day.isoformat()}.xlsx"
+    return StreamingResponse(
+        iter([content]),
+        media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        headers={"Content-Disposition": f'attachment; filename="{filename}"'},
     )
 
 

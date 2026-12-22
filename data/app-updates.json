@@ -1,5 +1,17 @@
 [
   {
+    "id": "2026-12-22-gunluk-uretim",
+    "title": "Piston günlük üretim ve teslimat raporu",
+    "created_at": "2026-12-22T08:27:00Z",
+    "bullets": [
+      "Raporlar bölümünden 23.00 ile 23.00 arasındaki üretim ve teslimatları Excel olarak indirebilirsiniz. Eksik sayımlar dosyada belirtilir.",
+      "Şarj Yolculuğu aktif satırlarında kalan adet görünür. Toplamı ve sevk payını ayrıntıda görebilirsiniz.",
+      "Piston kuyruğunda uygun başlamamış işler için CPM hedef farkını inceleyebilirsiniz. Miktar yalnız onayınızla taslağınızda değişir.",
+      "Çubuk Filtre aylık standart planında L-05 uygun olduğunda 315, 081 ve 002 işlerine öncelik verir.",
+      "Üretim alanı menüsünde ürün fotoğrafları görünür. Seçili şarjın iş emri ve ürün kodu aynı satırda tamamlanır."
+    ]
+  },
+  {
     "id": "2026-12-21-piston-arsiv",
     "title": "Piston arşivinde önceki üretim bir kez sayılır",
     "created_at": "2026-12-21T15:45:00Z",

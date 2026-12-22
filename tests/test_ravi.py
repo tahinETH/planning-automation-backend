@@ -1034,3 +1034,19 @@ def test_reports_context_keeps_overview_selections():
                              screens={"reports": {"section": "overview"}, "control": {"activeProcess": "drilling"}})
     assert context.screens["reports"]["section"] == "overview"
     assert context.screens["control"]["activeProcess"] == "drilling"
+
+
+def test_user_acceptance_reports_and_draft_rules_have_visible_sources():
+    for topic_id, labels in {
+        "production-reports": ("Üretim günü", "23.00", "250 sağlam", "−17", "ara sayım", "Excel indir"),
+        "processes-wip": ("Şarjda kalan", "Sevke ayrılan", "Kayıtlı teslim"),
+        "machines": ("Hedefi incele", "Onayla ve taslağa uygula", "Kilit"),
+        "cubuk-filtre": ("L-05", "309", "F.00V.C15.002"),
+        "app-navigation": ("Üretim alanı", "fotoğrafı"),
+        "process-gantt-placement": ("son üç rakamı",),
+    }.items():
+        topic = ToolSession(None, False).execute("read_knowledge", json.dumps({"topic_id": topic_id}))
+        for label in labels:
+            assert label in topic["body"], (topic_id, label)
+        assert topic["userSources"]
+        assert "implementationNotes" not in topic and "sources" not in topic

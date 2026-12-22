@@ -9701,6 +9701,9 @@ function retainRouteCommitments(seed, fixedBatches) {
   const represented = /* @__PURE__ */ new Set([...(seed.wipLots ?? []).map((lot) => lot.sourceBatchId), ...seed.machines.map((machine) => machine.currentJob.batchId)]);
   return [...fixedBatches, ...(seed.manualBatches ?? []).filter((batch) => (batch.routeCommitted || inactiveProducts.has(batch.product.toUpperCase()) || batch.sharedCharge && sharedIds.has(batch.sharedCharge.id)) && batch.status === "planned" && !ids.has(batch.id) && !represented.has(batch.id))];
 }
+var FILTER_309 = "F.00V.P01.309";
+var FILTER_002_DRS = "F.00V.C15.002";
+var FILTER_L05_SPECIALS = /* @__PURE__ */ new Set(["F.00V.P01.315", "2.433.084.081", FILTER_002_DRS]);
 function runScenario(seed, fixedBatches, strategy, optimizationGoal) {
   seed = reconcileTurningSeed(seed);
   fixedBatches = retainRouteCommitments(seed, fixedBatches);
@@ -9761,6 +9764,9 @@ function runScenario(seed, fixedBatches, strategy, optimizationGoal) {
     ...seed.orders.filter((order) => currentProducts.has(order.product)),
     ...seed.orders.filter((order) => !currentProducts.has(order.product))
   ];
+  const monthlyStandard = strategy === "optimized" && optimizationGoal === "standard" && seed.productionArea === "cubuk-filtre" && Boolean(seed.monthlyCustomerDemand);
+  const l05 = states.get("L-05");
+  const preferL05 = (product) => monthlyStandard && FILTER_L05_SPECIALS.has(product) && l05?.active && l05.shiftFactor > 0 && l05.rates[product] > 0 && isMachineEligibleForProduct(seed, l05.id, product);
   const planningLots = [];
   const demandByProduct = /* @__PURE__ */ new Map();
   const targetByProduct = /* @__PURE__ */ new Map();
@@ -9821,6 +9827,13 @@ function runScenario(seed, fixedBatches, strategy, optimizationGoal) {
   }
   if (strategy === "optimized" && optimizationGoal !== "standard" && (seed.customerDemand || seed.dailyCustomerDemand || seed.monthlyCustomerDemand)) {
     planningLots.sort((left, right) => (inputDateSerial3(left.dueDate) || Number.MAX_SAFE_INTEGER) - (inputDateSerial3(right.dueDate) || Number.MAX_SAFE_INTEGER) || (optimizationGoal === "balanced" || optimizationGoal === "coarse" ? ratedMachineCount(left.order) - ratedMachineCount(right.order) : scarcityRank(left.order) - scarcityRank(right.order)) || wipRank(left.order) - wipRank(right.order) || (optimizationGoal === "coarse" ? orderDiameter(left.order).localeCompare(orderDiameter(right.order), "tr", { numeric: true }) : 0) || (optimizationGoal === "coarse" ? left.order.product.localeCompare(right.order.product) : 0) || left.order.sourceRow - right.order.sourceRow || left.lotIndex - right.lotIndex);
+  }
+  if (monthlyStandard) {
+    const lastSpecial = planningLots.findLastIndex((lot) => lot.quantity > 0 && preferL05(lot.order.product));
+    if (lastSpecial >= 0) {
+      const prefix = planningLots.splice(0, lastSpecial + 1);
+      planningLots.unshift(...prefix.filter((lot) => lot.order.product !== FILTER_309), ...prefix.filter((lot) => lot.order.product === FILTER_309));
+    }
   }
   const remainingExclusiveLotsByMachine = /* @__PURE__ */ new Map();
   if (optimizationGoal === "balanced" || optimizationGoal === "coarse" || optimizationGoal === "standard") {
@@ -9944,6 +9957,12 @@ function runScenario(seed, fixedBatches, strategy, optimizationGoal) {
           if (strategy === "v51") candidates.sort((a, b) => a.bucket - b.bucket || a.state.scheduled.length - b.state.scheduled.length || a.state.id.localeCompare(b.state.id));
         }
         const singleMachine = requiresFilterSingleMachine(seed, order.product, "turning");
+        if (!singleMachine && preferL05(productCode) && l05) {
+          const start = Math.max(l05.availableStart, l05.scheduled.at(-1)?.end ?? l05.currentJob.end);
+          const setup = calculateSetup(seed, lastProduct(l05), lastDiameter(l05), productCode, targetDiameter, l05.id);
+          const finish = addMachineCapacityHours(seed, l05, start, setup.hours + machineRunHours(seed, l05, productCode, lotQuantity));
+          if (finish.end < Math.floor(l05.planEnd) + 1) candidates = candidates.filter(({ state }) => state === l05);
+        }
         if (seed.productionArea === "cubuk-filtre" && strategy === "optimized" && !singleMachine) {
           const groups = [...new Set(candidates.map(({ state }) => filterTurningGroup(state.id)))];
           const choices = groups.flatMap((group) => {
@@ -9972,6 +9991,9 @@ function runScenario(seed, fixedBatches, strategy, optimizationGoal) {
             return allocation ? [{ allocation, end: Math.max(...allocation.map((item) => item.end)) }] : [];
           }).sort((a, b) => a.end - b.end);
           const shared = choices[0]?.allocation;
+          if (monthlyStandard && productCode === FILTER_309 && shared?.length === 1) {
+            candidates = candidates.filter(({ state }) => state === shared[0].resource.state);
+          }
           if (shared && shared.length > 1) {
             const identity = nextScenarioIdentity();
             const sharedCharge = { id: identity.workOrder ?? identity.id, quantity: lotQuantity };
@@ -10047,7 +10069,10 @@ function runScenario(seed, fixedBatches, strategy, optimizationGoal) {
               const timeline = addMachineCapacityHours(seed, state, readyAt, setup.hours + fullRunHours + extraHandlingHours);
               return timeline.start >= state.availableStart && timeline.end < Math.floor(state.planEnd) + 1;
             });
-            if (fittingAll.length) candidates = fittingAll;
+            if (fittingAll.length) {
+              const preferred = preferL05(productCode) && fittingAll.find(({ state }) => state === l05);
+              candidates = preferred ? [preferred] : fittingAll;
+            }
           }
         }
         let selected;
