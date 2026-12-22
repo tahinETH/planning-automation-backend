@@ -544,6 +544,9 @@ class _FakeConn:
                 ("F.00V.C15.100", "960", "960-Fason", "120", 600.0),
                 ("F.00V.C15.100", "196", "196-Göz Kontrol", "101", 180.0),
                 ("F.00V.C15.100", "196", "196-Göz Kontrol", "", 320.0),
+                ("F.00V.C15.100", "290", "290-Drs", "001", 40.0),
+                ("F.00V.C15.100", "290", "290-Drs", "002", 12.0),
+                ("F.00V.C15.100", "145H", "145H-Ürün Hazırlık", "", 15.0),
                 ("F.00V.C15.100", "145", "145-Ürün", "000100", 900.0),
                 ("F.00V.C15.100", "800", "800-Konsinye", "000100", 150.0),
                 ("F.00V.C15.100", "149", "149-Hurda", "", 25.0),
@@ -599,6 +602,9 @@ def test_collect_cubuk_filtre_snapshot_with_mock_cursor_and_http_header(cpm_env,
     assert stk.finishedWarehouseQty == 900.0
     assert stk.consignmentQty == 150.0
     assert stk.scrapExcludedQty == 25.0
+    assert [(d.depotCode, d.version, d.qty) for d in stk.depots if d.depotCode in {"196", "290", "145H"}] == [
+        ("196", "101", 180), ("196", "", 320), ("290", "001", 40), ("290", "002", 12), ("145H", "", 15),
+    ]
 
     wo = parsed.workOrders[0]
     assert wo.uretimNo == "230-2601234"
