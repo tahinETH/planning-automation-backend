@@ -199,6 +199,8 @@ def test_turning_shift_rate_guidance_is_retrievable_with_visible_units():
     cpm = ToolSession(None, False).execute("read_knowledge", '{"topic_id":"cpm-comparison"}')
     assert "1.950 uygun ve 18 ıskarta" in cpm["body"]
     assert "sevk belgesi değildir" in cpm["body"]
+    assert "Açık iş emri önerileri" in cpm["body"]
+    assert "Adet eşitliği kimliği doğrulamaz" in cpm["body"]
     for label in ("Ambar bakiyeleri (adet)", "196-Göz Kontrol", "290-Drs", "145H-Ürün Hazırlık"):
         assert label in cpm["body"]
 
