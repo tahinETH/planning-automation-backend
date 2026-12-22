@@ -61,6 +61,22 @@ class CpmOtherDepotQty(BaseModel):
         return _check_finite(v, allow_negative=True)
 
 
+class CpmWarehouseStock(BaseModel):
+    """Physical balances per item in its own unit. Never a planning input."""
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+
+    materialCode: str = Field(max_length=40)
+    materialName: str = Field(max_length=200)
+    unit: str = Field(max_length=16)
+    depot141: float = Field(allow_inf_nan=False, strict=True)
+    depot320: float = Field(allow_inf_nan=False, strict=True)
+
+    @field_validator("materialCode")
+    @classmethod
+    def _code(cls, value: str) -> str:
+        return _clean_code(value)
+
+
 class CpmRawMaterialRow(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
@@ -568,6 +584,9 @@ class CpmPistonSnapshotPayload(BaseModel):
     startedAt: str = Field(..., max_length=64)
     capturedAt: str = Field(..., max_length=64)
     rawMaterialScope: str = Field("141+320", max_length=40)
+    warehouseStocks: list[CpmWarehouseStock] | None = Field(
+        default=None, max_length=5000, exclude_if=lambda value: value is None
+    )
     rawMaterials: list[CpmRawMaterialRow] = Field(default_factory=list, max_length=200)
     productStocks: list[CpmProductStockRow] = Field(default_factory=list, max_length=500)
     workOrders: list[CpmWorkOrderRow] = Field(default_factory=list, max_length=2000)
@@ -589,6 +608,14 @@ class CpmPistonSnapshotPayload(BaseModel):
 
     @model_validator(mode="after")
     def _check_uniqueness(self) -> "CpmPistonSnapshotPayload":
+        if self.warehouseStocks is not None:
+            if self.area != "torna" or self.rawMaterialScope != "141+320":
+                raise ValueError("Ambar listesi yalnız Piston 141 ve 320 kapsamına aittir.")
+            codes = {r.materialCode.upper() for r in self.warehouseStocks}
+            if len(codes) != len(self.warehouseStocks):
+                raise ValueError("Ambar stok kodları tekrarlanamaz.")
+            if any(r.unit.strip().upper() != "KG" for r in self.rawMaterials):
+                raise ValueError("Piston tüketim tablosu yalnız kg kabul eder.")
         rm_codes = [row.materialCode for row in self.rawMaterials]
         if len(rm_codes) != len(set(rm_codes)):
             raise ValueError("Hammadde kodları tekrarlanamaz.")

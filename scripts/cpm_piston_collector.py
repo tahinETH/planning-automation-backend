@@ -36,6 +36,11 @@ DEFAULT_INTERVAL_SECONDS = 900  # 15 minutes
 DEFAULT_HEARTBEAT_SECONDS = 15
 DEFAULT_COLLECTOR_ID = "mac-vpn-collector"
 WORK_ORDER_LOOKBACK_DAYS = 45
+# Match rawMaterialCatalog in the Piston report. This script runs standalone on the LAN.
+PISTON_CATALOG_CODES = (
+    "Z170004", "Z170007", "Z170008", "Z170009", "Z170010",
+    "Z170011", "Z170012", "Z170016", "Z170018", "Z170019",
+)
 STOPPAGE_LOOKBACK_DAYS = 7
 NON_PISTON_ACTIVITY_LOOKBACK_DAYS = 7
 CALLOFF_LOOKBACK_DAYS = 14
@@ -1650,6 +1655,99 @@ def _query_piston_call_off_releases(conn, products: list[str], started_at: datet
     return ordered[:MAX_CALLOFF_RELEASES]
 
 
+def _material_balances(conn, recipe_codes: set[str], *, is_filter: bool) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
+    """Return kg inputs separately from native-unit, read-only Piston inventory."""
+    rm_codes_set = recipe_codes.copy()
+    raw_materials: list[dict[str, Any]] = []
+    warehouse: dict[str, dict[str, Any]] = {}
+    if not is_filter:
+        # Only a verified KG card may introduce a zero when no balance exists.
+        placeholders = ",".join(["%s"] * len(PISTON_CATALOG_CODES))
+        catalog = _query(conn, f"""
+            SELECT MALKOD FROM dbo.STKKRT WITH (NOLOCK)
+            WHERE SIRKETNO='17' AND KAYITDURUM=1 AND BIRIM='KG'
+              AND MALKOD IN ({placeholders})
+            """, PISTON_CATALOG_CODES)
+        rm_codes_set.update(str(row[0]).strip() for row in catalog)
+    rm_codes = sorted(rm_codes_set)
+    if rm_codes or not is_filter:
+        # Read both views from the same grouped balances. Keep 250 and 960
+        # for the material detail only. No recipe is required for inventory.
+        conditions = []
+        if rm_codes:
+            rm_ph = ",".join(["%s"] * len(rm_codes))
+            conditions.append(f"v.MALKOD IN ({rm_ph})")
+        if not is_filter:
+            conditions.append("v.DEPOKOD IN ('141', '320')")
+        unit_default = "KG" if is_filter else ""
+        rm_rows = _query(
+            conn,
+            f"""
+            SELECT v.MALKOD, ISNULL(s.MALAD, ''), ISNULL(s.BIRIM, '{unit_default}'), v.DEPOKOD, ISNULL(d.DEPOAD, ''),
+                   SUM(v.STOKGIRIS - v.STOKCIKIS) AS STOKMIKTAR
+            FROM dbo.VW_STKDRM v WITH (NOEXPAND, NOLOCK)
+            LEFT JOIN dbo.STKKRT s WITH (NOLOCK) ON s.SIRKETNO=v.SIRKETNO AND s.MALKOD=v.MALKOD
+            LEFT JOIN dbo.DEPKRT d WITH (NOLOCK) ON d.SIRKETNO=v.SIRKETNO AND d.DEPOKOD=v.DEPOKOD
+            WHERE v.SIRKETNO='17' AND ({' OR '.join(conditions)})
+            GROUP BY v.MALKOD, s.MALAD, s.BIRIM, v.DEPOKOD, d.DEPOAD
+            HAVING SUM(v.STOKGIRIS - v.STOKCIKIS) <> 0
+            ORDER BY v.MALKOD, v.DEPOKOD
+            """,
+            tuple(rm_codes) or None,
+        )
+        rm_acc: dict[str, dict[str, Any]] = {}
+        for code in rm_codes:
+            rm_acc[code] = {
+                "materialCode": code,
+                "materialName": "",
+                "unit": "KG",
+                "depot141Kg": 0.0,
+                "depot320Kg": 0.0,
+                "depot230Kg": 0.0,
+                "depot250Kg": 0.0,
+                "depot960Kg": 0.0,
+                "otherDepots": [],
+            }
+        for code, name, unit, depo, depoad, qty in rm_rows:
+            code_s = str(code).strip()
+            depo_s = str(depo).strip()
+            if depo_s in EXCLUDED_SCRAP_DEPOTS:
+                continue
+            if not is_filter and depo_s in {"141", "320"}:
+                item = warehouse.setdefault(code_s, {
+                    "materialCode": code_s, "materialName": str(name).strip(),
+                    "unit": str(unit).strip(), "depot141": 0.0, "depot320": 0.0,
+                })
+                item[f"depot{depo_s}"] = _f(qty)
+            if code_s not in rm_acc:
+                continue
+            if not is_filter and str(unit).strip().upper() != "KG":
+                del rm_acc[code_s]
+                continue
+            q_val = round(_f(qty), 4)
+            rec = rm_acc[code_s]
+            if not rec["materialName"]:
+                rec["materialName"] = str(name).strip()
+            rec["unit"] = str(unit).strip() or "KG"
+            if depo_s == "141":
+                rec["depot141Kg"] = round(rec["depot141Kg"] + q_val, 4)
+            elif depo_s == "320" and not is_filter:
+                rec["depot320Kg"] = round(rec["depot320Kg"] + q_val, 4)
+            elif depo_s == "230" and is_filter:
+                rec["depot230Kg"] = round(rec["depot230Kg"] + q_val, 4)
+            elif depo_s == "250":
+                rec["depot250Kg"] = round(rec["depot250Kg"] + q_val, 4)
+            elif depo_s == "960":
+                rec["depot960Kg"] = round(rec["depot960Kg"] + q_val, 4)
+            else:
+                rec["otherDepots"].append({"depotCode": depo_s, "depotName": str(depoad).strip(), "kg": q_val})
+        for rec in rm_acc.values():
+            area_depot_kg = rec["depot230Kg"] if is_filter else rec["depot320Kg"]
+            rec["totalAvailableKg"] = round(rec["depot141Kg"] + area_depot_kg, 4)
+            raw_materials.append(rec)
+    return raw_materials, list(warehouse.values())
+
+
 def _collect_area_snapshot(
     conn,
     *,
@@ -1728,65 +1826,7 @@ def _collect_area_snapshot(
     bom_weights = [bom_by_prod[p] for p in sorted(bom_by_prod)]
 
     # 3. Raw Material Stocks (VW_STKDRM WITH NOEXPAND) -> 141 + (320|230) primary scope
-    raw_materials: list[dict[str, Any]] = []
-    rm_codes = sorted(rm_codes_set)
-    if rm_codes:
-        rm_ph = ",".join(["%s"] * len(rm_codes))
-        rm_rows = _query(
-            conn,
-            f"""
-            SELECT v.MALKOD, ISNULL(s.MALAD, ''), ISNULL(s.BIRIM, 'KG'), v.DEPOKOD, ISNULL(d.DEPOAD, ''),
-                   SUM(v.STOKGIRIS - v.STOKCIKIS) AS STOKMIKTAR
-            FROM dbo.VW_STKDRM v WITH (NOEXPAND, NOLOCK)
-            LEFT JOIN dbo.STKKRT s WITH (NOLOCK) ON s.SIRKETNO=v.SIRKETNO AND s.MALKOD=v.MALKOD
-            LEFT JOIN dbo.DEPKRT d WITH (NOLOCK) ON d.SIRKETNO=v.SIRKETNO AND d.DEPOKOD=v.DEPOKOD
-            WHERE v.SIRKETNO='17' AND v.MALKOD IN ({rm_ph})
-            GROUP BY v.MALKOD, s.MALAD, s.BIRIM, v.DEPOKOD, d.DEPOAD
-            HAVING SUM(v.STOKGIRIS - v.STOKCIKIS) <> 0
-            ORDER BY v.MALKOD, v.DEPOKOD
-            """,
-            tuple(rm_codes),
-        )
-        rm_acc: dict[str, dict[str, Any]] = {}
-        for code in rm_codes:
-            rm_acc[code] = {
-                "materialCode": code,
-                "materialName": "",
-                "unit": "KG",
-                "depot141Kg": 0.0,
-                "depot320Kg": 0.0,
-                "depot230Kg": 0.0,
-                "depot250Kg": 0.0,
-                "depot960Kg": 0.0,
-                "otherDepots": [],
-            }
-        for code, name, unit, depo, depoad, qty in rm_rows:
-            code_s = str(code).strip()
-            depo_s = str(depo).strip()
-            if depo_s in EXCLUDED_SCRAP_DEPOTS:
-                continue
-            q_val = round(_f(qty), 4)
-            rec = rm_acc[code_s]
-            if not rec["materialName"]:
-                rec["materialName"] = str(name).strip()
-            rec["unit"] = str(unit).strip() or "KG"
-            if depo_s == "141":
-                rec["depot141Kg"] = round(rec["depot141Kg"] + q_val, 4)
-            elif depo_s == "320" and not is_filter:
-                rec["depot320Kg"] = round(rec["depot320Kg"] + q_val, 4)
-            elif depo_s == "230" and is_filter:
-                rec["depot230Kg"] = round(rec["depot230Kg"] + q_val, 4)
-            elif depo_s == "250":
-                rec["depot250Kg"] = round(rec["depot250Kg"] + q_val, 4)
-            elif depo_s == "960":
-                rec["depot960Kg"] = round(rec["depot960Kg"] + q_val, 4)
-            else:
-                rec["otherDepots"].append({"depotCode": depo_s, "depotName": str(depoad).strip(), "kg": q_val})
-        for code in rm_codes:
-            rec = rm_acc[code]
-            area_depot_kg = rec["depot230Kg"] if is_filter else rec["depot320Kg"]
-            rec["totalAvailableKg"] = round(rec["depot141Kg"] + area_depot_kg, 4)
-            raw_materials.append(rec)
+    raw_materials, warehouse = _material_balances(conn, rm_codes_set, is_filter=is_filter)
 
     # 4. Product WIP & Finished Stocks (VW_STKDRM WITH NOEXPAND)
     stk_rows = _query(
@@ -2142,6 +2182,7 @@ def _collect_area_snapshot(
         "capturedAt": finished_at.isoformat(),
         "rawMaterialScope": raw_scope,
         "rawMaterials": raw_materials,
+        **({} if is_filter else {"warehouseStocks": warehouse}),
         "productStocks": product_stocks,
         "workOrders": work_orders,
         "parameters": {

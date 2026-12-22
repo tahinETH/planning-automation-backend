@@ -61,6 +61,8 @@ def _canonical_digest(payload: CpmPistonSnapshotPayload) -> str:
         "workOrders": [r.model_dump() for r in payload.workOrders],
         "parameters": params_dump,
     }
+    if payload.warehouseStocks is not None:
+        core["warehouseStocks"] = [r.model_dump() for r in payload.warehouseStocks]
     if payload.machineStoppages:
         core["machineStoppages"] = [r.model_dump() for r in payload.machineStoppages]
     if payload.shiftRoster:
@@ -82,6 +84,8 @@ def _summary_counts(payload: CpmPistonSnapshotPayload) -> dict[str, int]:
     }
     if payload.parameters.routeSteps:
         counts["routeSteps"] = len(payload.parameters.routeSteps)
+    if payload.warehouseStocks is not None:
+        counts["warehouseStocks"] = len(payload.warehouseStocks)
     if payload.machineStoppages:
         counts["machineStoppages"] = len(payload.machineStoppages)
     if payload.shiftRoster:

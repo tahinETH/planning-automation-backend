@@ -984,3 +984,50 @@ def test_filter_main_collector_reads_230_documents_without_enabling_piston_opera
     snap["workOrders"][0]["warehouse145hDocuments"][0]["trace"] = "320-2600001"
     with pytest.raises(ValueError):
         CpmPistonSnapshotPayload.model_validate(snap)
+
+
+def test_piston_warehouse_inventory_is_separate_from_kg_and_survives_ingest(cpm_env, monkeypatch):
+    """MAIN-336. An unreferenced steel is in scope. Other stock units stay read-only."""
+    def fake_query(_conn, sql, params=None):
+        if "SELECT DISTINCT MALKOD FROM (" in sql:
+            return [("P1",)]
+        if "FROM dbo.MAMKRT" in sql:
+            return [("P1", "010", "ZNEW", "New steel", 20, "GRAM")]
+        if "FROM dbo.STKKRT" in sql and "KAYITDURUM" in sql:
+            return [(k,) for k in ("Z170019", "Z170018") if k in params]
+        if "FROM dbo.VW_STKDRM" in sql and "s.BIRIM" in sql:
+            inventory = [
+                ("Z170019", "Ø37", "KG", "141", "H", 100),
+                ("Z170019", "Ø37", "KG", "250", "Other", 9),
+                ("ZNEW", "New steel", "KG", "320", "P", 12.5),
+                ("ZNEW", "New steel", "KG", "960", "F", 70),
+                ("P1", "Part", "ADET", "320", "P", 7),
+                ("OIL", "Oil", "LITRE", "141", "H", 1.025),
+                ("OIL", "Oil", "LITRE", "320", "P", -1.025),
+                ("RAG", "Cloth", "KG", "141", "H", 3.000002),
+            ]
+            return [r for r in inventory if r[0] in params or ("v.DEPOKOD IN ('141', '320')" in sql and r[3] in {"141", "320"})]
+        return []
+
+    monkeypatch.setattr(collector, "_query", fake_query)
+    snap = collector.collect_piston_snapshot(None, collector_id="local-test", trigger_kind="manual")
+    raw = {r["materialCode"]: r["totalAvailableKg"] for r in snap["rawMaterials"]}
+    assert raw == {"Z170018": 0, "Z170019": 100, "ZNEW": 12.5}
+    assert len(snap["parameters"]["bomWeights"]) == 1
+    rows = {r["materialCode"]: (r["unit"], r["depot141"], r["depot320"]) for r in snap["warehouseStocks"]}
+    assert rows == {"Z170019": ("KG", 100, 0), "ZNEW": ("KG", 0, 12.5), "OIL": ("LITRE", 1.025, -1.025),
+                    "RAG": ("KG", 3.000002, 0), "P1": ("ADET", 0, 7)}
+    api = TestClient(app)
+    def ingest(body):
+        return api.post("/api/cpm/collector/ingest", json=body, headers={"X-CPM-Collector-Token": "batch6-collector-token"})
+    first = ingest(snap)
+    assert first.status_code == 200 and first.json()["counts"]["warehouseStocks"] == 5
+    loaded = api.get("/api/cpm/latest", headers=_auth_headers()).json()["snapshot"]
+    assert loaded["warehouseStocks"] == snap["warehouseStocks"]
+    assert ingest({**snap, "warehouseStocks": []}).json()["snapshotId"] != first.json()["snapshotId"]
+    legacy = {k: v for k, v in snap.items() if k != "warehouseStocks"}
+    assert "warehouseStocks" not in CpmPistonSnapshotPayload.model_validate(legacy).model_dump()
+    for bad in ({"area": "cubuk-filtre"}, {"warehouseStocks": snap["warehouseStocks"] * 2},
+                {"warehouseStocks": [{**snap["warehouseStocks"][0], "depot320": float("inf")}]}):
+        with pytest.raises(ValueError):
+            CpmPistonSnapshotPayload.model_validate({**snap, **bad})
