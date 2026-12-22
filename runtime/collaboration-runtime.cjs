@@ -4588,11 +4588,11 @@ function filterSingleMachineThreshold(seed) {
   return normalizeFilterSingleMachineThreshold(seed.filterSingleMachineThreshold);
 }
 function filterProductOrderQuantity(seed, product) {
-  const key = product.trim().toUpperCase();
-  if (!key) return 0;
+  const key2 = product.trim().toUpperCase();
+  if (!key2) return 0;
   let total = 0;
   for (const order of seed.orders ?? []) {
-    if (order.product.trim().toUpperCase() === key) {
+    if (order.product.trim().toUpperCase() === key2) {
       total += Math.max(0, Number(order.quantity) || 0);
     }
   }
@@ -4644,13 +4644,13 @@ function validateFlowSettings(value) {
   for (const rule of v.rules) {
     if (!rule || typeof rule.id !== "string" || !rule.id.trim() || ids.has(rule.id) || !["piston", "center-pin"].includes(rule.family) || !["dynamic", "static"].includes(rule.mode) || typeof rule.active !== "boolean" || typeof rule.description !== "string" || rule.description.length > 500 || !minutes(rule.minutes) || order.indexOf(rule.from) < 0 || order.indexOf(rule.from) >= 4 || order.indexOf(rule.to) <= order.indexOf(rule.from) || rule.to === "delivery" && rule.mode !== "static") return fail();
     ids.add(rule.id);
-    const key = `${rule.family}:${rule.from}:${rule.to}`;
-    if (rule.active && transitions.has(key)) return fail();
-    if (rule.active) transitions.add(key);
+    const key2 = `${rule.family}:${rule.from}:${rule.to}`;
+    if (rule.active && transitions.has(key2)) return fail();
+    if (rule.active) transitions.add(key2);
   }
   for (const process2 of ["drilling", "deburring", "gkm"]) {
     const setup = v.setupMinutes?.[process2];
-    if (!setup || !["first", "sameProduct", "sameKey", "differentKey", "differentFamily"].every((key) => minutes(setup[key]))) return fail();
+    if (!setup || !["first", "sameProduct", "sameKey", "differentKey", "differentFamily"].every((key2) => minutes(setup[key2]))) return fail();
   }
   return structuredClone(v);
 }
@@ -4809,8 +4809,8 @@ function finishProductionInterruptions(seed, chargeId, process2, completedAt) {
 }
 function hasRecordedTurningProduction(seed, batch) {
   if (batch.sharedCharge && (seed.machines.some((machine) => machine.currentJob.quantity > 0 && machine.currentJob.sharedCharge?.id === batch.sharedCharge.id) || (seed.wipLots ?? []).some((lot) => lot.sharedCharge?.id === batch.sharedCharge.id) || (seed.productionHistory ?? []).some((entry) => entry.inventoryStatus !== "voided" && entry.completedQuantity > 0 && entry.sharedCharge?.id === batch.sharedCharge.id))) return true;
-  const key = (value) => (value ?? "").trim().toUpperCase();
-  const sameWork = (record) => Boolean(key(batch.workOrder)) && key(record.workOrder) === key(batch.workOrder) && key(record.product) === key(batch.product);
+  const key2 = (value) => (value ?? "").trim().toUpperCase();
+  const sameWork = (record) => Boolean(key2(batch.workOrder)) && key2(record.workOrder) === key2(batch.workOrder) && key2(record.product) === key2(batch.product);
   const events = (seed.productionInterruptions ?? []).filter((item) => item.chargeId === batch.id || item.id === batch.interruptionId || !item.chargeId && sameWork(item));
   const eventIds = new Set(events.map((item) => item.id));
   const linkedEvent = (ids) => ids?.some((id) => eventIds.has(id)) ?? false;
@@ -4842,7 +4842,7 @@ function canonicalSwitchSnapshot(snapshot, queueDefaults = false) {
   const queue = [...snapshot[10]].map((batch) => queueDefaults ? { ...batch, locked: batch.locked ?? false, manuallyPlaced: batch.manuallyPlaced ?? false, workOrder: batch.workOrder ?? "" } : batch).sort((a, b) => a.machineId < b.machineId ? -1 : a.machineId > b.machineId ? 1 : a.planColumn - b.planColumn);
   const stable2 = (value) => {
     if (Array.isArray(value)) return value.map(stable2);
-    if (value && typeof value === "object") return Object.fromEntries(Object.entries(value).sort(([a], [b]) => a < b ? -1 : a > b ? 1 : 0).map(([key, item]) => [key, stable2(item)]));
+    if (value && typeof value === "object") return Object.fromEntries(Object.entries(value).sort(([a], [b]) => a < b ? -1 : a > b ? 1 : 0).map(([key2, item]) => [key2, stable2(item)]));
     return value;
   };
   return JSON.stringify(stable2([...snapshot.slice(0, 10), queue]));
@@ -5584,11 +5584,11 @@ function buildFilterMonthlyOrders(seed, data) {
   const manualDelivery = Boolean(data.manualDeliveryMode);
   const handovers = /* @__PURE__ */ new Map();
   for (const h of data.handovers) {
-    const key = `${h.product}:${h.month}`;
+    const key2 = `${h.product}:${h.month}`;
     const validMonth = /^\d{4}-(0[1-9]|1[0-2])$/.test(h.month) && allowedYears.has(h.month.slice(0, 4));
     const futureDisallowed = h.quantity > 0 && h.month > data.snapshotDate.slice(0, 7) && !(manualDelivery && h.month >= startMonth && h.month <= endMonth);
-    if (!products.has(h.product) || !validMonth || !integer(h.quantity) || handovers.has(key) || futureDisallowed) throw new Error("Teslim edilen adet, ay veya \xFCr\xFCn ge\xE7ersiz / tekrarl\u0131.");
-    handovers.set(key, h.quantity);
+    if (!products.has(h.product) || !validMonth || !integer(h.quantity) || handovers.has(key2) || futureDisallowed) throw new Error("Teslim edilen adet, ay veya \xFCr\xFCn ge\xE7ersiz / tekrarl\u0131.");
+    handovers.set(key2, h.quantity);
   }
   if (data.openingStock) {
     if (!dateValid(data.openingStock.cutoffDate) || !Array.isArray(data.openingStock.rows) || data.openingStock.rows.length > 100) throw new Error("Stok kayna\u011F\u0131 ge\xE7ersiz.");
@@ -5600,17 +5600,17 @@ function buildFilterMonthlyOrders(seed, data) {
   }
   const exceptionKeys = /* @__PURE__ */ new Set();
   for (const e of data.exceptions) {
-    const key = `${e.product}:${e.date}`;
-    if (!products.has(e.product) || !dateValid(e.date) || e.date < data.startDate || e.date > data.endDate || !integer(e.quantity) || exceptionKeys.has(key)) throw new Error("Tarihli ihtiya\xE7 ge\xE7ersiz / tekrarl\u0131.");
-    exceptionKeys.add(key);
+    const key2 = `${e.product}:${e.date}`;
+    if (!products.has(e.product) || !dateValid(e.date) || e.date < data.startDate || e.date > data.endDate || !integer(e.quantity) || exceptionKeys.has(key2)) throw new Error("Tarihli ihtiya\xE7 ge\xE7ersiz / tekrarl\u0131.");
+    exceptionKeys.add(key2);
   }
   const rows = [];
   const dailyRows = [];
   for (const row of data.rows) for (const month of activeMonths) {
     const m = calendarRollover ? Number(month.slice(5, 7)) - 1 : planMonths.indexOf(month);
-    const ordered = row.quantities[m], key = `${row.product}:${month}`;
-    if (ordered > 0 && month <= data.snapshotDate.slice(0, 7) && !handovers.has(key)) throw new Error(`${row.label} ${month}: tamamlanan teslimat\u0131 girin; yoksa 0 ile do\u011Frulay\u0131n.`);
-    const delivered = handovers.get(key) ?? 0;
+    const ordered = row.quantities[m], key2 = `${row.product}:${month}`;
+    if (ordered > 0 && month <= data.snapshotDate.slice(0, 7) && !handovers.has(key2)) throw new Error(`${row.label} ${month}: tamamlanan teslimat\u0131 girin; yoksa 0 ile do\u011Frulay\u0131n.`);
+    const delivered = handovers.get(key2) ?? 0;
     const remaining = Math.max(0, ordered - delivered);
     rows.push({ product: row.product, month, ordered, delivered, remaining });
     const exceptions = data.exceptions.filter((e) => e.product === row.product && e.date.startsWith(month));
@@ -5708,8 +5708,8 @@ function filterCommittedSupply(seed, batches) {
     const pooled = turning && zeroBatchFilter(seed, row.product);
     const forecast = turning ? filterTurningGoodPieces : filterSupplyGoodPieces;
     if (!pooled && !row.chargeId || row.completed) return { ...row, quantity: filterSupplyGoodPieces(seed, row.product, row.quantity, row.completed) };
-    const key = pooled ? row.product : `${row.product}:${row.chargeId}`, before = cumulative.get(key) ?? 0, after = before + row.quantity;
-    cumulative.set(key, after);
+    const key2 = pooled ? row.product : `${row.product}:${row.chargeId}`, before = cumulative.get(key2) ?? 0, after = before + row.quantity;
+    cumulative.set(key2, after);
     return { ...row, quantity: forecast(seed, row.product, after) - forecast(seed, row.product, before) };
   });
 }
@@ -5907,8 +5907,8 @@ function sourceChargeKey(source) {
 function calculateDownstreamSetup(process2, previous, next, settings) {
   if (settings?.enabled && (process2 === "drilling" || process2 === "deburring" || process2 === "gkm")) {
     const values = settings.setupMinutes[process2];
-    const key = !previous ? "first" : previous.product === next.product ? "sameProduct" : previous.family !== next.family ? "differentFamily" : previous.setupKey === next.setupKey ? "sameKey" : "differentKey";
-    return { hours: values[key] / 60, label: "SETUP S\xFCreleri" };
+    const key2 = !previous ? "first" : previous.product === next.product ? "sameProduct" : previous.family !== next.family ? "differentFamily" : previous.setupKey === next.setupKey ? "sameKey" : "differentKey";
+    return { hours: values[key2] / 60, label: "SETUP S\xFCreleri" };
   }
   if (process2 === "gkm") return { hours: 0, label: "GKM ge\xE7i\u015Fi \xB7 setup yok" };
   if (!previous) return process2 === "drilling" ? { hours: 3, label: "\u0130lk delme haz\u0131rl\u0131\u011F\u0131" } : { hours: 1, label: "\u0130lk \xE7apak alma haz\u0131rl\u0131\u011F\u0131" };
@@ -6224,9 +6224,9 @@ function scheduleStage(seed, master, process2, sources, operationsByKey, warning
   const overrideCache = /* @__PURE__ */ new Map();
   const placementOverride = (batchId, product, allowInheritance = true) => {
     if (!overridesByBatch.size) return void 0;
-    const key = JSON.stringify([batchId, product, allowInheritance]);
-    if (!overrideCache.has(key)) overrideCache.set(key, findPlacement(seed, batchId, product, process2, allowInheritance, overridesByBatch));
-    return overrideCache.get(key);
+    const key2 = JSON.stringify([batchId, product, allowInheritance]);
+    if (!overrideCache.has(key2)) overrideCache.set(key2, findPlacement(seed, batchId, product, process2, allowInheritance, overridesByBatch));
+    return overrideCache.get(key2);
   };
   const machineFreeTimes = /* @__PURE__ */ new Map();
   const machineFree = (item) => {
@@ -6366,37 +6366,37 @@ function scheduleStage(seed, master, process2, sources, operationsByKey, warning
     const productKey = (product) => product.trim().toUpperCase();
     for (const item of candidates) {
       if (!item.currentJob) continue;
-      const key = productKey(item.source.product);
-      if (!singleMachineResources.has(key) && canUseSingleMachineResource(item.source, item.parameter, item.currentJob.resourceId)) {
-        singleMachineResources.set(key, item.currentJob.resourceId);
+      const key2 = productKey(item.source.product);
+      if (!singleMachineResources.has(key2) && canUseSingleMachineResource(item.source, item.parameter, item.currentJob.resourceId)) {
+        singleMachineResources.set(key2, item.currentJob.resourceId);
       }
     }
     for (const job of seed.processCurrentJobs ?? []) {
       if (job.process !== process2) continue;
-      const key = productKey(job.product);
-      if (singleMachineResources.has(key)) continue;
+      const key2 = productKey(job.product);
+      if (singleMachineResources.has(key2)) continue;
       const masterProduct = processMasterDataForProduct(master, job.product);
       const parameter = masterProduct?.processes.find((entry) => entry.process === process2);
       const resource = processResource(master, job.resourceId);
       if (masterProduct && parameter && resource?.active && resource.process === process2 && resource.defaultShifts > 0 && resourceSupportsProcessProduct(resource, masterProduct) && activeProcessResourceIds(parameter).includes(job.resourceId) && Number.isFinite(parameter.unitsPerShift[job.resourceId]) && parameter.unitsPerShift[job.resourceId] > 0 && Number.isFinite(parameter.setupMinutesByResource?.[job.resourceId])) {
-        singleMachineResources.set(key, job.resourceId);
+        singleMachineResources.set(key2, job.resourceId);
       }
     }
     for (const source of sources) {
       const step = source.lot?.completedSteps.find((entry) => entry.process === process2);
       if (!step) continue;
-      const key = productKey(source.product);
-      if (singleMachineResources.has(key)) continue;
+      const key2 = productKey(source.product);
+      if (singleMachineResources.has(key2)) continue;
       const parameter = source.masterProduct.processes.find((entry) => entry.process === process2);
       if (parameter && canUseSingleMachineResource(source, parameter, step.resourceId)) {
-        singleMachineResources.set(key, step.resourceId);
+        singleMachineResources.set(key2, step.resourceId);
       }
     }
     for (const item of candidates) {
       if (item.currentJob || !item.override || item.override.parallelAllocations) continue;
-      const key = productKey(item.source.product);
-      if (!singleMachineResources.has(key) && canUseSingleMachineResource(item.source, item.parameter, item.override.resourceId)) {
-        singleMachineResources.set(key, item.override.resourceId);
+      const key2 = productKey(item.source.product);
+      if (!singleMachineResources.has(key2) && canUseSingleMachineResource(item.source, item.parameter, item.override.resourceId)) {
+        singleMachineResources.set(key2, item.override.resourceId);
       }
     }
   }
@@ -6859,8 +6859,8 @@ function isFilterParallelProcess(seed, process2) {
 function preserveParallelAllocations(seed, operations) {
   const groups = /* @__PURE__ */ new Map();
   for (const operation of operations) if (FILTER_PARALLEL_PROCESSES.has(operation.process) && operation.parallelPortion && !operation.current && !operation.actual) {
-    const key = `${operation.batchId}::${operation.process}`;
-    groups.set(key, [...groups.get(key) ?? [], operation]);
+    const key2 = `${operation.batchId}::${operation.process}`;
+    groups.set(key2, [...groups.get(key2) ?? [], operation]);
   }
   for (const parts of groups.values()) {
     const batchId = parts[0].batchId;
@@ -7571,10 +7571,10 @@ function compactDownstreamOverridesAfterOperationalChange(seed, result, options 
   }
   const affectedResources = /* @__PURE__ */ new Map();
   const markAffected = (proc, resId, pivotOrder, pivotStart, relaxAllManual = false) => {
-    const key = `${proc}::${resId}`;
-    const prev = affectedResources.get(key);
+    const key2 = `${proc}::${resId}`;
+    const prev = affectedResources.get(key2);
     if (!prev) {
-      affectedResources.set(key, { pivotOrder, pivotStart, relaxAllManual });
+      affectedResources.set(key2, { pivotOrder, pivotStart, relaxAllManual });
       return;
     }
     if (relaxAllManual) prev.relaxAllManual = true;
@@ -7622,8 +7622,8 @@ function compactDownstreamOverridesAfterOperationalChange(seed, result, options 
     kept.push(override);
   }
   if (options.process && options.resourceId) {
-    const key = `${options.process}::${options.resourceId}`;
-    const pivot = affectedResources.get(key);
+    const key2 = `${options.process}::${options.resourceId}`;
+    const pivot = affectedResources.get(key2);
     if (pivot && !pivot.relaxAllManual && pivot.pivotOrder === void 0 && pivot.pivotStart === void 0) {
       pivot.relaxAllManual = true;
     }
@@ -7644,8 +7644,8 @@ function compactDownstreamOverridesAfterOperationalChange(seed, result, options 
   if (!prunedAny && !affectedResources.size && !successorTargets.size) return;
   let mutated = prunedAny;
   const nextOverrides = kept.map((override) => ({ ...override }));
-  for (const [key, pivot] of affectedResources) {
-    const [proc, resId] = key.split("::");
+  for (const [key2, pivot] of affectedResources) {
+    const [proc, resId] = key2.split("::");
     const compactableIndices = [];
     for (let index = 0; index < nextOverrides.length; index += 1) {
       const item = nextOverrides[index];
@@ -8046,11 +8046,11 @@ function buildDownstreamProcessPlan(seed, result, includeInterruptedCandidates =
   if (canReuseBase) {
     while (firstChangedIndex < ctx.stageOrder.length) {
       const process2 = ctx.stageOrder[firstChangedIndex];
-      const key = downstreamStageInputKey(seed, process2, fullOrder);
+      const key2 = downstreamStageInputKey(seed, process2, fullOrder);
       const cached = lastDownstreamExecution.stageResults.get(process2);
-      if (lastDownstreamExecution.stageKeys.get(process2) !== key || !cached) break;
+      if (lastDownstreamExecution.stageKeys.get(process2) !== key2 || !cached) break;
       stageResults.set(process2, cached);
-      stageKeys.set(process2, key);
+      stageKeys.set(process2, key2);
       firstChangedIndex += 1;
     }
     if (firstChangedIndex === ctx.stageOrder.length && lastDownstreamExecution.plan) {
@@ -8191,8 +8191,8 @@ function validateCpmFieldProvenance(value) {
   }
   const obj = value;
   const allowedKeys = /* @__PURE__ */ new Set(["source", "cpmCapturedAt", "cpmValue", "manualEditedAt", "manualEditedBy", "previousManualEntry"]);
-  for (const key of Object.keys(obj)) {
-    if (!allowedKeys.has(key)) throw new Error("CPM kaynak bilgisinde beklenmeyen alan var.");
+  for (const key2 of Object.keys(obj)) {
+    if (!allowedKeys.has(key2)) throw new Error("CPM kaynak bilgisinde beklenmeyen alan var.");
   }
   if (typeof obj.source !== "string" || !VALID_SOURCES.has(obj.source)) {
     throw new Error("CPM kaynak t\xFCr\xFC ge\xE7ersiz.");
@@ -8215,8 +8215,8 @@ function validateCpmFieldProvenance(value) {
     }
     const prevObj = prev;
     const prevAllowed = /* @__PURE__ */ new Set(["value", "enteredAt", "enteredBy", "note", "supersededAt"]);
-    for (const key of Object.keys(prevObj)) {
-      if (!prevAllowed.has(key)) throw new Error("\xD6nceki manuel giri\u015F bilgisinde beklenmeyen alan var.");
+    for (const key2 of Object.keys(prevObj)) {
+      if (!prevAllowed.has(key2)) throw new Error("\xD6nceki manuel giri\u015F bilgisinde beklenmeyen alan var.");
     }
     if (!isValidScalar(prevObj.value) || !isValidTimestamp(prevObj.enteredAt)) {
       throw new Error("\xD6nceki manuel giri\u015F de\u011Feri veya zaman\u0131 ge\xE7ersiz.");
@@ -8380,10 +8380,10 @@ function warehouse145hEvidence(wo, capturedAt) {
     const ms = Date.parse(date?.length === 10 ? date + "T00:00:00+03:00" : date);
     if (!doc.source?.trim() || doc.source.trim().toUpperCase() === "145H" || doc.cancellationCode !== "0" || !doc.lineId?.trim() || doc.destination !== "145H" || !doc.trace?.trim() || !doc.product?.trim() || doc.trace.trim() !== wo.uretimNo.trim() || doc.product.trim().toUpperCase() !== wo.product.trim().toUpperCase() || !Number.isSafeInteger(doc.quantity) || !doc.quantity || Math.abs(doc.quantity) > 1e9 || !/^\d{4}-\d{2}-\d{2}(?:T\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?(?:Z|[+-]\d{2}:\d{2}))?$/.test(date) || !Number.isFinite(ms) || ms > Date.parse(capturedAt) || !Number.isFinite(Date.parse(day)) || new Date(day).toISOString().slice(0, 10) !== day) return review;
     if ((doc.ownQuantity != null || doc.packageNumber != null) && (!/^RZ[0-9]+$/.test(doc.packageNumber ?? "") || !Number.isSafeInteger(doc.ownQuantity) || doc.ownQuantity <= 0 || doc.ownQuantity > doc.quantity || doc.packageReview)) return review;
-    const key = doc.lineId.trim();
-    const existing = unique2.get(key);
+    const key2 = doc.lineId.trim();
+    const existing = unique2.get(key2);
     if (existing && (existing.source !== doc.source || existing.documentAt !== date || existing.quantity !== doc.quantity || existing.packageNumber !== doc.packageNumber || existing.ownQuantity !== doc.ownQuantity || existing.packageReview !== doc.packageReview)) return review;
-    unique2.set(key, doc);
+    unique2.set(key2, doc);
   }
   const lines = [...unique2.values()].sort((a, b) => a.documentAt.localeCompare(b.documentAt));
   const quantity = lines.reduce((sum, doc) => sum + doc.quantity, 0);
@@ -8594,19 +8594,19 @@ function compareParameters(seed, snapshot, mode = "audit") {
     const erp = ct.erpWorkCenterCode?.trim();
     const name = ct.resourceName?.trim().toUpperCase();
     const keys = [erp, name && "NAME:" + name];
-    for (const key of keys) {
-      if (!key) continue;
-      const prev = cpmCycleMap.get(prefix + key);
+    for (const key2 of keys) {
+      if (!key2) continue;
+      const prev = cpmCycleMap.get(prefix + key2);
       const blocked = inactiveCodes.has(ct.resourceCode.trim()) || prev !== void 0 && prev !== ct.cycleSeconds;
-      cpmCycleMap.set(prefix + key, mode === "sync" && blocked ? 0 : ct.cycleSeconds);
+      cpmCycleMap.set(prefix + key2, mode === "sync" && blocked ? 0 : ct.cycleSeconds);
     }
   }
   const checkRate = (process2, wcCode, resourceId, lookupKeys, product, appRate, multiplier, rawStatus) => {
     if (!appRate || appRate <= 0) return;
     const code3 = product.trim().toUpperCase();
     let sec;
-    for (const key of lookupKeys) {
-      const candidate = cpmCycleMap.get(`${code3}|${wcCode}|${key}`);
+    for (const key2 of lookupKeys) {
+      const candidate = cpmCycleMap.get(`${code3}|${wcCode}|${key2}`);
       if (mode === "sync" && candidate === 0) return;
       if (candidate && candidate > 0) {
         sec = candidate;
@@ -8792,10 +8792,10 @@ function indexRows(rows) {
   const groups = /* @__PURE__ */ new Map();
   for (const row of rows) {
     if (!row.workOrder?.trim()) continue;
-    const key = keyOf(row);
-    const group = groups.get(key) ?? [];
+    const key2 = keyOf(row);
+    const group = groups.get(key2) ?? [];
     group.push(row);
-    groups.set(key, group);
+    groups.set(key2, group);
   }
   return groups;
 }
@@ -8806,18 +8806,18 @@ function receiptGroups(seed, snapshot) {
   for (const order of snapshot.workOrders) {
     const workOrder = order.uretimNo.trim(), product = order.product.trim().toUpperCase();
     if (snapshot.area === "cubuk-filtre" && !workOrder.startsWith("230-")) continue;
-    const key = receiptKey(workOrder, product);
+    const key2 = receiptKey(workOrder, product);
     const proof = warehouse145hEvidence(order, snapshot.capturedAt);
-    if (conflicts.has(key) || proof.status === "review") {
-      groups.set(key, { workOrder, product, lines: [], review: true });
-    } else if (proof.status === "empty") groups.delete(key);
+    if (conflicts.has(key2) || proof.status === "review") {
+      groups.set(key2, { workOrder, product, lines: [], review: true });
+    } else if (proof.status === "empty") groups.delete(key2);
     else if (proof.status === "confirmed") {
-      const prior = groups.get(key);
+      const prior = groups.get(key2);
       const lines = proof.lines.map((line) => {
         const old = prior?.lines.find((d) => d.lineId === line.lineId && d.quantity === line.quantity && d.documentAt === line.documentAt && d.source === line.source);
         return !line.packageReview && line.ownQuantity == null && old?.ownQuantity ? old : line;
       });
-      groups.set(key, { workOrder, product, lines });
+      groups.set(key2, { workOrder, product, lines });
     }
   }
   return groups;
@@ -8859,11 +8859,11 @@ function shipmentStock(seed, snapshot) {
   const held = productionHolds(seed);
   const usable = (h) => Math.max(0, h.completedQuantity - (held.get(h.id) ?? 0));
   for (const group of groups.values()) {
-    const key = keyOf(group);
-    const saved = history.get(key) ?? [];
+    const key2 = keyOf(group);
+    const saved = history.get(key2) ?? [];
     const entries = saved.filter((h) => h.inventoryStatus === "semi-finished");
     const delivered = saved.filter((h) => h.inventoryStatus === "delivered");
-    const linked = lots.get(key) ?? [];
+    const linked = lots.get(key2) ?? [];
     const active = linked.filter((l) => l.availableQuantity > 0 && l.stage !== "delivered" && l.stage !== "scrapped").sort((a, b) => Number(b.stage === "delivery-ready") - Number(a.stage === "delivery-ready") || a.readyAt - b.readyAt);
     const open = active.reduce((n, l) => n + l.availableQuantity, 0);
     const available = entries.reduce((n, h) => n + usable(h), 0);
@@ -9039,9 +9039,9 @@ function parameterDeactivationImpacts(seed, result, targets, activatingTargets =
   const unique2 = [];
   const seen = /* @__PURE__ */ new Set();
   for (const target of targets) {
-    const key = targetKey(target);
-    if (seen.has(key)) continue;
-    seen.add(key);
+    const key2 = targetKey(target);
+    if (seen.has(key2)) continue;
+    seen.add(key2);
     unique2.push(target);
   }
   return unique2.map((target) => parameterDeactivationImpact(seed, result, target, unique2, activatingTargets));
@@ -9325,8 +9325,8 @@ function resetFutureProcessOverrides(seed) {
   for (const lot of seed.wipLots ?? []) {
     const identities = processPlacementIdentities(seed, lot.id).slice(1);
     for (const inherited of kept.slice()) {
-      const key = processOverrideKey({ batchId: lot.id, process: inherited.process });
-      if (currentKeys.has(key) || kept.some((row) => processOverrideKey(row) === key) || !identities.includes(inherited.batchId) || inherited.sourceCurrentJobKey || inherited.sourceProduct && inherited.sourceProduct !== lot.product) continue;
+      const key2 = processOverrideKey({ batchId: lot.id, process: inherited.process });
+      if (currentKeys.has(key2) || kept.some((row) => processOverrideKey(row) === key2) || !identities.includes(inherited.batchId) || inherited.sourceCurrentJobKey || inherited.sourceProduct && inherited.sourceProduct !== lot.product) continue;
       kept.push({
         batchId: lot.id,
         process: inherited.process,
@@ -9380,11 +9380,11 @@ var MAX_EXCEL_DATE_FORMATTERS = 32;
 function formatExcelDate(serial2, options) {
   if (!serial2 || !Number.isFinite(serial2)) return "\u2014";
   const formatOptions = { ...options ?? { day: "2-digit", month: "short", year: "numeric" }, timeZone: "UTC" };
-  const key = JSON.stringify(Object.entries(formatOptions).sort(([left], [right]) => left.localeCompare(right)));
-  let formatter = excelDateFormatters.get(key);
+  const key2 = JSON.stringify(Object.entries(formatOptions).sort(([left], [right]) => left.localeCompare(right)));
+  let formatter = excelDateFormatters.get(key2);
   if (!formatter) formatter = new Intl.DateTimeFormat("tr-TR", formatOptions);
-  else excelDateFormatters.delete(key);
-  excelDateFormatters.set(key, formatter);
+  else excelDateFormatters.delete(key2);
+  excelDateFormatters.set(key2, formatter);
   if (excelDateFormatters.size > MAX_EXCEL_DATE_FORMATTERS) excelDateFormatters.delete(excelDateFormatters.keys().next().value);
   return formatter.format(excelSerialToDate(serial2));
 }
@@ -9734,10 +9734,10 @@ function runScenario(seed, fixedBatches, strategy, optimizationGoal) {
   const earliestDueByDiameter = /* @__PURE__ */ new Map();
   let latestOrderDueDate = "";
   for (const order of seed.orders) {
-    const key = order.product.toUpperCase();
+    const key2 = order.product.toUpperCase();
     const due = dueSerial(order);
-    const current = earliestDueByProduct.get(key);
-    if (current === void 0 || due < current) earliestDueByProduct.set(key, due);
+    const current = earliestDueByProduct.get(key2);
+    if (current === void 0 || due < current) earliestDueByProduct.set(key2, due);
     const diameter = orderDiameter(order);
     if (diameter) {
       const currentDiameterDue = earliestDueByDiameter.get(diameter);
@@ -10430,9 +10430,9 @@ function multisetDelta(left, right) {
   for (const batch of right) counts.set(batchSignature(batch), (counts.get(batchSignature(batch)) ?? 0) + 1);
   let unmatched = 0;
   for (const batch of left) {
-    const key = batchSignature(batch);
-    const available = counts.get(key) ?? 0;
-    if (available > 0) counts.set(key, available - 1);
+    const key2 = batchSignature(batch);
+    const available = counts.get(key2) ?? 0;
+    if (available > 0) counts.set(key2, available - 1);
     else unmatched += 1;
   }
   return unmatched;
@@ -12239,22 +12239,22 @@ function applyPlanningDelta(base, delta) {
   const invalid = () => new Error("Kay\u0131t yan\u0131t\u0131ndaki fark ge\xE7ersiz. Yerel kopyay\u0131 koruyun.");
   if (!object(delta) || Object.keys(delta).sort().join() !== "arrays,remove,set" || !object(delta.set) || !Array.isArray(delta.remove) || !object(delta.arrays)) throw invalid();
   const names = [...Object.keys(delta.set), ...delta.remove, ...Object.keys(delta.arrays)];
-  if (new Set(names).size !== names.length || names.some((key) => typeof key !== "string" || !/^[A-Za-z][A-Za-z0-9_]{0,99}$/.test(key) || ["constructor", "prototype"].includes(key))) throw invalid();
-  for (const key of delta.remove) {
-    if (!Object.hasOwn(result, key)) throw invalid();
-    delete result[key];
+  if (new Set(names).size !== names.length || names.some((key2) => typeof key2 !== "string" || !/^[A-Za-z][A-Za-z0-9_]{0,99}$/.test(key2) || ["constructor", "prototype"].includes(key2))) throw invalid();
+  for (const key2 of delta.remove) {
+    if (!Object.hasOwn(result, key2)) throw invalid();
+    delete result[key2];
   }
-  for (const [key, value] of Object.entries(delta.set)) Object.defineProperty(result, key, { value, enumerable: true, writable: true, configurable: true });
-  for (const [key, change] of Object.entries(delta.arrays)) {
-    const rows = records(result[key]);
-    if (!object(change) || Object.keys(change).some((key2) => !["upsert", "remove", "order"].includes(key2))) throw invalid();
+  for (const [key2, value] of Object.entries(delta.set)) Object.defineProperty(result, key2, { value, enumerable: true, writable: true, configurable: true });
+  for (const [key2, change] of Object.entries(delta.arrays)) {
+    const rows = records(result[key2]);
+    if (!object(change) || Object.keys(change).some((key3) => !["upsert", "remove", "order"].includes(key3))) throw invalid();
     const upsert = records(change.upsert);
     if (!rows || !upsert || !Array.isArray(change.remove) || new Set(change.remove).size !== change.remove.length || change.remove.some((id) => typeof id !== "string" || !rows.has(id) || upsert.has(id))) throw invalid();
     for (const id of change.remove) rows.delete(id);
     for (const [id, row] of upsert) rows.set(id, structuredClone(row));
     const order = change.order ?? [...rows.keys()];
     if (!Array.isArray(order) || new Set(order).size !== rows.size || order.length !== rows.size || order.some((id) => !rows.has(id))) throw invalid();
-    result[key] = order.map((id) => rows.get(id));
+    result[key2] = order.map((id) => rows.get(id));
   }
   return result;
 }
@@ -13775,7 +13775,7 @@ function consolidateFilterSharedRemainders(seed, result, at) {
 }
 
 // lib/production-command.ts
-var productionCommandNames = ["correctJourneyDates", "recordManualArchiveReceipt", "saveMachineAvailability", "setMachineQueueLock", "setAllMachineQueueLocks", "saveCurrentJob", "replaceTurningJob", "recordOutsidePlanProduction", "completeCurrentJob", "changeProductionHistoryStatus", "restoreProductionDelivery", "editProductionHistoryEntry", "allocateProductionHistory", "deliverJourneyWip", "releaseJourneyBuffer", "finishWipOperation", "beginDownstreamCurrentJob", "replaceDownstreamCurrentJob", "saveDownstreamCurrentJob", "finishDownstreamCurrentJob", "changeWipStage", "releaseHeldWip", "saveJourneyNote", "cancelRemainingProduction", "reviewProductionCancellation", "reviseOfficialOrder", "deactivateParameters", "syncCpmTurningProgress", "syncCpmTurningAutoCompletions", "syncCpmTurningLifecycle", "syncCpmSharedChargeCompletions", "syncCpmDownstreamMachines", "syncCpmWipLots", "importCpmOrphanWipLots", "resolveCpmExcessWipLots", "syncCpmRawMaterials"];
+var productionCommandNames = ["bindFilterOrders", "correctJourneyDates", "recordManualArchiveReceipt", "saveMachineAvailability", "setMachineQueueLock", "setAllMachineQueueLocks", "saveCurrentJob", "replaceTurningJob", "recordOutsidePlanProduction", "completeCurrentJob", "changeProductionHistoryStatus", "restoreProductionDelivery", "editProductionHistoryEntry", "allocateProductionHistory", "deliverJourneyWip", "releaseJourneyBuffer", "finishWipOperation", "beginDownstreamCurrentJob", "replaceDownstreamCurrentJob", "saveDownstreamCurrentJob", "finishDownstreamCurrentJob", "changeWipStage", "releaseHeldWip", "saveJourneyNote", "cancelRemainingProduction", "reviewProductionCancellation", "reviseOfficialOrder", "deactivateParameters", "syncCpmTurningProgress", "syncCpmTurningAutoCompletions", "syncCpmTurningLifecycle", "syncCpmSharedChargeCompletions", "syncCpmDownstreamMachines", "syncCpmWipLots", "importCpmOrphanWipLots", "resolveCpmExcessWipLots", "syncCpmRawMaterials"];
 function productionCommandBasis(seed, command) {
   if (seed.productionArea === "cubuk-filtre" && command.kind !== "saveJourneyNote") return { ...seed, chargeJourneyNotes: [], planningEvents: [] };
   if (command.kind === "completeCurrentJob" || command.kind === "deliverJourneyWip") {
@@ -14975,16 +14975,16 @@ function detectCpmTurningSync(seed, result, snapshot, nowSerial = factoryNowSeri
   }
   const woMap = /* @__PURE__ */ new Map();
   for (const wo of snapshot.workOrders ?? []) {
-    const key = wo.uretimNo.trim();
-    if (key) woMap.set(key, wo);
+    const key2 = wo.uretimNo.trim();
+    if (key2) woMap.set(key2, wo);
   }
   const archivedHistoryWos = /* @__PURE__ */ new Set();
   const archivedOrWipWos = /* @__PURE__ */ new Set();
   for (const h of seed.productionHistory ?? []) {
     if (h.inventoryStatus !== "voided" && h.workOrder?.trim()) {
-      const key = h.workOrder.trim().toUpperCase();
-      archivedHistoryWos.add(key);
-      archivedOrWipWos.add(key);
+      const key2 = h.workOrder.trim().toUpperCase();
+      archivedHistoryWos.add(key2);
+      archivedOrWipWos.add(key2);
     }
   }
   for (const l of seed.wipLots ?? []) {
@@ -15392,10 +15392,10 @@ function detectCpmTurningSync(seed, result, snapshot, nowSerial = factoryNowSeri
   }
   const itemsByProductMachine = /* @__PURE__ */ new Map();
   for (const item of unlinkedItems) {
-    const key = `${item.product.trim().toUpperCase()}::${item.machineId}`;
-    const list = itemsByProductMachine.get(key) ?? [];
+    const key2 = `${item.product.trim().toUpperCase()}::${item.machineId}`;
+    const list = itemsByProductMachine.get(key2) ?? [];
     list.push(item);
-    itemsByProductMachine.set(key, list);
+    itemsByProductMachine.set(key2, list);
   }
   const provisionalMatches = [];
   for (const list of itemsByProductMachine.values()) {
@@ -15715,8 +15715,8 @@ function withRecordedMachineQueueEligibility(seed, result, machineIds, fn) {
   }
   if (extraMachinesByProduct.size > 0) {
     seed.preferences = (seed.preferences ?? []).map((pref) => {
-      const key = pref.key.trim().toUpperCase();
-      const needed = extraMachinesByProduct.get(key);
+      const key2 = pref.key.trim().toUpperCase();
+      const needed = extraMachinesByProduct.get(key2);
       if (!needed) return pref;
       const missing = [...needed].filter((mid) => !pref.machines.includes(mid));
       if (missing.length === 0) return pref;
@@ -16547,8 +16547,8 @@ function detectCpmTurningLifecycle(seed, result, snapshot, _nowSerial = factoryN
   }
   const woMap = /* @__PURE__ */ new Map();
   for (const wo of snapshot.workOrders ?? []) {
-    const key = wo.uretimNo.trim().toUpperCase();
-    if (key) woMap.set(key, wo);
+    const key2 = wo.uretimNo.trim().toUpperCase();
+    if (key2) woMap.set(key2, wo);
   }
   const archivedHistoryWos = /* @__PURE__ */ new Set();
   const archivedOrWipWos = /* @__PURE__ */ new Set();
@@ -18475,18 +18475,18 @@ function detectCpmDownstreamMachineSync(seed, result, snapshot, nowSerial = fact
       stageByProcessAndWo.set(processWoKey, stage);
     }
     if (isSharedSignal(stage)) continue;
-    const key = `${stage.process}:${matchedResource.id}`;
+    const key2 = `${stage.process}:${matchedResource.id}`;
     const stageRunMs = parseMs(stage.lastRunAt);
     if (stage.opStatus === 10) {
-      const list = activeCpmByResource.get(key) ?? [];
+      const list = activeCpmByResource.get(key2) ?? [];
       list.push({
         woKey,
         ms: stageRunMs
       });
-      activeCpmByResource.set(key, list);
+      activeCpmByResource.set(key2, list);
     }
     if (stage.goodQty + stage.scrapQty > 0 && Number.isFinite(stageRunMs) && stage.lastRunAt) {
-      const list = activityByResource.get(key) ?? [];
+      const list = activityByResource.get(key2) ?? [];
       list.push({
         woKey,
         workOrder: stage.workOrder,
@@ -18495,7 +18495,7 @@ function detectCpmDownstreamMachineSync(seed, result, snapshot, nowSerial = fact
         goodQty: stage.goodQty,
         opStatus: stage.opStatus
       });
-      activityByResource.set(key, list);
+      activityByResource.set(key2, list);
     }
   }
   for (const list of activityByResource.values()) {
@@ -19571,16 +19571,16 @@ function reconcileCpmGkmOutput(seed, result, snapshot, nowSerial) {
   let working = seed;
   const byOrder = /* @__PURE__ */ new Map();
   for (const wo of snapshot.workOrders) {
-    const key = wo.uretimNo.trim().toUpperCase();
-    if (key.startsWith("320-")) byOrder.set(key, [...byOrder.get(key) ?? [], wo]);
+    const key2 = wo.uretimNo.trim().toUpperCase();
+    if (key2.startsWith("320-")) byOrder.set(key2, [...byOrder.get(key2) ?? [], wo]);
   }
   for (const source of seed.wipLots ?? []) {
     if (source.availableQuantity <= 0 || source.deliveredQuantity || source.manualReceipt || source.sharedCharge || !isCpmDownstreamSyncProcess(source.nextProcess) || source.stage === "on-hold" || source.stage === "unclassified" || source.cpmProvenance?.source === "manual" || !source.scrappedQuantity && !source.parentLotId || activeLotInterruptions(working, source).length) continue;
-    const key = source.workOrder.trim().toUpperCase();
-    const orders = byOrder.get(key);
+    const key2 = source.workOrder.trim().toUpperCase();
+    const orders = byOrder.get(key2);
     if (orders?.length !== 1 || orders[0].product.trim().toUpperCase() !== source.product.trim().toUpperCase()) continue;
     const wo = orders[0];
-    const peers = (working.wipLots ?? []).filter((l) => l.workOrder.trim().toUpperCase() === key);
+    const peers = (working.wipLots ?? []).filter((l) => l.workOrder.trim().toUpperCase() === key2);
     if (peers.some((l) => l.deliveredQuantity || l.completedSteps.some((s) => s.process === "gkm") || l.availableQuantity && l.id !== source.id && !(l.id === source.parentLotId && l.cpmBalanceReview))) continue;
     const stages = aggregateWorkOrderDownstreamStages(wo, working, snapshot);
     const gkm = stages.find((s) => s.process === "gkm");
@@ -19734,10 +19734,10 @@ function pendingReceipts(seed, wo, snapshot) {
   let postedQty = 0;
   for (const entry of seed.productionHistory ?? []) {
     if (!sameOrder(entry)) continue;
-    const key = entry.cpm145hLineId;
-    if (!key && entry.inventoryStatus !== "delivered") continue;
-    if (!key || entry.inventoryStatus !== "delivered" || posted.has(key)) return [];
-    posted.set(key, entry);
+    const key2 = entry.cpm145hLineId;
+    if (!key2 && entry.inventoryStatus !== "delivered") continue;
+    if (!key2 || entry.inventoryStatus !== "delivered" || posted.has(key2)) return [];
+    posted.set(key2, entry);
     postedQty += entry.completedQuantity;
   }
   const delivered = (seed.wipLots ?? []).filter(sameOrder).reduce((sum, lot) => sum + lot.deliveredQuantity, 0);
@@ -19941,15 +19941,15 @@ function reconcileCpmPackages(seed, snapshot) {
   const conflicts = conflictingReceiptKeys(snapshot.workOrders);
   let result = null;
   for (const wo of snapshot.workOrders) {
-    const key = receiptKey(wo.uretimNo, wo.product);
+    const key2 = receiptKey(wo.uretimNo, wo.product);
     const proof = warehouse145hEvidence(wo, snapshot.capturedAt);
     const [doc] = proof.lines;
-    if (conflicts.has(key) || proof.status !== "confirmed" || proof.lines.length !== 1 || !doc.ownQuantity || !doc.packageNumber || doc.packageReview || doc.ownQuantity >= doc.quantity) continue;
+    if (conflicts.has(key2) || proof.status !== "confirmed" || proof.lines.length !== 1 || !doc.ownQuantity || !doc.packageNumber || doc.packageReview || doc.ownQuantity >= doc.quantity) continue;
     const stages = wo.stages.filter((s) => s.workCenterCode === "290");
     const good = stages[0]?.goodQty;
     if (stages.length !== 1 || !good || !Number.isSafeInteger(good) || doc.ownQuantity > good) continue;
     const current = result ?? seed;
-    const same = (r) => receiptKey(r.workOrder, r.product) === key;
+    const same = (r) => receiptKey(r.workOrder, r.product) === key2;
     const entries = current.productionHistory?.filter(same) ?? [];
     const sources = entries.filter((h) => h.inventoryStatus === "semi-finished");
     if (sources.length !== 1 || entries.some((h) => h.inventoryStatus === "delivered" || h.sharedCharge || h.manualReceipt) || current.productionHistory?.some((h) => h.cpm145hLineId === doc.lineId) || current.machines.some((m) => m.currentJob.quantity > 0 && m.currentJob.workOrder?.trim() === wo.uretimNo.trim()) || current.manualBatches?.some((b) => b.workOrder?.trim() === wo.uretimNo.trim() && (b.locked || b.routeCommitted || b.status === "planned"))) continue;
@@ -20569,17 +20569,17 @@ function mapCpmStageToOrphanTargetStage(stage) {
 function collectExistingOrphanWorkOrders(seed) {
   const existing = /* @__PURE__ */ new Set();
   for (const lot of seed.wipLots ?? []) {
-    const key = normalizeWorkOrder(lot.workOrder);
-    if (key) existing.add(key);
+    const key2 = normalizeWorkOrder(lot.workOrder);
+    if (key2) existing.add(key2);
   }
   for (const entry of seed.productionHistory ?? []) {
-    const key = normalizeWorkOrder(entry.workOrder);
-    if (key) existing.add(key);
+    const key2 = normalizeWorkOrder(entry.workOrder);
+    if (key2) existing.add(key2);
   }
   for (const machine of seed.machines ?? []) {
     if ((machine.currentJob?.quantity ?? 0) > 0 && machine.currentJob?.product) {
-      const key = normalizeWorkOrder(machine.currentJob.workOrder);
-      if (key) existing.add(key);
+      const key2 = normalizeWorkOrder(machine.currentJob.workOrder);
+      if (key2) existing.add(key2);
     }
   }
   return existing;
@@ -22732,6 +22732,130 @@ function syncCpmCycleRates(seed, snapshot) {
   return draft;
 }
 
+// lib/cpm-filter-orders.ts
+var key = (s) => (s ?? "").trim().toUpperCase();
+var assignment = (b) => b.sharedCharge ? "shared:" + b.sharedCharge.id : "row:" + b.id;
+var byStart = (a, b) => a.start - b.start || a.planColumn - b.planColumn || a.sequence - b.sequence || a.machineId.localeCompare(b.machineId) || a.id.localeCompare(b.id);
+function unstarted(w) {
+  return /^230-\d+$/.test(key(w.uretimNo)) && key(w.product) && w.orderStatus !== 99 && w.currentStage === "not-started" && Number.isSafeInteger(w.targetQty) && w.targetQty > 0 && w.turningProducedQty === 0 && !w.turningGoodQty && !w.turningTotalProducedQty && !w.turningScrapQty && !w.turningLastRunAt && !w.turningMachineOutputs?.length && !w.fasonDispatchedQty && !w.fasonReturnedQty && !w.warehouseTransferredQty && !w.warehouseLastTransferAt && !w.warehouse145hDocuments?.length && w.warehouse145hStatus !== "review" && !w.stages.some((stage) => stage.opStatus >= 10 || stage.lastRunAt || stage.producedQty || stage.goodQty || stage.totalProducedQty || stage.scrapQty || stage.operationScrapQty || stage.detailScrapQty || stage.machineOutputs?.length);
+}
+function previewFilterOrders(seed, { snapshot, status, error }) {
+  const rows = [];
+  const blocked = (reason) => ({ reason, rows, unused: 0, suggested: 0, differences: 0, skipped: 0 });
+  if (seed?.productionArea !== "cubuk-filtre") return blocked("\xC7ubuk Filtre ortak plan\u0131 okunamad\u0131.");
+  const last = status?.lastSnapshot;
+  if (error || !status?.enabled || !status.supported || status.area !== "cubuk-filtre" || snapshot?.area !== "cubuk-filtre" || !last || last.stale !== false || last.ageSeconds == null || !snapshot.snapshotId || snapshot.snapshotId !== last.snapshotId || snapshot.capturedAt !== last.capturedAt || !Number.isFinite(Date.parse(snapshot.capturedAt)) || status.lastAttempt?.status === "failed" || snapshot.contentSha256 && snapshot.contentSha256 !== last.contentSha256 || status.activeRequest?.status === "pending" || status.activeRequest?.status === "claimed") {
+    return blocked("G\xFCncel \xC7ubuk Filtre okumas\u0131 bekleniyor. \xD6neriler i\xE7in CPM verisini yenileyin.");
+  }
+  const used = /* @__PURE__ */ new Set();
+  const reserve2 = (record) => {
+    if (record?.workOrder) used.add(key(record.workOrder));
+  };
+  for (const m of seed.machines) reserve2(m.currentJob);
+  seed.manualBatches?.forEach(reserve2);
+  seed.productionHistory?.forEach(reserve2);
+  seed.wipLots?.forEach(reserve2);
+  seed.productionInterruptions?.forEach(reserve2);
+  seed.processCurrentJobs?.forEach(reserve2);
+  seed.shipmentEvidence?.forEach(reserve2);
+  const counts = /* @__PURE__ */ new Map();
+  for (const w of snapshot.workOrders) {
+    const id = key(w.uretimNo);
+    counts.set(id, (counts.get(id) ?? 0) + 1);
+  }
+  const pool = /* @__PURE__ */ new Map();
+  for (const w of snapshot.workOrders) {
+    const id = key(w.uretimNo);
+    if (counts.get(id) !== 1 || used.has(id) || !unstarted(w)) continue;
+    const product = key(w.product);
+    const list = pool.get(product) ?? [];
+    list.push(w);
+    pool.set(product, list);
+  }
+  for (const list of pool.values()) {
+    list.sort((a, b) => key(a.uretimNo).localeCompare(key(b.uretimNo), "en", { numeric: true }));
+  }
+  const groups = /* @__PURE__ */ new Map();
+  const ids = /* @__PURE__ */ new Set();
+  const owner = /* @__PURE__ */ new Map();
+  for (const batch of [...seed.manualBatches ?? []].sort(byStart)) {
+    const group = assignment(batch);
+    const id = key(batch.workOrder);
+    if (!batch.id || ids.has(batch.id) || id.startsWith("ID-") && owner.has(id) && owner.get(id) !== group) {
+      return blocked("Ayn\u0131 \u015Farj kimli\u011Fi birden \xE7ok kay\u0131tta kullan\u0131l\u0131yor. Ortak plan\u0131 kontrol edin.");
+    }
+    ids.add(batch.id);
+    owner.set(id, group);
+    const portions = groups.get(group) ?? [];
+    portions.push(batch);
+    groups.set(group, portions);
+  }
+  const active = new Set(seed.machines.filter((m) => m.active && m.shiftFactor > 0).map((m) => m.id));
+  let skipped = 0;
+  for (const portions of groups.values()) {
+    const [first] = portions;
+    if (!portions.some((b) => b.status === "planned" && (!key(b.workOrder) || key(b.workOrder).startsWith("ID-")))) continue;
+    const quantity = portions.reduce((sum, b) => sum + b.quantity, 0);
+    const product = key(first.product);
+    const channels = portions.map((b) => b.machineId);
+    if (!product || first.sharedCharge && portions.length < 2 || new Set(channels).size !== channels.length || portions.some((b) => b.status !== "planned" || !active.has(b.machineId) || !Number.isFinite(b.start) || key(b.workOrder) !== key(first.workOrder) || key(b.product) !== product || !Number.isSafeInteger(b.quantity) || b.quantity <= 0 || b.sharedCharge && (!b.sharedCharge.id || b.sharedCharge.quantity !== quantity) || hasProtectedProductionRemainder(seed, b.id, b.interruptionId) || hasRecordedTurningProduction(seed, b))) {
+      skipped++;
+      continue;
+    }
+    const match = pool.get(product)?.shift();
+    rows.push({
+      batchId: first.id,
+      charge: first.workOrder?.trim() || first.sharedCharge?.id || first.id,
+      product: first.product,
+      channels,
+      quantity,
+      start: first.start,
+      order: match?.uretimNo.trim() ?? null,
+      target: match?.targetQty ?? null
+    });
+  }
+  return {
+    rows,
+    skipped,
+    reason: "",
+    suggested: rows.filter((r) => r.order).length,
+    differences: rows.filter((r) => r.target !== null && r.target !== r.quantity).length,
+    unused: Array.from(pool.values()).reduce((sum, list) => sum + list.length, 0)
+  };
+}
+function bindFilterOrders(seed, reading, input) {
+  if (!input?.snapshotId || input.snapshotId !== reading.snapshot?.snapshotId || !Array.isArray(input.bindings) || !input.bindings.length) {
+    throw Error("CPM okumas\u0131n\u0131 ve i\u015F emri se\xE7imini yeniden kontrol edin.");
+  }
+  const preview = previewFilterOrders(seed, reading);
+  if (preview.reason) throw Error(preview.reason);
+  const offers = new Map(preview.rows.map((row) => [row.batchId, row]));
+  const batches = new Map((seed.manualBatches ?? []).map((b) => [b.id, b]));
+  const selected = /* @__PURE__ */ new Map();
+  for (const pair of input.bindings) {
+    const row = offers.get(pair?.batchId);
+    const batch = batches.get(pair?.batchId);
+    if (!batch || !row?.order || row.order !== pair.order || selected.has(assignment(batch))) {
+      throw Error("\u015Earj veya i\u015F emri \xF6nerisi de\u011Fi\u015Fti. Listeyi yeniden kontrol edin.");
+    }
+    selected.set(assignment(batch), row.order);
+  }
+  const next = { ...seed, manualBatches: seed.manualBatches.map((batch) => {
+    const workOrder = selected.get(assignment(batch));
+    return workOrder ? { ...batch, workOrder } : batch;
+  }) };
+  for (const { batchId, order } of input.bindings) {
+    const row = offers.get(batchId);
+    appendPlanningEvent(next, {
+      type: "work-order",
+      batchId,
+      machineId: row.channels[0],
+      message: `${row.charge} \xB7 ${row.product} \xB7 ${row.channels.join(" + ")} \u2192 ${order} i\u015F emri ba\u011Fland\u0131.`
+    });
+  }
+  return next;
+}
+
 // lib/collaboration-runtime.ts
 function stable(value) {
   if (Array.isArray(value)) return value.map(stable);
@@ -22831,7 +22955,11 @@ try {
         accepted = { seed: nextSeed, result: nextResult, message };
       }
     });
-    if (command.kind === "recordManualArchiveReceipt") {
+    if (command.kind === "bindFilterOrders") {
+      if (command.args.length !== 1 || !request.filterReading) throw Error("\xC7ubuk Filtre okumas\u0131 eksik.");
+      const next = bindFilterOrders(seed, request.filterReading, command.args[0]);
+      accepted = { seed: next, result: scenarioResultFromBatches(next, next.manualBatches), message: "\u0130\u015F emirleri ba\u011Fland\u0131." };
+    } else if (command.kind === "recordManualArchiveReceipt") {
       const next = recordManualArchiveReceipt(seed, command.args[0]);
       accepted = { seed: next, result: scenarioResultFromBatches(next, next.manualBatches ?? []), message: "Manuel adet kayd\u0131 olu\u015Fturuldu \xB7 plan\u0131 yeniden inceleyin" };
     } else if (command.kind === "deactivateParameters") {

@@ -201,6 +201,9 @@ def test_turning_shift_rate_guidance_is_retrievable_with_visible_units():
     assert "sevk belgesi değildir" in cpm["body"]
     assert "Açık iş emri önerileri" in cpm["body"]
     assert "Adet eşitliği kimliği doğrulamaz" in cpm["body"]
+    assert "Görünen iş emirlerini bağla" in cpm["body"]
+    assert "Onayla ve bağla" in cpm["body"]
+    assert "tüm kanalları aynı iş emri numarasını alır" in cpm["body"]
     for label in ("Ambar bakiyeleri (adet)", "196-Göz Kontrol", "290-Drs", "145H-Ürün Hazırlık"):
         assert label in cpm["body"]
 
