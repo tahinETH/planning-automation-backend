@@ -136,13 +136,17 @@ def validate_cpm_pilot_command(area: str, command: dict) -> None:
     Modes:
     - `phase-1` (default): all Piston (`torna`) CPM sync commands allowed (turning progress,
       auto-completions, lifecycle switch/reopen, downstream machines, WIP lots/orphan import,
-      excess WIP resolution). Filter permits raw material sync. Shared charge completion
+      excess WIP resolution). Filter permits raw material sync and confirmed order binding. Shared charge completion
       and Filter production automation stay disabled.
     - `phase-1-strict`: restricts Piston (`torna`) turning sync strictly to C-01, C-10, C-13
       and blocks WIP / downstream / excess WIP commands.
     - `unrestricted`: allows all CPM commands across both areas.
     """
     mode = os.getenv("CPM_PILOT_MODE", "phase-1").strip().lower()
+    if command.get("kind") == "bindFilterOrders":
+        if area != "cubuk-filtre" or mode not in {"phase-1", "unrestricted"}:
+            raise ValueError("Bu alanda veya pilot modunda Çubuk Filtre iş emri bağlanamaz.")
+        return
     if mode == "unrestricted":
         return
     kind = str(command.get("kind") or "")

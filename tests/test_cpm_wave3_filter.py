@@ -544,6 +544,9 @@ class _FakeConn:
                 ("F.00V.C15.100", "960", "960-Fason", "120", 600.0),
                 ("F.00V.C15.100", "196", "196-Göz Kontrol", "101", 180.0),
                 ("F.00V.C15.100", "196", "196-Göz Kontrol", "", 320.0),
+                ("F.00V.C15.100", "290", "290-Drs", "001", 40.0),
+                ("F.00V.C15.100", "290", "290-Drs", "002", 12.0),
+                ("F.00V.C15.100", "145H", "145H-Ürün Hazırlık", "", 15.0),
                 ("F.00V.C15.100", "145", "145-Ürün", "000100", 900.0),
                 ("F.00V.C15.100", "800", "800-Konsinye", "000100", 150.0),
                 ("F.00V.C15.100", "149", "149-Hurda", "", 25.0),
@@ -599,6 +602,9 @@ def test_collect_cubuk_filtre_snapshot_with_mock_cursor_and_http_header(cpm_env,
     assert stk.finishedWarehouseQty == 900.0
     assert stk.consignmentQty == 150.0
     assert stk.scrapExcludedQty == 25.0
+    assert [(d.depotCode, d.version, d.qty) for d in stk.depots if d.depotCode in {"196", "290", "145H"}] == [
+        ("196", "101", 180), ("196", "", 320), ("290", "001", 40), ("290", "002", 12), ("145H", "", 15),
+    ]
 
     wo = parsed.workOrders[0]
     assert wo.uretimNo == "230-2601234"
@@ -643,15 +649,7 @@ def _filter_expected_basis(seed: dict) -> str:
     return state_hash({**seed, "chargeJourneyNotes": [], "planningEvents": []})
 
 
-def test_wave3_filter_production_commands_turning_and_fason_wip(cpm_env, monkeypatch, tmp_path):
-    from app import database as db
-    from app.config import settings
-    from app.production_area import production_area
-
-    monkeypatch.setenv("CPM_PILOT_MODE", "unrestricted")
-    monkeypatch.setitem(settings.__dict__, "database_path", tmp_path / "planning.sqlite")
-    monkeypatch.setitem(settings.__dict__, "upload_dir", tmp_path / "uploads")
-
+def _filter_command_seed():
     prod = "F.00V.C15.100"
     filter_seed = {
         "productionArea": "cubuk-filtre",
@@ -847,6 +845,21 @@ def test_wave3_filter_production_commands_turning_and_fason_wip(cpm_env, monkeyp
         },
         "setupSettings": {"model": "product-family", "shiftHours": 8, "sameDiameterHours": 1, "differentDiameterHours": 3, "sameFamilyDifferentDiameterHours": 2, "crossFamilyHours": 5},
     }
+
+    return filter_seed
+
+
+def test_wave3_filter_production_commands_turning_and_fason_wip(cpm_env, monkeypatch, tmp_path):
+    from app import database as db
+    from app.config import settings
+    from app.production_area import production_area
+
+    monkeypatch.setenv("CPM_PILOT_MODE", "unrestricted")
+    monkeypatch.setitem(settings.__dict__, "database_path", tmp_path / "planning.sqlite")
+    monkeypatch.setitem(settings.__dict__, "upload_dir", tmp_path / "uploads")
+
+    filter_seed = _filter_command_seed()
+    prod = filter_seed["products"][0]["product"]
 
     with TestClient(app) as client:
         db.set_app_user_area_role("operator@example.com", "cubuk-filtre")
@@ -1132,6 +1145,72 @@ def test_collect_urtrko_per_machine_turning_outputs_and_fallback():
             raise RuntimeError("transient query failure")
 
     assert collector._query_urtrko_turning_machine_outputs(_FailingConn(), ["230-SHARED-1"], ("010",)) == {}
+
+
+def test_filter_binding_commits_each_portion_once_or_none(cpm_env, monkeypatch, tmp_path):
+    from datetime import timezone
+    from app import database as db
+    from app.config import settings
+    from app.production_area import production_area
+
+    monkeypatch.setenv("CPM_PILOT_MODE", "phase-1")
+    monkeypatch.setenv("CPM_SERVER_AUTO_SYNC", "false")
+    monkeypatch.setitem(settings.__dict__, "database_path", tmp_path / "planning.sqlite")
+    monkeypatch.setitem(settings.__dict__, "upload_dir", tmp_path / "uploads")
+    seed = _filter_command_seed()
+    seed["planNeedsRecalculation"] = True
+    seed["manualBatches"] = [
+        dict(id=f"portion-{i}", machineId=f"L-0{i}", product=seed["products"][0]["product"],
+             workOrder="ID-test", sharedCharge=dict(id="test", quantity=1000), locked=True,
+             quantity=qty, start=46360, end=46361, planColumn=i, sequence=1, status="planned")
+        for i, qty in enumerate([600, 400], 1)
+    ]
+    with TestClient(app) as client:
+        db.set_app_user_area_role("operator@example.com", "cubuk-filtre")
+        headers = _auth_headers("operator")
+        token = production_area.set("cubuk-filtre")
+        try:
+            db.init_database()
+            saved = db.save_planning_state(seed, can_manage_settings=True, flow_settings_version=1,
+                route_placement_version=1, production_split_version=1, process_wait_settings_version=1,
+                stock_planning_version=1, monthly_planning_version=1)
+            capture = datetime.now(timezone.utc).isoformat()
+            payload = _sample_filter_payload(captured_at=capture)
+            payload["startedAt"] = capture
+            order = payload["workOrders"][0]
+            order.update(currentStage="not-started", turningProducedQty=0, turningLastRunAt=None,
+                         fasonDispatchedQty=0, fasonReturnedQty=0, stages=[])
+            upload = client.post("/api/cpm/collector/ingest", json=payload, headers={
+                "X-CPM-Collector-Token": "test-collector-secret-token", "X-Production-Area": "cubuk-filtre"})
+            assert upload.status_code == 200, upload.text
+            reading = client.get("/api/cpm/latest", headers=headers).json()
+            pair = {"batchId": "portion-1", "order": order["uretimNo"]}
+            intent = {"snapshotId": reading["snapshot"]["snapshotId"], "bindings": [pair]}
+            request = {"requestId": "cf-bind-test", "expectedBasis": _filter_expected_basis(saved["seed"]),
+                       "command": {"kind": "bindFilterOrders", "args": [intent]}}
+            route = "/api/production/commands"
+            assert client.post(route, headers=_auth_headers("viewer"), json=request).status_code == 403
+            assert client.post(route, headers=_auth_headers("admin", "torna"), json=request).status_code == 422
+            monkeypatch.setenv("CPM_PILOT_MODE", "strict")
+            assert client.post(route, headers=headers, json=request).status_code == 422
+            monkeypatch.setenv("CPM_PILOT_MODE", "phase-1")
+            assert client.post(route, headers=headers, json={**request, "expectedBasis": "0"*64}).status_code == 409
+            for invalid in [{**intent, "snapshotId": "old"}, {**intent, "bindings": [pair, pair]},
+                            {**intent, "bindings": [{**pair, "order": "230-999"}]}]:
+                bad = {**request, "command": {"kind": "bindFilterOrders", "args": [invalid]}}
+                assert client.post(route, headers=headers, json=bad).status_code == 422
+                assert db.planning_state()["updatedAt"] == saved["updatedAt"]
+            response = client.post(route, headers=headers, json=request)
+            assert response.status_code == 200, response.text
+            reloaded = db.planning_state()
+            assert reloaded["seed"]["manualBatches"] == [
+                {**b, "workOrder": order["uretimNo"]} for b in saved["seed"]["manualBatches"]]
+            assert reloaded["seed"]["planNeedsRecalculation"] is True
+            assert reloaded["seed"]["planningEvents"][0]["type"] == "work-order"
+            assert client.post(route, headers=headers, json=request).json()["replayed"] is True
+            assert db.planning_state()["updatedAt"] == reloaded["updatedAt"]
+        finally:
+            production_area.reset(token)
 
 
 def test_filter_material_sync_on_ingest_without_browser(cpm_env, monkeypatch, tmp_path):

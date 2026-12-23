@@ -414,6 +414,27 @@ def _world(db):
     return {"seed": seed, "updatedAt": row["updated_at"], "updatedBy": {"id": row["updated_by_id"], "name": row["updated_by_name"]}, "stateHash": state_hash(seed), "patchVersion": 1}
 
 
+def _filter_binding_reading():
+    from .cpm.config import CpmError, load_config, require_enabled
+    from .cpm.store import get_latest_snapshot
+    from .production_area import production_area
+
+    if production_area.get() != "cubuk-filtre":
+        raise HTTPException(422, "Çubuk Filtre ortak planını açın.")
+    try:
+        config = load_config()
+        require_enabled(config)
+        reading = get_latest_snapshot(config, "cubuk-filtre")
+    except CpmError as error:
+        raise HTTPException(error.status_code, error.message) from error
+    snapshot = reading.get("snapshot")
+    if not snapshot:
+        raise HTTPException(409, "CPM okuması bulunamadı. Önce CPM verisini yenileyin.")
+    # Do not accept CPM evidence from the browser or persist the full snapshot in the receipt.
+    fields = ("area", "snapshotId", "capturedAt", "contentSha256", "workOrders")
+    return {"status": reading["status"], "snapshot": {k: snapshot[k] for k in fields}}
+
+
 def production_command(value, user):
     from .database import save_planning_state
     from .planning_delta import state_hash, build_delta
@@ -440,7 +461,10 @@ def production_command(value, user):
         if value["command"]["kind"] == "syncCpmRawMaterials" and not user.is_admin:
             raise HTTPException(403, "Hammadde stoklarını yalnız yönetici güncelleyebilir.")
         db.execute("INSERT OR IGNORE INTO production_opening VALUES(?,?,?,?,?)", ("default", now_iso(), current["updatedAt"], current["stateHash"], json.dumps(current["seed"])))
-        accepted = run_domain({"action": "command", "seed": current["seed"], "command": value["command"], "expectedBasis": value["expectedBasis"]})
+        domain_request = {"action": "command", "seed": current["seed"], "command": value["command"], "expectedBasis": value["expectedBasis"]}
+        if value["command"]["kind"] == "bindFilterOrders":
+            domain_request["filterReading"] = _filter_binding_reading()
+        accepted = run_domain(domain_request)
         if value["command"]["kind"] == "recordManualArchiveReceipt":
             identity = value["command"]["args"][0]["id"]
             for field in ("productionHistory", "wipLots"):
