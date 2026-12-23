@@ -10,7 +10,7 @@ from fastapi.testclient import TestClient
 import pytest
 
 from app.auth import create_test_session
-from app.cpm.config import CpmConfig, CpmError, validate_cpm_pilot_command, validate_store_path
+from app.cpm.config import CpmError, validate_cpm_pilot_command, validate_store_path
 from app.main import app
 
 
@@ -911,3 +911,48 @@ def test_cpm_ingest_server_auto_sync_is_atomic_and_idempotent(cpm_env, monkeypat
     validate_cpm_pilot_command("torna", {"kind": "syncCpmRawMaterials", "args": []})
     monkeypatch.setenv("CPM_PILOT_MODE", "phase-1-strict")
     validate_cpm_pilot_command("torna", {"kind": "syncCpmRawMaterials", "args": []})
+
+
+def test_cycle_history_is_scoped_and_outlives_rotated_snapshots(cpm_env, monkeypatch):
+    from app.cpm import store
+    from app.cpm.config import load_config
+    from app.cpm.models import CpmPistonSnapshotPayload
+    monkeypatch.setattr(store, "MAX_RETAINED_SNAPSHOTS", 2)
+    for day, seconds in enumerate([13, 14, 14, 15, 13, 16], 1):
+        payload = _sample_piston_payload(captured_at=f"2026-12-{day:02}T11:30:00+03:00")
+        rows = payload["parameters"]["cycleTimes"]
+        rows[0]["cycleSeconds"] = seconds
+        rows.append(dict(rows[0], resourceCode="359", cycleSeconds=17))
+        snapshot = CpmPistonSnapshotPayload.model_validate(payload)
+        store.ingest_snapshot(load_config(), snapshot)
+        store.ingest_snapshot(load_config(), snapshot)
+    client = TestClient(app)
+    url = "/api/cpm/cycle-history"
+    assert client.get(url).status_code in (401, 403)
+    headers = _auth_headers(role="admin")
+    info = client.get(url, headers=headers).json()
+    assert info["recent"] == ["R902745121"]
+    detail = client.get(url + "?product=R902745121", headers=headers).json()
+    assert [r["seconds"] for r in detail["rows"] if r["machine"] == "358"] == [13, 14, 15, 13, 16]
+    assert len(detail["rows"]) == 6
+    assert store.cycle_history(load_config(), "cubuk-filtre", "")["products"] == []
+
+
+def test_cycle_history_imports_retained_samples_once_and_limits_distinct_products(cpm_env):
+    from app.cpm import store
+    from app.cpm.config import load_config
+    from app.cpm.models import CpmPistonSnapshotPayload
+
+    config = load_config()
+    for day in (2, 1, 3):
+        data = _sample_piston_payload(captured_at=f"2026-12-0{day}T12:00:00Z")
+        cycles = data["parameters"]["cycleTimes"]
+        cycles[:] = [dict(cycles[0], product=f"PART{i:02}", cycleSeconds=day) for i in range(25)]
+        store.ingest_snapshot(config, CpmPistonSnapshotPayload.model_validate(data))
+    with store.open_store(config) as conn:
+        conn.execute("DELETE FROM cpm_cycle_history")
+        conn.execute("DELETE FROM cpm_cycle_imports")
+    result = store.cycle_history(config, "torna", "PART01")
+    assert result == store.cycle_history(config, "torna", "PART01")
+    assert len(set(result["recent"])) == 20
+    assert [r["seconds"] for r in result["rows"]] == [1, 2, 3]

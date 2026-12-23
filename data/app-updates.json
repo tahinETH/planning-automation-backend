@@ -1,5 +1,16 @@
 [
   {
+    "id": "2026-12-23-sarj-ve-cevrim",
+    "title": "Şarj planı ve çevrim süreleri",
+    "created_at": "2026-12-23T18:43:00Z",
+    "bullets": [
+      "Raporlar → Çevrim süreleri ile CPM okumalarını tezgah bazında karşılaştırın.",
+      "Planlama → Ürün özeti ile net ihtiyacı ve hazır tarihleri kontrol edin. Günlük dağılımda tam şarj hedefi belirleyin.",
+      "L-05 üzerinde 002 sırası değişince uygun 309 payları yeniden hesaplanır. Küçük siparişler GTM ve Form Taşlama kuyruklarında art arda planlanır.",
+      "Parametreler içinde ürün ve tezgah için Aktif ve Pasif durumlarını ayrı kontrol edin. Ayarlarda 2027 tatillerini ekleyebilirsiniz."
+    ]
+  },
+  {
     "id": "2026-12-22-ambar-stoklari",
     "title": "Piston ve Çubuk Filtre ambar stokları",
     "created_at": "2026-12-22T12:24:00Z",

@@ -27,6 +27,7 @@ from .models import (
 )
 from .store import (
     create_refresh_request,
+    cycle_history,
     get_latest_snapshot,
     get_status,
     ingest_snapshot,
@@ -74,6 +75,17 @@ def cpm_status(response: Response, _: CurrentUser = Depends(current_user)):
         }
     try:
         return get_status(config, area)
+    except CpmError as exc:
+        raise _handle_cpm_error(exc) from exc
+
+
+@router.get("/cycle-history")
+def cpm_cycle_history(response: Response, product: str = "", _: CurrentUser = Depends(current_user)):
+    _set_no_store(response)
+    config = load_config()
+    try:
+        require_enabled(config)
+        return cycle_history(config, production_area.get(), product)
     except CpmError as exc:
         raise _handle_cpm_error(exc) from exc
 

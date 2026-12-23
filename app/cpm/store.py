@@ -18,6 +18,7 @@ from .config import CpmConfig, CpmError, SUPPORTED_CPM_AREAS, validate_store_pat
 from .models import (
     CpmCollectorFailurePayload,
     CpmCollectorHeartbeatPayload,
+    CpmCycleTimeRow,
     CpmPistonSnapshotPayload,
 )
 
@@ -116,6 +117,16 @@ def _init_schema(conn: sqlite3.Connection) -> None:
             ON cpm_snapshots(area, content_sha256);
         CREATE INDEX IF NOT EXISTS idx_cpm_snapshots_area_ingested
             ON cpm_snapshots(area, ingested_at DESC);
+
+        CREATE TABLE IF NOT EXISTS cpm_cycle_imports (area TEXT PRIMARY KEY);
+        CREATE TABLE IF NOT EXISTS cpm_cycle_history (
+            area TEXT NOT NULL, product TEXT NOT NULL, machine TEXT NOT NULL,
+            name TEXT NOT NULL, center TEXT NOT NULL, version TEXT NOT NULL,
+            observed TEXT NOT NULL, last_seen TEXT NOT NULL, seconds REAL NOT NULL,
+            previous REAL, PRIMARY KEY (area, product, machine, center, version, observed)
+        );
+        CREATE INDEX IF NOT EXISTS idx_cycle_recent ON cpm_cycle_history(area, observed DESC)
+            WHERE previous IS NOT NULL;
 
         CREATE TABLE IF NOT EXISTS cpm_attempts (
             id TEXT PRIMARY KEY,
@@ -240,6 +251,77 @@ def _expire_stale_requests(conn: sqlite3.Connection, area: str, now: datetime) -
     )
 
 
+def _record_cycles(
+    conn: sqlite3.Connection, area: str, captured_at: str, rows: list[CpmCycleTimeRow],
+) -> None:
+    captured = _parse_iso(captured_at)
+    if not captured:
+        return
+    observed = captured.astimezone(timezone.utc).isoformat()
+    groups: dict[tuple[str, ...], dict[float, str]] = {}
+    for row in rows:
+        key = (area, row.product, row.resourceCode, row.workCenterCode, row.version)
+        if 0 < row.cycleSeconds < float("inf"):
+            groups.setdefault(key, {})[row.cycleSeconds] = row.resourceName
+    for key, readings in groups.items():
+        if len(readings) != 1:
+            continue  # Conflicting values in the same sample have no reliable order.
+        seconds, name = next(iter(readings.items()))
+        last = conn.execute(
+            """SELECT rowid, last_seen, seconds FROM cpm_cycle_history WHERE
+               area=? AND product=? AND machine=? AND center=? AND version=?
+               ORDER BY observed DESC LIMIT 1""", key,
+        ).fetchone()
+        if last and observed <= last["last_seen"]:
+            continue
+        if last and last["seconds"] == seconds:
+            conn.execute("UPDATE cpm_cycle_history SET last_seen=?, name=? WHERE rowid=?",
+                         (observed, name, last["rowid"]))
+        else:
+            conn.execute(
+                """INSERT INTO cpm_cycle_history
+                   (area,product,machine,center,version,observed,last_seen,seconds,name,previous)
+                   VALUES(?,?,?,?,?,?,?,?,?,?)""",
+                (*key, observed, observed, seconds, name, last["seconds"] if last else None),
+            )
+
+
+def _import_retained_cycles(conn: sqlite3.Connection, area: str) -> None:
+    """Read retained samples once, before any new capture can rotate them out."""
+    if conn.execute("SELECT 1 FROM cpm_cycle_imports WHERE area=?", (area,)).fetchone():
+        return
+    if not conn.execute("INSERT OR IGNORE INTO cpm_cycle_imports VALUES(?)", (area,)).rowcount:
+        return
+    for row in conn.execute(
+        """SELECT captured_at, json_extract(payload_json, '$.parameters.cycleTimes') AS cycles
+           FROM cpm_snapshots WHERE area=? ORDER BY julianday(captured_at), ingested_at""", (area,),
+    ):
+        if not row["cycles"]:
+            continue
+        samples = []
+        for item in json.loads(row["cycles"]):
+            try:
+                samples.append(CpmCycleTimeRow.model_validate(item))
+            except ValueError:
+                continue  # An incompatible historical row cannot block future captures.
+        _record_cycles(conn, area, row["captured_at"], samples)
+
+
+def cycle_history(config: CpmConfig, area: str, product: str) -> dict[str, Any]:
+    with open_store(config) as conn:
+        _import_retained_cycles(conn, area)
+        products = [r[0] for r in conn.execute(
+            "SELECT DISTINCT product FROM cpm_cycle_history WHERE area=? ORDER BY product", (area,))]
+        recent = [r[0] for r in conn.execute(
+            """SELECT product FROM cpm_cycle_history WHERE area=? AND previous IS NOT NULL
+               GROUP BY product ORDER BY MAX(observed) DESC, product LIMIT 20""", (area,))]
+        rows = conn.execute(
+            """SELECT machine,name,center,version,observed,last_seen,seconds,previous FROM cpm_cycle_history
+               WHERE area=? AND product=? ORDER BY observed, machine, center, version""", (area, product),
+        ).fetchall() if product else []
+        return {"area": area, "products": products, "recent": recent, "rows": [dict(r) for r in rows]}
+
+
 def ingest_snapshot(config: CpmConfig, payload: CpmPistonSnapshotPayload) -> dict[str, Any]:
     now_str = _now_iso()
     digest = _canonical_digest(payload)
@@ -248,6 +330,7 @@ def ingest_snapshot(config: CpmConfig, payload: CpmPistonSnapshotPayload) -> dic
     summary_str = json.dumps(summary, ensure_ascii=False, separators=(",", ":"))
 
     with open_store(config) as conn:
+        _import_retained_cycles(conn, payload.area)
         existing = conn.execute(
             "SELECT id, ingested_at, captured_at FROM cpm_snapshots WHERE area = ? AND content_sha256 = ?",
             (payload.area, digest),
@@ -282,6 +365,7 @@ def ingest_snapshot(config: CpmConfig, payload: CpmPistonSnapshotPayload) -> dic
                     payload_str,
                 ),
             )
+            _record_cycles(conn, payload.area, payload.capturedAt, payload.parameters.cycleTimes)
             # Prune snapshots beyond bounded retention while always keeping newest rows.
             conn.execute(
                 """

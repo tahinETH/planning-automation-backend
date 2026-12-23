@@ -5730,6 +5730,7 @@ function scheduleStage(seed, master, process2, sources, operationsByKey, warning
     }
   }
   const pending = [...candidates];
+  let consecutiveProduct;
   while (pending.length) {
     let index = 0;
     const first = pending[0];
@@ -5832,13 +5833,18 @@ function scheduleStage(seed, master, process2, sources, operationsByKey, warning
         }
       }
     }
+    if (consecutiveProduct && !first.currentJob && !first.override && !pending[index].override && !pending[index].currentJob) {
+      const next = pending.findIndex((row) => row.source.product === consecutiveProduct && !row.currentJob && !row.override);
+      if (next >= 0) index = next;
+    }
     const [item] = pending.splice(index, 1);
     const { source, parameter, predecessor, readyAt, scheduleReadyAt, override, currentJob, effectiveWaitWorkdays, waitRuleLabel, rule } = item;
     const nextSetup = { product: source.product, family: source.masterProduct.family, setupKey: parameter.setupKey };
     const activeResources = activeProcessResourceIds(parameter);
     const consolidatedResource = process2 === "milling" ? sourceSharedCharge(source)?.consolidated?.milling : void 0;
-    const sameFormResource = seed.productionArea === "cubuk-filtre" && process2 === "form-grinding" ? formResources.get(sourceChargeKey(source)) : void 0;
+    const sameFormResource = !override && seed.productionArea === "cubuk-filtre" && process2 === "form-grinding" ? formResources.get(sourceChargeKey(source)) : void 0;
     const singleMachine = requiresFilterSingleMachine(seed, source.product, process2);
+    consecutiveProduct = singleMachine && !override && !currentJob && (process2 === "gtm" || process2 === "form-grinding") ? source.product : void 0;
     const singleProductKey = source.product.trim().toUpperCase();
     const pinnedProductResource = singleMachine && !currentJob && !override ? singleMachineResources.get(singleProductKey) : void 0;
     const baseResourceCandidates = currentJob ? [currentJob.resourceId] : (override && !override.parallelAllocations ? activeResources.filter((id) => id === override.resourceId) : activeResources).filter((id) => (!sameFormResource || id === sameFormResource) && (!consolidatedResource || id === consolidatedResource));
@@ -5988,7 +5994,7 @@ function scheduleStage(seed, master, process2, sources, operationsByKey, warning
         return [selected];
       });
       if (!parts.length || new Set(parts.map((part) => part.id)).size !== parts.length || placed.length !== parts.length || placed.reduce((sum, part) => sum + part.quantity, 0) !== source.quantity) {
-        warnings.push({ code: "placement-conflict", product: source.product, batchId: source.id, message: `${source.product} \xB7 Freze ortak \u015Farj paylar\u0131 miktar veya kapasite ile uyu\u015Fmuyor. \xDCretim ak\u0131\u015F\u0131n\u0131 d\xFCzenle ile yeniden inceleyin.` });
+        warnings.push({ code: "placement-conflict", product: source.product, batchId: source.id, message: `${source.product} \xB7 ${processLabelForError(process2)} ortak \u015Farj paylar\u0131 miktar veya kapasite ile uyu\u015Fmuyor. \xDCretim ak\u0131\u015F\u0131n\u0131 d\xFCzenle ile yeniden inceleyin.` });
         continue;
       }
       parallel = placed;
@@ -6153,6 +6159,43 @@ function scheduleStage(seed, master, process2, sources, operationsByKey, warning
       if (chosen.previousOperation) chosen.previousOperation.protectedSetupHoursAfter = void 0;
     } else {
       queueByResource.set(chosen.resource.id, { tail: operation.end, ...nextSetup });
+    }
+  }
+  if (process2 === "gtm" && seed.productionArea === "cubuk-filtre") {
+    const groups = /* @__PURE__ */ new Map();
+    for (const op of scheduled) if (op.sharedCharge && op.product === "F.00V.P01.309") {
+      const key = op.sharedCharge.id;
+      groups.set(key, [...groups.get(key) ?? [], op]);
+    }
+    for (const group of groups.values()) {
+      if (new Set(group.map((o) => o.resourceId)).size < 2 || group.some((o) => o.actual || o.current || o.parallelPortion)) continue;
+      const finish = Math.max(...group.map((o) => o.end));
+      for (const op of group) {
+        if (op.end >= finish - 1e-8 || op.protectedSetupHoursAfter || overridesByBatch.get(op.batchId)?.some((o) => o.process === process2 && o.routeMode !== "automatic")) continue;
+        const resource = processResource(master, op.resourceId);
+        const calendar = processCalendarSeed(seed, op.resourceId);
+        const machine = { id: op.resourceId, shiftFactor: resource.defaultShifts, finishOffset: 0 };
+        let low = op.start;
+        const limit = Math.min(
+          finish,
+          resource.planEnd ? Math.floor(resource.planEnd) + 1 : Infinity,
+          ...scheduled.filter((other) => other.resourceId === op.resourceId && other.start >= op.end - 1e-8 && other !== op).map((o) => o.start)
+        );
+        if (limit <= op.end + 1e-8) continue;
+        let high = limit;
+        for (let i = 0; i < 32; i++) {
+          const mid = (low + high) / 2;
+          const timing = addMachineCapacityHours(calendar, machine, mid, op.setupHours + op.runHours);
+          if (timing.end > limit) high = mid;
+          else {
+            low = mid;
+            if (timing.end > op.end) {
+              op.start = timing.start;
+              op.end = timing.end;
+            }
+          }
+        }
+      }
     }
   }
   return scheduled;
