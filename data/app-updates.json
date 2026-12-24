@@ -4,7 +4,7 @@
     "title": "Planlama ve rapor ekranları",
     "created_at": "2026-12-24T08:40:00Z",
     "bullets": [
-      "Çevrim süreleri tablosunda tezgah adına tıklayarak geçmişi açabilirsiniz. Tüm tezgahlar ile karşılaştırmaya dönün.",
+      "Çevrim süreleri raporunda bir tip seçin. Tezgahların son sürelerini grafikte karşılaştırın. Geçmiş için bir çubuğa tıklayın. Tarihi ve süre değişimini görmek için grafikte bir nokta seçin.",
       "Çubuk Filtre parametrelerinde her tezgahın hız ve sürelerini aynı satırdaki Kaydet düğmesiyle kaydedin.",
       "Şarj Yolculuğu başlığında aynı numara bir kez görünür. Ürün özetindeki adetler sağa hizalanır."
     ]
