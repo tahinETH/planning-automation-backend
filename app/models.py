@@ -166,6 +166,7 @@ class DeliveryDateInput(BaseModel):
 
 
 class DeliveryReportRequest(BaseModel):
+    excludeHeld: bool = Field(default=False, strict=True)
     manualDates: list[DeliveryDateInput] = Field(default_factory=list, max_length=20000)
     model_config = ConfigDict(extra="forbid")
     expectedRevision: str = Field(min_length=1, max_length=100)

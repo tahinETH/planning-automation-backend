@@ -1,5 +1,13 @@
 [
   {
+    "id": "2026-12-24-teslimat-plani-blokeli-isler",
+    "title": "Blokeli işleri silmeden teslimat planını indirin",
+    "created_at": "2026-12-24T10:19:58Z",
+    "bullets": [
+      "Teslimat Planı’nda tarihi bekleyen işleri, adetlerini ve nedenlerini görebilirsiniz. Teslimat planını indir penceresinde Blokeli işleri teslimat planına dahil etme seçeneğini işaretlerseniz bu adetler stok değişmeden Excel’de Plan dışı işler sayfasına alınır."
+    ]
+  },
+  {
     "id": "2026-12-23-sarj-ve-cevrim",
     "title": "Şarj planı ve çevrim süreleri",
     "created_at": "2026-12-23T18:43:00Z",

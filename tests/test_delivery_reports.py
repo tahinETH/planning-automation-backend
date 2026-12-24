@@ -441,3 +441,58 @@ def test_manual_dates_require_exact_jobs_and_match_verified_workbook(saved, clie
     assert "Manuel" in book["Rapor doğrulaması"]["B6"].value
     assert state == original
     assert preview([]).json()["report"]["undatedQuantity"] == 50
+
+
+@pytest.mark.parametrize("period", ["daily", "weekly"])
+def test_exclude_only_held_portion_and_reverify_other_dates(saved, client, period):
+    from copy import deepcopy
+
+    state, scope = saved
+    today = scope["startDate"]
+    state["seed"]["wipLots"] = [
+        {"id": key, "product": "PART-A", "workOrder": "=806", "availableQuantity": qty,
+         "stage": stage, "completedSteps": []}
+        for key, stage, qty in [("held", "on-hold", 953), ("other", "unclassified", 13)]
+    ]
+    original = deepcopy(state)
+    request = {"expectedRevision": state["updatedAt"], **scope, "granularity": period, "excludeHeld": True}
+    preview, export = "/api/delivery-plan/preview", "/api/delivery-plan/export"
+    assert client.post(preview, json={**request, "excludeHeld": "true"}).status_code == 422
+    snap = client.post(preview, json=request).json()
+    assert snap["report"]["undatedQuantity"] == 13
+    assert [row["id"] for row in snap["report"]["excludedHeld"]] == ["held"]
+    assert not snap["report"]["complete"]
+    assert client.post(export, json={**request, "calculationDate": today, "digest": snap["digest"]}).status_code == 422
+    dates = [{"id": "other", "date": today}]
+    assert client.post(preview, json={**request, "manualDates": dates + [{"id": "held", "date": today}]}).status_code == 422
+    request["manualDates"] = dates
+    verified = client.post(preview, json=request).json()
+    report = verified["report"]
+    assert report["complete"] and report["total"] == 93 and report["delivered"] == 80
+    assert report["remaining"] == 13
+    payload = report["payload"]
+    assert [q for w, q in zip(payload["weeks"], payload["rows"][0]["weeklyQuantities"]) if w["kind"] == "carryover"] == [13]
+    response = client.post(export, json={**request, "calculationDate": today, "digest": verified["digest"]})
+    assert response.status_code == 200
+    book = load_workbook(BytesIO(response.content))
+    assert "953" in book["Teslimat Planı"]["D1"].value
+    assert book["Manuel tarihler"]["C2"].value == 13
+    held = book["Plan dışı işler"]
+    assert held.max_row == 2 and held["C2"].value == 953
+    assert held["A2"].value == "=806" and held["A2"].data_type == "s"
+    assert held["D2"].value == "Blokeli" and held["F2"].value
+    assert state == original
+
+
+def test_only_holds_can_be_excluded_without_dates_but_cannot_reuse_preview(saved, client):
+    state, scope = saved
+    state["seed"]["wipLots"] = [{"id": "held", "product": "PART-B", "availableQuantity": 908,
+                                 "stage": "on-hold", "completedSteps": []}]
+    request = {"expectedRevision": state["updatedAt"], **scope, "excludeHeld": True}
+    snap = client.post("/api/delivery-plan/preview", json=request).json()
+    assert snap["report"]["complete"] and snap["report"]["undatedQuantity"] == 0
+    assert snap["report"]["total"] == 80 and snap["report"]["remaining"] == 0
+    export = {**request, "digest": snap["digest"], "calculationDate": snap["calculationDate"]}
+    assert client.post("/api/delivery-plan/export", json={**export, "excludeHeld": False}).status_code == 409
+    book = load_workbook(BytesIO(client.post("/api/delivery-plan/export", json=export).content))
+    assert "Manuel tarihler" not in book.sheetnames and book["Plan dışı işler"]["C2"].value == 908

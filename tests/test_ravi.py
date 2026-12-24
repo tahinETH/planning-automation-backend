@@ -213,6 +213,13 @@ def test_turning_shift_rate_guidance_is_retrievable_with_visible_units():
         assert label in cpm["body"]
 
 
+def test_delivery_exclusion_guidance_keeps_other_dates_required():
+    topic = ToolSession(None, False).execute("read_knowledge", '{"topic_id":"delivery-export"}')
+    assert "Blokeli işleri teslimat planına dahil etme" in topic["body"]
+    assert "Plan dışı işler" in topic["body"]
+    assert "Kalan tarihsiz işleri" in topic["body"]
+
+
 def test_delivery_coverage_guidance_exposes_operator_choices_without_implementation_details():
     results = knowledge.search_topics("dışarıda kalan teslimatlar yeniden şarj teslimat kapsamı")
     assert "plan-run-options" in [topic["id"] for topic in results[:3]]

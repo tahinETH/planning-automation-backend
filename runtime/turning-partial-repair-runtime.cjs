@@ -1222,7 +1222,7 @@ function buildDeliveryReadinessProjection(seed, result, snapshot, planned = resu
   }
   const lots = seed.wipLots ?? [];
   for (const lot of lots.filter((lot2) => !closed.has(lot2.id) && lot2.availableQuantity > 0 && lot2.stage !== "delivered" && lot2.stage !== "scrapped")) {
-    put({ id: lot.id, product: lot.product, quantity: lot.availableQuantity, workOrder: lot.workOrder ?? "", source: "wip" });
+    put({ id: lot.id, product: lot.product, quantity: lot.availableQuantity, workOrder: lot.workOrder ?? "", source: "wip", ...lot.stage === "on-hold" ? { onHold: true } : {} });
   }
   for (const machine of seed.machines.filter((m) => m.currentJob.product && m.currentJob.quantity > 0)) {
     put({ id: `current:${machine.id}`, product: machine.currentJob.product, quantity: machine.currentJob.quantity, workOrder: machine.currentJob.workOrder ?? "", source: "current-turning" });
@@ -3503,6 +3503,7 @@ function buildDeliveryPlanPayload(seed, result, range = deliveryPlanDefaultRange
   const { byLot } = shipmentStock(seed);
   const carryoverByProduct = /* @__PURE__ */ new Map();
   for (const lot of carryoverLots) {
+    if (readiness?.excludedLotIds?.has(lot.id)) continue;
     const product = lot.product.trim().toUpperCase();
     carryoverByProduct.set(product, (carryoverByProduct.get(product) ?? 0) + filterSupplyGoodPieces(seed, lot.product, Math.max(0, Math.trunc(lot.availableQuantity) - (byLot.get(lot.id) ?? 0)), lot.stage === "delivery-ready"));
   }
@@ -3743,7 +3744,7 @@ function summarizeDeliveryPlan(payload) {
     }
   };
 }
-function buildDeliveryReport(inputSeed, result, range, today = factoryDateInput(), granularity, snapshot, manualDates = []) {
+function buildDeliveryReport(inputSeed, result, range, today = factoryDateInput(), granularity, snapshot, manualDates = [], excludeHeld = false) {
   try {
     const seed = structuredClone(inputSeed);
     rollForwardUnfinishedProduction(seed, (Date.parse(`${today}T00:00:00Z`) - Date.UTC(1899, 11, 30)) / 864e5, { turning: false });
@@ -3808,7 +3809,8 @@ function buildDeliveryReport(inputSeed, result, range, today = factoryDateInput(
       if (message) row.reasons = [{ code: "turning-projection-blocked", message }];
     }
     const dates = new Map(manualDates.map((input) => [input.id, input.date]));
-    const pending = readiness.undated;
+    const excludedHeld = excludeHeld ? readiness.undated.filter((row) => row.onHold) : [];
+    const pending = excludeHeld ? readiness.undated.filter((row) => !row.onHold) : readiness.undated;
     if (manualDates.length && (dates.size !== manualDates.length || dates.size !== pending.length || pending.some((row) => !dates.has(row.id)))) {
       throw new Error("Tarihi bekleyen i\u015Fler de\u011Fi\u015Fti. \xD6nizlemeyi yenileyin ve her i\u015Fe bir tarih girin.");
     }
@@ -3825,7 +3827,8 @@ function buildDeliveryReport(inputSeed, result, range, today = factoryDateInput(
         readyAt: isoDateToSerial(row.date),
         source: "manual"
       }))],
-      products: pending.map((row) => row.product)
+      products: pending.map((row) => row.product),
+      excludedLotIds: new Set(excludedHeld.map((row) => row.id))
     };
     let payload;
     let weeklyFallback = false;
@@ -3840,7 +3843,10 @@ function buildDeliveryReport(inputSeed, result, range, today = factoryDateInput(
       ...weeklyFallback ? { weeklyFallback } : {},
       ...summarizeDeliveryPlan(payload),
       ...readiness,
-      ...manualForecasts.length ? { manualForecasts, undated: [], undatedQuantity: 0 } : {},
+      ...excludedHeld.length ? { excludedHeld } : {},
+      ...manualForecasts.length ? { manualForecasts } : {},
+      undated: manualForecasts.length ? [] : pending,
+      undatedQuantity: manualForecasts.length ? 0 : pending.reduce((sum, row) => sum + row.quantity, 0),
       payload,
       error: "",
       complete: pending.length === manualForecasts.length

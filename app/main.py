@@ -251,6 +251,8 @@ def post_order_import_history(payload: DemandImportHistoryPayload, user: Current
 
 def _delivery_scope(payload: DeliveryReportRequest) -> dict:
     scope = {"startDate": payload.startDate, "endDate": payload.endDate}
+    if payload.excludeHeld:
+        scope["excludeHeld"] = True
     if payload.manualDates:
         scope["manualDates"] = [item.model_dump() for item in payload.manualDates]
     if payload.granularity is not None:
@@ -299,6 +301,9 @@ def export_delivery_plan(payload: DeliveryReportExportRequest, user: CurrentUser
         if snapshot["report"].get("manualForecasts"):
             verification["manualForecasts"] = snapshot["report"]["manualForecasts"]
             basis_parts.append("Manuel teslim tarihi içerir")
+        if excluded := snapshot["report"].get("excludedHeld"):
+            verification["excludedHeld"] = excluded
+            basis_parts.append(f"{len(excluded)} blokeli iş plan dışında")
         if basis_parts:
             verification["basis"] = " · ".join(basis_parts)
         content = build_delivery_plan(template_path, {**snapshot["report"]["payload"], "verification": verification})
