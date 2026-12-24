@@ -1,5 +1,15 @@
 [
   {
+    "id": "2026-12-24-planlama-gorunumleri",
+    "title": "Planlama ve rapor ekranları",
+    "created_at": "2026-12-24T08:40:00Z",
+    "bullets": [
+      "Çevrim süreleri tablosunda tezgah adına tıklayarak geçmişi açabilirsiniz. Tüm tezgahlar ile karşılaştırmaya dönün.",
+      "Çubuk Filtre parametrelerinde her tezgahın hız ve sürelerini aynı satırdaki Kaydet düğmesiyle kaydedin.",
+      "Şarj Yolculuğu başlığında aynı numara bir kez görünür. Ürün özetindeki adetler sağa hizalanır."
+    ]
+  },
+  {
     "id": "2026-12-23-sarj-ve-cevrim",
     "title": "Şarj planı ve çevrim süreleri",
     "created_at": "2026-12-23T18:43:00Z",
