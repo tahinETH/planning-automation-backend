@@ -1057,7 +1057,7 @@ def test_reports_context_keeps_overview_selections():
 
 def test_user_acceptance_reports_and_draft_rules_have_visible_sources():
     for topic_id, labels in {
-        "production-reports": ("Haftalık teslimat", "Müşteri Talebi", "Teslimat adetleri", "Bir tipin fazlası", "Üretim günü", "23.00", "250 sağlam", "−17", "ara sayım", "Excel indir"),
+        "production-reports": ("Haftalık teslimat", "Müşteri Talebi", "Teslimat adetleri", "Bir tipin fazlası", "Üretim günü", "Rapor tarihi", "Üretim ve teslimat", "Tamamlanan işler", "Prosese göre üretim", "23.00", "250 sağlam", "−17", "ara sayım", "Excel indir"),
         "processes-wip": ("Şarjda kalan", "Sevke ayrılan", "Kayıtlı teslim"),
         "machines": ("Hedefi incele", "Onayla ve taslağa uygula", "Kilit"),
         "cubuk-filtre": ("L-05", "309", "F.00V.C15.002"),
