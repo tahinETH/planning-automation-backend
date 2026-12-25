@@ -7556,6 +7556,9 @@ function completeProcessCurrentJobInPlace(seed, result, resourceId, completedAt,
     fromCurrentJob: true,
     keptBatchIds: keptPartialRemainder ? [current.batchId, current.wipLotId] : void 0
   });
+  if (cpmCompletion) {
+    return { completedProduct: current.product, completedWorkOrder: current.workOrder, completedResourceId: actualResource.id };
+  }
   const nextPlan = buildDownstreamProcessPlan(seed, result);
   const candidates = nextPlan.operations.filter((item) => !item.actual && !item.current && item.process === current.process && item.resourceId === resourceId).sort((left, right) => left.start - right.start || left.id.localeCompare(right.id));
   let promoted;
@@ -8876,10 +8879,74 @@ function receiptGroups(seed, snapshot) {
   }
   return groups;
 }
+function unpostedShipmentLines(seed, snapshot) {
+  if (!snapshot && !seed.shipmentEvidence?.length) return [];
+  const groups = receiptGroups(seed, snapshot);
+  const targets = new Set([...groups.values()].map((g) => g.workOrder));
+  const history = indexRows((seed.productionHistory ?? []).filter((h) => targets.has(h.workOrder?.trim())));
+  const lots = indexRows((seed.wipLots ?? []).filter((l) => targets.has(l.workOrder?.trim())));
+  const unposted = [];
+  for (const group of groups.values()) {
+    if (group.review || !group.lines.length) continue;
+    const shares = group.lines.map((doc) => packageShare(seed, doc));
+    if (shares.some((q) => q == null)) continue;
+    const key2 = keyOf(group);
+    const saved = history.get(key2) ?? [];
+    const linked = lots.get(key2) ?? [];
+    const delivered = saved.filter((h) => h.inventoryStatus === "delivered" && h.completedQuantity > 0);
+    const activeOpen = linked.some((l) => l.availableQuantity > 0 && l.stage !== "delivered" && l.stage !== "scrapped") || saved.some((h) => h.inventoryStatus === "semi-finished");
+    const posted = Math.max(
+      delivered.reduce((n, h) => n + h.completedQuantity, 0),
+      linked.reduce((n, l) => n + l.deliveredQuantity, 0)
+    );
+    if (!posted && !activeOpen && saved.some((h) => h.inventoryStatus === "voided")) continue;
+    const postedByLine = /* @__PURE__ */ new Map();
+    for (const entry of delivered) {
+      if (!entry.cpm145hLineId) continue;
+      postedByLine.set(entry.cpm145hLineId, (postedByLine.get(entry.cpm145hLineId) ?? 0) + entry.completedQuantity);
+    }
+    const remaining = [];
+    let matchedPosted = 0;
+    for (let i = 0; i < group.lines.length; i += 1) {
+      const line = group.lines[i];
+      const share = Math.max(0, Math.trunc(shares[i]));
+      const availableById = postedByLine.get(line.lineId) ?? 0;
+      const byId = Math.min(share, availableById);
+      remaining.push(share - byId);
+      postedByLine.set(line.lineId, availableById - byId);
+      matchedPosted += byId;
+    }
+    let unlinkedPosted = Math.max(0, posted - matchedPosted);
+    for (let i = 0; i < remaining.length && unlinkedPosted > 0; i += 1) {
+      const take = Math.min(remaining[i], unlinkedPosted);
+      remaining[i] -= take;
+      unlinkedPosted -= take;
+    }
+    const workOrder = group.workOrder.trim();
+    const product = group.product.trim().toUpperCase();
+    for (let i = 0; i < group.lines.length; i += 1) {
+      if (remaining[i] <= 0) continue;
+      const line = group.lines[i];
+      unposted.push({
+        id: `145h:${workOrder}:${line.lineId.trim()}`,
+        workOrder,
+        product,
+        lineId: line.lineId,
+        documentAt: line.documentAt,
+        quantity: remaining[i]
+      });
+    }
+  }
+  return unposted;
+}
 function syncShipmentEvidence(seed, snapshot) {
   if (snapshot.area !== (seed.productionArea ?? "torna")) return null;
-  const open = new Set((seed.productionHistory ?? []).filter((h) => h.inventoryStatus === "semi-finished" || h.inventoryStatus === "delivered" && h.cpmUnexplainedQuantity).map(keyOf));
-  const evidence = [...receiptGroups(seed, snapshot).values()].filter((g) => open.has(keyOf(g))).sort((a, b) => keyOf(a).localeCompare(keyOf(b)));
+  const open = /* @__PURE__ */ new Set([
+    ...(seed.productionHistory ?? []).filter((h) => h.inventoryStatus === "semi-finished" || h.inventoryStatus === "delivered" && h.cpmUnexplainedQuantity).map(keyOf),
+    ...(seed.wipLots ?? []).filter((l) => l.availableQuantity > 0 && l.stage !== "delivered" && l.stage !== "scrapped" && l.workOrder?.trim()).map(keyOf)
+  ]);
+  const unpostedKeys = new Set(unpostedShipmentLines(seed, snapshot).map(keyOf));
+  const evidence = [...receiptGroups(seed, snapshot).values()].filter((g) => open.has(keyOf(g)) || !g.review && unpostedKeys.has(keyOf(g))).sort((a, b) => keyOf(a).localeCompare(keyOf(b)));
   if (JSON.stringify(evidence) === JSON.stringify(seed.shipmentEvidence ?? [])) return null;
   return { ...seed, shipmentEvidence: evidence, planNeedsRecalculation: true };
 }
@@ -15458,7 +15525,7 @@ function detectCpmTurningSync(seed, result, snapshot, nowSerial = factoryNowSeri
     if (bd.goodQty + bd.scrapQty >= Math.max(1, wo.targetQty * 0.9)) {
       return false;
     }
-    if ((wo.warehouseTransferredQty ?? 0) > 0) {
+    if ((wo.warehouseTransferredQty ?? 0) > 0 || Boolean(wo.warehouse145hDocuments?.length)) {
       return false;
     }
     if (Number.isFinite(capturedMsForMatches)) {
@@ -15688,7 +15755,7 @@ function detectOpenCpmWorkOrdersForQueue(seed, result, snapshot, options) {
       (s) => TURNING_WORK_CENTERS2.has(s.workCenterCode)
     );
     if (turningStages.some((s) => (s.opStatus ?? 0) >= 20)) continue;
-    if ((wo.warehouseTransferredQty ?? 0) > 0) continue;
+    if ((wo.warehouseTransferredQty ?? 0) > 0 || Boolean(wo.warehouse145hDocuments?.length)) continue;
     const bd = resolveCpmTurningBreakdown(wo);
     if (Math.round(bd.goodQty) !== 0 || Math.round(bd.totalProducedQty) !== 0) continue;
     seenOpenWos.add(woKey);
@@ -17868,11 +17935,13 @@ function canonicalizeDownstreamMachineCode(seed, snapshot, process2, machineCode
   const trimmedName = (machineName ?? "").trim();
   return trimmedName || null;
 }
-function aggregateWorkOrderDownstreamStages(wo, seed, snapshot) {
+function aggregateWorkOrderDownstreamStages(wo, seed, snapshot, receiptConflicts) {
   const workOrder = (wo.uretimNo ?? "").trim();
   const product = (wo.product ?? "").trim().toUpperCase();
   if (!workOrder || !product || wo.orderStatus === 99) return [];
-  const warehouseTransferredQty = getWarehouseTransferredQty(wo);
+  const receiptConflict = receiptConflicts?.has(receiptKey(workOrder, product)) ?? false;
+  const receiptProof = !receiptConflict ? warehouse145hEvidence(wo, snapshot.capturedAt) : void 0;
+  const warehouseTransferredQty = receiptProof?.status === "confirmed" && receiptProof.quantity ? receiptProof.quantity : wo.warehouse145hStatus === void 0 ? getWarehouseTransferredQty(wo) : 0;
   const grouped = /* @__PURE__ */ new Map();
   for (const stage of wo.stages ?? []) {
     const wc = (stage.workCenterCode ?? "").trim();
@@ -18538,9 +18607,10 @@ function detectCpmDownstreamMachineSync(seed, result, snapshot, nowSerial = fact
   const telemetry = [];
   const manualLockConflicts = [];
   const capturedMs = parseMs(snapshot.capturedAt);
+  const receiptConflicts = conflictingReceiptKeys(snapshot.workOrders ?? []);
   const allStages = [];
   for (const wo of snapshot.workOrders ?? []) {
-    allStages.push(...aggregateWorkOrderDownstreamStages(wo, seed, snapshot));
+    allStages.push(...aggregateWorkOrderDownstreamStages(wo, seed, snapshot, receiptConflicts));
   }
   allStages.sort((a, b) => {
     const aMs = parseMs(a.lastRunAt);
@@ -18927,6 +18997,7 @@ function detectCpmDownstreamMachineSync(seed, result, snapshot, nowSerial = fact
         }
       }
     }
+    if (hasWarehouseTransfer) continue;
     if (stage.opStatus !== 10 || sharedSignal && !sharedStarts.has(stage)) continue;
     if (strictlyNewerPeer) continue;
     if (!resource.active || resource.defaultShifts <= 0) continue;
@@ -19869,7 +19940,7 @@ function reconcileCpmGkmOutput(seed, result, snapshot, nowSerial) {
     const wo = orders[0];
     const peers = (working.wipLots ?? []).filter((l) => l.workOrder.trim().toUpperCase() === key2);
     if (peers.some((l) => l.deliveredQuantity || l.completedSteps.some((s) => s.process === "gkm") || l.availableQuantity && l.id !== source.id && !(l.id === source.parentLotId && l.cpmBalanceReview))) continue;
-    const stages = aggregateWorkOrderDownstreamStages(wo, working, snapshot);
+    const stages = aggregateWorkOrderDownstreamStages(wo, working, snapshot, conflictingReceiptKeys(snapshot.workOrders ?? []));
     const gkm = stages.find((s) => s.process === "gkm");
     if (!gkm || gkm.goodQty <= 0 || wo.stages.filter((s) => s.workCenterCode === "290").length !== 1) continue;
     const gross = gkm.goodQty + gkm.scrapQty;
@@ -20437,10 +20508,14 @@ function previewCpmWipSync(seed, snapshot, nowSerial = factoryNowSerial()) {
   }
   const woMap = new Map(snapshot.workOrders.map((wo) => [wo.uretimNo.trim(), wo]));
   const openByWo = /* @__PURE__ */ new Map();
+  const readyByWo = /* @__PURE__ */ new Map();
   for (const lot of seed.wipLots ?? []) {
     if (lot.availableQuantity > 0 && !TERMINAL_STAGES2.has(lot.stage) && !(lot.cpmBalanceReview && lot.stage === "on-hold")) {
       const wo = (lot.workOrder ?? "").trim();
-      if (wo) openByWo.set(wo, (openByWo.get(wo) ?? 0) + 1);
+      if (wo) {
+        openByWo.set(wo, (openByWo.get(wo) ?? 0) + 1);
+        if (lot.stage === "delivery-ready") readyByWo.set(wo, (readyByWo.get(wo) ?? 0) + 1);
+      }
     }
   }
   const candidates = [];
@@ -20471,7 +20546,8 @@ function previewCpmWipSync(seed, snapshot, nowSerial = factoryNowSerial()) {
     if ((seedArea === "cubuk-filtre" ? lot.family !== "cubuk-filtre" : lot.family === "cubuk-filtre") || !workOrder) {
       continue;
     }
-    if ((openByWo.get(workOrder) ?? 0) !== 1) {
+    const soleReadyDeliveryLot = lot.stage === "delivery-ready" && (readyByWo.get(workOrder) ?? 0) === 1;
+    if ((openByWo.get(workOrder) ?? 0) !== 1 && !soleReadyDeliveryLot) {
       skippedReasons.push({
         lotId: lot.id,
         workOrder,

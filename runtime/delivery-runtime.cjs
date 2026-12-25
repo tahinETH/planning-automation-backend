@@ -3161,6 +3161,66 @@ function receiptGroups(seed, snapshot) {
   }
   return groups;
 }
+function unpostedShipmentLines(seed, snapshot) {
+  if (!snapshot && !seed.shipmentEvidence?.length) return [];
+  const groups = receiptGroups(seed, snapshot);
+  const targets = new Set([...groups.values()].map((g) => g.workOrder));
+  const history = indexRows((seed.productionHistory ?? []).filter((h) => targets.has(h.workOrder?.trim())));
+  const lots = indexRows((seed.wipLots ?? []).filter((l) => targets.has(l.workOrder?.trim())));
+  const unposted = [];
+  for (const group of groups.values()) {
+    if (group.review || !group.lines.length) continue;
+    const shares = group.lines.map((doc) => packageShare(seed, doc));
+    if (shares.some((q) => q == null)) continue;
+    const key = keyOf(group);
+    const saved = history.get(key) ?? [];
+    const linked = lots.get(key) ?? [];
+    const delivered = saved.filter((h) => h.inventoryStatus === "delivered" && h.completedQuantity > 0);
+    const activeOpen = linked.some((l) => l.availableQuantity > 0 && l.stage !== "delivered" && l.stage !== "scrapped") || saved.some((h) => h.inventoryStatus === "semi-finished");
+    const posted = Math.max(
+      delivered.reduce((n, h) => n + h.completedQuantity, 0),
+      linked.reduce((n, l) => n + l.deliveredQuantity, 0)
+    );
+    if (!posted && !activeOpen && saved.some((h) => h.inventoryStatus === "voided")) continue;
+    const postedByLine = /* @__PURE__ */ new Map();
+    for (const entry of delivered) {
+      if (!entry.cpm145hLineId) continue;
+      postedByLine.set(entry.cpm145hLineId, (postedByLine.get(entry.cpm145hLineId) ?? 0) + entry.completedQuantity);
+    }
+    const remaining = [];
+    let matchedPosted = 0;
+    for (let i = 0; i < group.lines.length; i += 1) {
+      const line = group.lines[i];
+      const share = Math.max(0, Math.trunc(shares[i]));
+      const availableById = postedByLine.get(line.lineId) ?? 0;
+      const byId = Math.min(share, availableById);
+      remaining.push(share - byId);
+      postedByLine.set(line.lineId, availableById - byId);
+      matchedPosted += byId;
+    }
+    let unlinkedPosted = Math.max(0, posted - matchedPosted);
+    for (let i = 0; i < remaining.length && unlinkedPosted > 0; i += 1) {
+      const take = Math.min(remaining[i], unlinkedPosted);
+      remaining[i] -= take;
+      unlinkedPosted -= take;
+    }
+    const workOrder = group.workOrder.trim();
+    const product = group.product.trim().toUpperCase();
+    for (let i = 0; i < group.lines.length; i += 1) {
+      if (remaining[i] <= 0) continue;
+      const line = group.lines[i];
+      unposted.push({
+        id: `145h:${workOrder}:${line.lineId.trim()}`,
+        workOrder,
+        product,
+        lineId: line.lineId,
+        documentAt: line.documentAt,
+        quantity: remaining[i]
+      });
+    }
+  }
+  return unposted;
+}
 function isReviewHold(lot) {
   return lot.stage === "on-hold" && lot.cpmBalanceReview;
 }
@@ -3340,7 +3400,7 @@ function deliveryActuals(seed, start, end) {
   const dailyDemand = seed.dailyCustomerDemand ?? seed.monthlyCustomerDemand;
   const cutoff = isoDateToSerial(seed.customerDemand?.snapshotDate ?? "");
   const seenDeliveries = /* @__PURE__ */ new Set();
-  return (seed.productionHistory ?? []).flatMap((entry) => {
+  const saved = (seed.productionHistory ?? []).flatMap((entry) => {
     if (entry.inventoryStatus !== "delivered" || entry.completedQuantity <= 0) return [];
     if (seenDeliveries.has(entry.id)) return [];
     seenDeliveries.add(entry.id);
@@ -3349,6 +3409,22 @@ function deliveryActuals(seed, start, end) {
     if (!Number.isFinite(deliveredAt) || deliveredAt < start || deliveredAt >= end + 1) return [];
     return [{ id: entry.id, product: entry.product.trim().toUpperCase(), quantity: Math.max(0, Math.trunc(entry.completedQuantity)), deliveredAt, beforeSnapshot: dailyDemand ? deliveryAtOrBeforeCutoff(timestamp, seed.orderImport?.shipmentsThrough ?? "") : deliveredAt < cutoff }];
   });
+  const unposted = unpostedShipmentLines(seed).flatMap((item) => {
+    if (item.quantity <= 0 || seenDeliveries.has(item.id)) return [];
+    seenDeliveries.add(item.id);
+    const dayOnly = /^\d{4}-\d{2}-\d{2}$/.test(item.documentAt);
+    const timestamp = dayOnly ? item.documentAt : Number.isFinite(Date.parse(item.documentAt)) ? new Date(item.documentAt).toISOString() : "";
+    const deliveredAt = dayOnly ? isoDateToSerial(item.documentAt) : timestamp ? isoDateToSerial(factoryDateInput(timestamp)) : Number.NaN;
+    if (!Number.isFinite(deliveredAt) || deliveredAt < start || deliveredAt >= end + 1) return [];
+    return [{
+      id: item.id,
+      product: item.product,
+      quantity: Math.max(0, Math.trunc(item.quantity)),
+      deliveredAt,
+      beforeSnapshot: dailyDemand ? deliveryAtOrBeforeCutoff(timestamp, seed.orderImport?.shipmentsThrough ?? "") : deliveredAt < cutoff
+    }];
+  });
+  return [...saved, ...unposted];
 }
 function customerWeekQuantity(item, weekId) {
   const point = item.weeklyDemands.find((week) => week.weekId === weekId);

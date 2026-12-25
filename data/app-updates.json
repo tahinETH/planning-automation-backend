@@ -1,5 +1,14 @@
 [
   {
+    "id": "2026-12-25-teslimat-plani-145h-gerceklesen",
+    "title": "Teslimat Planı’nda doğrulanmış sevk evrakları",
+    "created_at": "2026-12-25T14:35:00Z",
+    "bullets": [
+      "İndirilen Teslimat Planı, Siparişler özeti ve Raporlar → Teslimat Planı ekranı, stoktan ve plandan düşülen doğrulanmış 145H ambar sevk evraklarının şarj payını çift sayıma yol açmadan Gerçekleşen teslimat sütununa dahil eder.",
+      "CPM otomatik eşitlemesi, doğrulanmış sevk evrakı olan işlerin teslimat kaydına geçişini kolaylaştırır ve sevk edilmiş şarjlar üzerinde yeni tezgah işi başlatmaz."
+    ]
+  },
+  {
     "id": "2026-12-25-gunluk-uretim-raporu",
     "title": "Günlük üretim raporunda tek tarih seçin",
     "created_at": "2026-12-25T10:03:43Z",

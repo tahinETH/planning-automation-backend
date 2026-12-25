@@ -496,3 +496,96 @@ def test_only_holds_can_be_excluded_without_dates_but_cannot_reuse_preview(saved
     assert client.post("/api/delivery-plan/export", json={**export, "excludeHeld": False}).status_code == 409
     book = load_workbook(BytesIO(client.post("/api/delivery-plan/export", json=export).content))
     assert "Manuel tarihler" not in book.sheetnames and book["Plan dışı işler"]["C2"].value == 908
+
+
+def test_unposted_145h_shipment_evidence_counts_once_for_shared_and_personal_draft(saved, client):
+    from datetime import date, timedelta
+    from app import collaboration
+    from app.auth import CurrentUser
+
+    state, scope = saved
+    today = date.fromisoformat(scope["startDate"])
+    serial = (today - date(1899, 12, 30)).days
+    snapshot_day = (today - timedelta(days=2)).isoformat()
+    delivery_day = today.isoformat()
+    state["seed"].update(schemaVersion=22, holidays=[], calendarEvents=[], restrictions=[], savedBatches=[])
+    state["seed"]["orders"] = []
+    state["seed"]["orderImportGrossOrders"] = []
+    state["seed"]["products"] = [{"product": "R902745116", "diameter": "20", "batchSize": 100, "generalMachine": "C-01", "eligibleMachines": ["C-01"], "dailyRate": 300}]
+    state["seed"]["machines"] = [{"id": "C-01", "name": "C-01", "active": True, "shiftFactor": 3, "finishOffset": 0,
+                                  "availableStart": serial, "planEnd": serial + 30, "rates": {"R902745116": 100},
+                                  "note": "", "capacityFactor": 1, "currentJob": {"diameter": "", "workOrder": "", "quantity": 0, "remainingQuantity": 0, "product": "", "start": 0, "end": 0}}]
+    state["seed"]["customerDemand"] = {
+        "sourceFile": "Selsa_test.xlsx",
+        "snapshotDate": snapshot_day,
+        "importedAt": f"{snapshot_day}T08:00:00Z",
+        "activeScope": {"startWeekId": "W1", "endWeekId": "W1"},
+        "weeks": [{"id": "W1", "weekStart": (today - timedelta(days=today.weekday())).isoformat(),
+                   "weekEnd": (today + timedelta(days=5 - today.weekday())).isoformat()}],
+        "products": [{"product": "R902745116", "family": "PISTON", "weeklyDemands": [{"weekId": "W1", "balance": -200, "cumulativeQuantity": 200}]}],
+    }
+    state["seed"]["productionHistory"] = [
+        {"id": "h-posted", "workOrder": "320-1", "product": "R902745116", "originalQuantity": 80, "completedQuantity": 80,
+         "inventoryStatus": "delivered", "deliveredAt": delivery_day, "deliveredAtPrecision": "day", "process": "turning",
+         "machineId": "C-01", "machineName": "C-01", "start": serial - 2, "plannedEnd": serial - 1, "completedAt": serial - 1,
+         "archivedAt": f"{delivery_day}T08:00:00Z", "statusChangedAt": f"{delivery_day}T08:00:00Z",
+         "cpm145hLineId": "L1", "cpm145hDocumentAt": delivery_day},
+        {"id": "h-open", "workOrder": "320-2", "product": "R902745116", "originalQuantity": 100, "completedQuantity": 100,
+         "inventoryStatus": "semi-finished", "process": "turning", "machineId": "C-01", "machineName": "C-01",
+         "start": serial - 2, "plannedEnd": serial - 1, "completedAt": serial - 1,
+         "archivedAt": f"{snapshot_day}T08:00:00Z", "statusChangedAt": f"{snapshot_day}T08:00:00Z"},
+    ]
+    state["seed"]["wipLots"] = [
+        {"id": "lot-open", "sourceHistoryEntryId": "h-open", "workOrder": "320-2", "product": "R902745116", "family": "piston",
+         "stage": "delivery-ready", "originalQuantity": 100, "availableQuantity": 100, "deliveredQuantity": 0,
+         "scrappedQuantity": 0, "readyAt": serial,
+         "completedSteps": [
+             {"process": "turning", "resourceId": "C-01", "resourceName": "C-01", "start": serial - 3, "end": serial - 2, "quantity": 100, "recordedAt": f"{snapshot_day}T08:00:00Z"},
+             {"process": "drilling", "resourceId": "D-01", "resourceName": "D-01", "start": serial - 2, "end": serial - 1.5, "quantity": 100, "recordedAt": f"{snapshot_day}T08:00:00Z"},
+             {"process": "deburring", "resourceId": "B-01-S1", "resourceName": "B-01-S1", "start": serial - 1.5, "end": serial - 1, "quantity": 100, "recordedAt": f"{snapshot_day}T08:00:00Z"},
+             {"process": "gkm", "resourceId": "V-01", "resourceName": "V-01", "start": serial - 1, "end": serial - 0.5, "quantity": 100, "recordedAt": f"{snapshot_day}T08:00:00Z"},
+         ],
+         "createdAt": f"{snapshot_day}T08:00:00Z", "updatedAt": f"{snapshot_day}T08:00:00Z"},
+    ]
+    state["seed"]["shipmentEvidence"] = [
+        {"workOrder": "320-1", "product": "R902745116", "lines": [
+            {"lineId": "L1", "trace": "320-1", "product": "R902745116", "source": "196", "destination": "145H",
+             "cancellationCode": "0", "documentAt": delivery_day, "quantity": 80},
+        ]},
+        {"workOrder": "320-2", "product": "R902745116", "lines": [
+            {"lineId": "L2", "trace": "320-2", "product": "R902745116", "source": "196", "destination": "145H",
+             "cancellationCode": "0", "documentAt": delivery_day, "quantity": 90},
+        ]},
+    ]
+    wide_scope = {"startDate": snapshot_day, "endDate": delivery_day}
+    shared_req = {"expectedRevision": state["updatedAt"], **wide_scope}
+    shared_preview = client.post("/api/delivery-plan/preview", json=shared_req)
+    assert shared_preview.status_code == 200, shared_preview.text
+    snap = shared_preview.json()
+    report = snap["report"]
+    assert report["delivered"] == 170
+    assert report["remaining"] == 10
+    assert report["difference"] == -20
+    payload = report["payload"]
+    carryover = [q for w, q in zip(payload["weeks"], payload["rows"][0]["weeklyQuantities"]) if w["kind"] == "carryover"]
+    after_order = sum(q for w, q in zip(payload["weeks"], payload["rows"][0]["weeklyQuantities"]) if w["kind"] == "actual-after-order")
+    assert carryover == [10]
+    assert after_order == 170
+    exported = client.post("/api/delivery-plan/export", json={**shared_req, "digest": snap["digest"], "calculationDate": snap["calculationDate"]})
+    assert exported.status_code == 200, exported.text
+
+    owner = CurrentUser(id="test-admin", name="Test Yöneticisi", email="admin@example.com", role="admin")
+    draft_seed = json.loads(json.dumps(state["seed"]))
+    draft_seed.pop("shipmentEvidence", None)
+    scenario = collaboration.save_scenario({
+        "id": "draft-145h-test", "name": "145H Taslak", "notes": "",
+        "worldRevision": state["updatedAt"], "seed": draft_seed, "result": {"state": "planned", "batches": [], "summary": {}},
+    }, owner)
+    draft_req = {"expectedRevision": state["updatedAt"], "scenarioId": scenario["id"], "scenarioRevision": scenario["revision"], **wide_scope}
+    draft_preview = client.post("/api/delivery-plan/preview", json=draft_req)
+    assert draft_preview.status_code == 200, draft_preview.text
+    d_snap = draft_preview.json()
+    assert d_snap["report"]["delivered"] == 170
+    assert d_snap["report"]["remaining"] == 10, json.dumps(d_snap["report"]["undated"], ensure_ascii=False)
+    d_exported = client.post("/api/delivery-plan/export", json={**draft_req, "digest": d_snap["digest"], "calculationDate": d_snap["calculationDate"]})
+    assert d_exported.status_code == 200, d_exported.text
