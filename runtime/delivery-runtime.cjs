@@ -510,7 +510,7 @@ function processDifferences(seed, lots, order, at) {
   const closed = [];
   for (const held of onHold) {
     const process2 = held.heldNextProcess;
-    if (!Number.isSafeInteger(held.availableQuantity) || held.availableQuantity <= 0 || !Number.isFinite(held.readyAt) || held.readyAt > at || seed.processCurrentJobs?.some((j) => j.wipLotId === held.id) || seed.processOperationOverrides?.some((o) => o.batchId === held.id || lots.some((l) => l.id === o.batchId) && o.process === process2 && (Boolean(o.parallelAllocations?.length) || o.routeMode === "manual"))) continue;
+    if (!Number.isSafeInteger(held.availableQuantity) || held.availableQuantity <= 0 || !Number.isFinite(held.readyAt) || held.readyAt > at || seed.processCurrentJobs?.some((j) => j.wipLotId === held.id) || lots.some((l) => seed.processOperationOverrides?.some((o) => o.batchId === l.id && (l === held || o.process === process2 || Boolean(o.parallelAllocations?.length))))) continue;
     const [stage, duplicate] = order.stages?.filter((s) => s.workCenterCode === cpmProcessCode(process2)) ?? [];
     const good = stage?.goodQty;
     const scrap = stage?.scrapQty;
@@ -519,23 +519,8 @@ function processDifferences(seed, lots, order, at) {
     if (duplicate || !good || !input || scrap == null || scrap < 0 || !run || !Number.isFinite(Date.parse(run)) || factoryNowSerial(run) > at || ![input, good, scrap].every(Number.isSafeInteger) || stage.totalProducedQty != null && stage.totalProducedQty !== good + scrap || input !== good + scrap + held.availableQuantity) continue;
     const threshold = process2 === "gkm" ? CPM_GKM_AUTO_COMPLETE_MIN_RATIO : CPM_DOWNSTREAM_AUTO_COMPLETE_MIN_RATIO;
     if ((good + scrap) * 100 < input * Math.round(threshold * 100)) continue;
-    const descendants = [];
-    const seen = /* @__PURE__ */ new Set([held.id]);
-    const queue = [held.id];
-    while (queue.length) {
-      const parentId = queue.shift();
-      for (const candidate of seed.wipLots ?? []) {
-        if (candidate.parentLotId === parentId && !seen.has(candidate.id)) {
-          seen.add(candidate.id);
-          descendants.push(candidate);
-          queue.push(candidate.id);
-        }
-      }
-    }
-    const matchingChild = descendants.filter(
-      (child) => child.workOrder === held.workOrder && child.product === held.product && child.stage !== "on-hold" && child.completedSteps.some((s) => s.process === process2 && s.quantity === good)
-    );
-    if (matchingChild.length !== 1) continue;
+    const children = seed.wipLots?.filter((l) => l.parentLotId === held.id) ?? [];
+    if (children.length !== 1 || children[0].workOrder !== held.workOrder || children[0].product !== held.product || !children[0].completedSteps.some((s) => s.process === process2 && s.quantity === good)) continue;
     closed.push([held.id, { process: process2, threshold, shipped: 0, good, ready: 0, held: held.availableQuantity }]);
   }
   return closed;

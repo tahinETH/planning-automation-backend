@@ -58513,8 +58513,8 @@
       "source": "import type { PlanningSeed } from \"./planning\";\n\nfunction copy<T>(value: T): T {\n  return JSON.parse(JSON.stringify(value)) as T;\n}\n\n/** Saved scenarios are planning alternatives, not production backups. */\nexport function scenarioSeedWithoutProductionArchive(seed: PlanningSeed): PlanningSeed {\n  const scenario = copy(seed);\n  delete scenario.shipmentEvidence;\n  scenario.productionHistory = [];\n  return scenario;\n}\n\n/** Apply old planning inputs without replacing the live production archive. */\nexport function mergeWithLiveProductionArchive(candidate: PlanningSeed, live: PlanningSeed): PlanningSeed {\n  const merged = copy(candidate);\n  if (live.shipmentEvidence) merged.shipmentEvidence = copy(live.shipmentEvidence);\n  else delete merged.shipmentEvidence;\n  merged.productionHistory = copy(live.productionHistory ?? []);\n  return merged;\n}\n\nexport function productionArchiveChanged(left: PlanningSeed, right: PlanningSeed): boolean {\n  return JSON.stringify(left.shipmentEvidence ?? []) !== JSON.stringify(right.shipmentEvidence ?? []) || JSON.stringify(left.productionHistory ?? []) !== JSON.stringify(right.productionHistory ?? []);\n}\n"
     },
     "frontend/lib/production-archive.ts": {
-      "sha256": "8ec040284e9adc05bec99ed6d2e4e527ad9fad8ee484899c50dd190c70d7de71",
-      "lines": 305,
+      "sha256": "37c3f664a04b2d5c1afe5ea5caa7b9bb1f6a44acf00f30fbcc7d6d2bbedcaa06",
+      "lines": 287,
       "symbols": [
         {
           "name": "ArchiveFocus",
@@ -58662,171 +58662,155 @@
         },
         {
           "name": "good",
-          "line": 171
+          "line": 170
         },
         {
           "name": "scrap",
-          "line": 172
+          "line": 171
         },
         {
           "name": "input",
-          "line": 173
+          "line": 172
         },
         {
           "name": "run",
-          "line": 174
+          "line": 173
         },
         {
           "name": "threshold",
-          "line": 179
+          "line": 178
         },
         {
-          "name": "descendants",
-          "line": 181
-        },
-        {
-          "name": "seen",
-          "line": 182
-        },
-        {
-          "name": "queue",
-          "line": 183
-        },
-        {
-          "name": "parentId",
-          "line": 185
-        },
-        {
-          "name": "matchingChild",
-          "line": 194
+          "name": "children",
+          "line": 180
         },
         {
           "name": "closedShipmentDifferences",
-          "line": 207
+          "line": 189
         },
         {
           "name": "closed",
-          "line": 208
+          "line": 190
         },
         {
           "name": "at",
-          "line": 211
+          "line": 193
         },
         {
           "name": "conflicts",
-          "line": 212
+          "line": 194
         },
         {
           "name": "orders",
-          "line": 213
+          "line": 195
         },
         {
           "name": "groups",
-          "line": 214
+          "line": 196
         },
         {
           "name": "key",
-          "line": 217
+          "line": 199
         },
         {
           "name": "group",
-          "line": 218
+          "line": 200
         },
         {
           "name": "order",
-          "line": 223
+          "line": 205
         },
         {
           "name": "stages",
-          "line": 226
+          "line": 208
         },
         {
           "name": "good",
-          "line": 227
+          "line": 209
         },
         {
           "name": "proof",
-          "line": 229
+          "line": 211
         },
         {
           "name": "shares",
-          "line": 231
+          "line": 213
         },
         {
           "name": "shipped",
-          "line": 233
+          "line": 215
         },
         {
           "name": "wo",
-          "line": 235
+          "line": 217
         },
         {
           "name": "ready",
-          "line": 248
+          "line": 230
         },
         {
           "name": "held",
-          "line": 249
+          "line": 231
         },
         {
           "name": "difference",
-          "line": 251
+          "line": 233
         },
         {
           "name": "smallChargeBalances",
-          "line": 257
+          "line": 239
         },
         {
           "name": "groups",
-          "line": 258
+          "line": 240
         },
         {
           "name": "current",
-          "line": 260
+          "line": 242
         },
         {
           "name": "overrides",
-          "line": 261
+          "line": 243
         },
         {
           "name": "locked",
-          "line": 262
+          "line": 244
         },
         {
           "name": "active",
-          "line": 263
+          "line": 245
         },
         {
           "name": "workOrder",
-          "line": 265
+          "line": 247
         },
         {
           "name": "key",
-          "line": 267
+          "line": 249
         },
         {
           "name": "row",
-          "line": 268
+          "line": 250
         },
         {
           "name": "gkmEnd",
-          "line": 277
+          "line": 259
         },
         {
           "name": "since",
-          "line": 288
+          "line": 270
         },
         {
           "name": "today",
-          "line": 298
+          "line": 280
         },
         {
           "name": "last",
-          "line": 300
+          "line": 282
         },
         {
           "name": "dormant",
-          "line": 301
+          "line": 283
         }
       ],
       "dependencies": [
@@ -58837,7 +58821,7 @@
         "./production-interruptions"
       ],
       "endpoints": [],
-      "source": "import { activeLotInterruptions } from \"./production-interruptions\";\nimport { cpmProcessCode, CPM_DOWNSTREAM_AUTO_COMPLETE_MIN_RATIO, CPM_GKM_AUTO_COMPLETE_MIN_RATIO,\n  packageShare, conflictingReceiptKeys, receiptKey, warehouse145hEvidence, type ReceiptOrder } from \"./cpm\";\nimport { factoryDateInput, factoryNowSerial } from \"./factory-time\";\nimport type { PlanningSeed, ProductionHistoryEntry, ProductionInventoryStatus, ProductionProcess } from \"./planning\";\nimport type { DownstreamProcess } from \"./process-master-data\";\n\nexport type ArchiveFocus = { entryIds: string[]; action: \"edit\" | \"restore\" };\n\nexport type ProductionArchiveProcessSnapshot = {\n  lotIds: string[];\n  availableQuantity: number;\n  deliveryReadyQuantity: number;\n  latestCompletedProcess: ProductionProcess;\n  currentAssignments: Array<{ process: DownstreamProcess; resourceId: string }>;\n  currentProcesses: DownstreamProcess[];\n  currentResourceIds: string[];\n  nextProcesses: DownstreamProcess[];\n};\n\nexport function productionArchiveProcessSnapshot(\n  seed: Pick<PlanningSeed, \"wipLots\" | \"processCurrentJobs\">,\n  entry: ProductionHistoryEntry,\n  todaySerial = Number.POSITIVE_INFINITY,\n): ProductionArchiveProcessSnapshot {\n  const lots = productionHistoryLots(seed, entry);\n  const lotIds = new Set(lots.map((lot) => lot.id));\n  const currentJobs = (seed.processCurrentJobs ?? []).filter((job) => lotIds.has(job.wipLotId));\n  const latestStep = lots\n    .flatMap((lot) => lot.completedSteps.slice().reverse())\n    .sort((left, right) => right.end - left.end || right.recordedAt.localeCompare(left.recordedAt))[0];\n  const unique = <T extends string>(values: T[]): T[] => [...new Set(values)];\n\n  return {\n    lotIds: [...lotIds],\n    availableQuantity: lots.reduce((sum, lot) => sum + Math.max(0, lot.availableQuantity), 0),\n    deliveryReadyQuantity: lots\n      .filter((lot) => lot.stage === \"delivery-ready\" && lot.readyAt < todaySerial)\n      .reduce((sum, lot) => sum + Math.max(0, lot.availableQuantity), 0),\n    latestCompletedProcess: latestStep?.process ?? entry.process,\n    currentAssignments: currentJobs.map((job) => ({ process: job.process, resourceId: job.resourceId })),\n    currentProcesses: unique(currentJobs.map((job) => job.process)),\n    currentResourceIds: unique(currentJobs.map((job) => job.resourceId)),\n    nextProcesses: unique(lots.map((lot) => lot.nextProcess).filter((value): value is DownstreamProcess => Boolean(value))),\n  };\n}\n\nfunction inputDateSerial(value: string): number {\n  return value ? (Date.parse(`${value}T00:00:00Z`) - Date.UTC(1899, 11, 30)) / 86_400_000 : 0;\n}\n\nexport function productionArchiveEventDate(\n  entry: ProductionHistoryEntry,\n  status: ProductionInventoryStatus = entry.inventoryStatus,\n): string {\n  if (status === \"delivered\") {\n    if (entry.deliveredAtTime) return factoryDateInput(entry.deliveredAtTime);\n    if (entry.deliveredAt) return entry.deliveredAt.slice(0, 10);\n  }\n  if (status === \"scrapped\") {\n    if (entry.scrappedAt) return factoryDateInput(entry.scrappedAt);\n    if (entry.statusChangedAt) return factoryDateInput(entry.statusChangedAt);\n  }\n  if (status === \"voided\") {\n    if (entry.voidedAt) return factoryDateInput(entry.voidedAt);\n    if (entry.statusChangedAt) return factoryDateInput(entry.statusChangedAt);\n  }\n  if (entry.manualReceipt && entry.manualReceipt.productionDate === undefined) return \"\";\n  const date = new Date(Date.UTC(1899, 11, 30) + Math.floor(entry.completedAt) * 86_400_000);\n  return Number.isFinite(date.getTime()) ? date.toISOString().slice(0, 10) : \"\";\n}\n\nexport function productionArchiveEventSerial(\n  entry: ProductionHistoryEntry,\n  status: ProductionInventoryStatus = entry.inventoryStatus,\n): number {\n  return inputDateSerial(productionArchiveEventDate(entry, status));\n}\n\nexport function productionArchiveDateLabel(status: ProductionInventoryStatus): string {\n  return status === \"delivered\" ? \"Teslim tarihi\" : status === \"scrapped\" ? \"Iskarta tarihi\" : status === \"voided\" ? \"İptal tarihi\" : \"Tamamlanma\";\n}\n\n/** Prefer a record's own lots; split shipment records fall back to their source. */\nexport function productionHistoryLots(seed: Pick<PlanningSeed, \"wipLots\">, entry: ProductionHistoryEntry) {\n  const matching = (seed.wipLots ?? []).filter(lot => lot.product === entry.product && lot.workOrder === entry.workOrder);\n  if (entry.inventoryStatus === \"delivered\" && entry.wipAllocations) return matching.filter(lot => entry.wipAllocations!.some(item => item.lotId === lot.id));\n  const direct = matching.filter(lot => lot.sourceHistoryEntryId === entry.id);\n  return direct.length ? direct : matching.filter(lot => lot.sourceHistoryEntryId === entry.sourceEntryId);\n}\n\nexport function journeyArchiveEntryIds(seed: PlanningSeed, batchId: string, lotId?: string): string[] {\n  if (!lotId || batchId.startsWith(\"history:\")) return (seed.productionHistory ?? []).filter(entry => `history:${entry.id}` === batchId && entry.inventoryStatus === \"delivered\").map(entry => entry.id);\n  return (seed.productionHistory ?? []).filter(entry => entry.inventoryStatus === \"delivered\" && productionHistoryLots(seed, entry).some(lot => lot.id === lotId)).map(entry => entry.id);\n}\n\n/** Older splits inherited the turning operation. Only recognize the exact\n * generated loss reason, never a free-form mention of a process. */\nexport function recordedScrapProcess(entry: ProductionHistoryEntry): ProductionProcess | undefined {\n  if (entry.inventoryStatus !== \"scrapped\") return undefined;\n  if (entry.scrapProcess) return entry.scrapProcess;\n  const reason = entry.statusChangeReason ?? \"\";\n  if (reason === \"Sonraki proses ıskarta / tolerans farkı (CPM)\" || reason === \"Kayıtlı proses ıskartası (CPM)\") return undefined;\n  if (entry.splitKind === \"scrap\") {\n    const match = /^(Delme|Çapak alma|GKM) sırasında [\\d.]+ adet ıskarta\\.$/i.exec(reason);\n    if (match) {\n      const process = match[1].toLowerCase();\n      return process === \"delme\" ? \"drilling\" : process === \"gkm\" ? \"gkm\" : \"deburring\";\n    }\n  }\n  return entry.process;\n}\n\nexport function chargeScrapBreakdown(seed: PlanningSeed, workOrder: string, product: string) {\n  const totals = new Map<ProductionProcess | \"unknown\", number>();\n  if (!workOrder.trim()) return totals;\n  for (const row of seed.productionHistory ?? []) {\n    if (row.inventoryStatus !== \"scrapped\" || row.workOrder.trim() !== workOrder.trim() || row.product !== product) continue;\n    const process = recordedScrapProcess(row) ?? \"unknown\";\n    totals.set(process, (totals.get(process) ?? 0) + row.completedQuantity);\n  }\n  return totals;\n}\n\n// The weekly queue uses the anniversary in factory days, clamped at month end.\nfunction nextMonth(day: string) {\n  const d = new Date(day + \"T00:00:00Z\");\n  const end = new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth() + 2, 0));\n  end.setUTCDate(Math.min(d.getUTCDate(), end.getUTCDate()));\n  return end.toISOString().slice(0, 10);\n}\n\nexport type BalanceEvidence = {\n  area: string;\n  capturedAt: string;\n  workOrders: readonly (ReceiptOrder & { orderStatus?: number; stages?: readonly {\n    workCenterCode: string; goodQty?: number; scrapQty?: number; totalProducedQty?: number; lastRunAt?: string | null;\n  }[] })[];\n};\n\nexport type ClosedDifference = { shipped: number; good: number; ready: number; held: number;\n  process?: DownstreamProcess; threshold?: number };\n\n// A process tolerance closes only its own unexplained remainder. No delivery\n// or scrap is inferred. A changed count makes the difference visible again.\nfunction processDifferences(seed: PlanningSeed, lots: NonNullable<PlanningSeed[\"wipLots\"]>,\n  order: BalanceEvidence[\"workOrders\"][number], at: number): [string, ClosedDifference][] {\n  const onHold = lots.filter(l => l.stage === \"on-hold\");\n  if (!onHold.length || onHold.some(l => !l.cpmBalanceReview) || order.orderStatus === 99) return [];\n  const totalHeld = onHold.reduce((sum, l) => sum + l.availableQuantity, 0);\n  const firstSourceId = onHold[0].sourceHistoryEntryId;\n  const heldProcesses = onHold.map(l => l.heldNextProcess);\n  if (totalHeld <= 0 || totalHeld >= 200 || !firstSourceId ||\n      heldProcesses.some(p => !p || !cpmProcessCode(p)) ||\n      new Set(heldProcesses).size !== onHold.length ||\n      lots.some(l => l.sharedCharge || l.manualReceipt || l.cpmProvenance?.source === \"manual\" ||\n        l.sourceHistoryEntryId !== firstSourceId || activeLotInterruptions(seed, l).length) ||\n      seed.machines.some(m => m.currentJob.quantity > 0 && m.currentJob.workOrder?.trim() === onHold[0].workOrder.trim()) ||\n      seed.manualBatches?.some(b => b.workOrder?.trim() === onHold[0].workOrder.trim() &&\n        (b.locked || b.routeCommitted || b.status === \"planned\"))) return [];\n  const closed: [string, ClosedDifference][] = [];\n  for (const held of onHold) {\n    const process = held.heldNextProcess!;\n    if (!Number.isSafeInteger(held.availableQuantity) || held.availableQuantity <= 0 ||\n        !Number.isFinite(held.readyAt) || held.readyAt > at ||\n        seed.processCurrentJobs?.some(j => j.wipLotId === held.id) ||\n        seed.processOperationOverrides?.some(o => o.batchId === held.id ||\n          (lots.some(l => l.id === o.batchId) && o.process === process &&\n            (Boolean(o.parallelAllocations?.length) || o.routeMode === \"manual\")))) continue;\n    const [stage, duplicate] = order.stages?.filter(s => s.workCenterCode === cpmProcessCode(process)) ?? [];\n    const good = stage?.goodQty;\n    const scrap = stage?.scrapQty;\n    const input = held.completedSteps.at(-1)?.quantity;\n    const run = stage?.lastRunAt;\n    if (duplicate || !good || !input || scrap == null || scrap < 0 || !run || !Number.isFinite(Date.parse(run)) ||\n        factoryNowSerial(run) > at || ![input, good, scrap].every(Number.isSafeInteger) ||\n        (stage.totalProducedQty != null && stage.totalProducedQty !== good + scrap) ||\n        input !== good + scrap + held.availableQuantity) continue;\n    const threshold = process === \"gkm\" ? CPM_GKM_AUTO_COMPLETE_MIN_RATIO : CPM_DOWNSTREAM_AUTO_COMPLETE_MIN_RATIO;\n    if ((good + scrap) * 100 < input * Math.round(threshold * 100)) continue;\n    const descendants: NonNullable<PlanningSeed[\"wipLots\"]> = [];\n    const seen = new Set<string>([held.id]);\n    const queue = [held.id];\n    while (queue.length) {\n      const parentId = queue.shift()!;\n      for (const candidate of seed.wipLots ?? []) {\n        if (candidate.parentLotId === parentId && !seen.has(candidate.id)) {\n          seen.add(candidate.id);\n          descendants.push(candidate);\n          queue.push(candidate.id);\n        }\n      }\n    }\n    const matchingChild = descendants.filter(child =>\n      child.workOrder === held.workOrder &&\n      child.product === held.product &&\n      child.stage !== \"on-hold\" &&\n      child.completedSteps.some(s => s.process === process && s.quantity === good),\n    );\n    if (matchingChild.length !== 1) continue;\n    closed.push([held.id, { process, threshold, shipped: 0, good, ready: 0, held: held.availableQuantity }]);\n  }\n  return closed;\n}\n\n// A reversible display and delivery projection. Never consume stock or manufacture a receipt.\nexport function closedShipmentDifferences(seed: PlanningSeed, snapshot?: BalanceEvidence | null) {\n  const closed = new Map<string, ClosedDifference>();\n  if ((seed.productionArea ?? \"torna\") !== \"torna\" || snapshot?.area !== \"torna\" ||\n      !Number.isFinite(Date.parse(snapshot.capturedAt))) return closed;\n  const at = factoryNowSerial(snapshot.capturedAt);\n  const conflicts = conflictingReceiptKeys(snapshot.workOrders);\n  const orders = new Map(snapshot.workOrders.map(o => [receiptKey(o.uretimNo, o.product), o]));\n  const groups = new Map<string, NonNullable<PlanningSeed[\"wipLots\"]>>();\n  for (const lot of seed.wipLots ?? []) {\n    if (!lot.workOrder?.trim() || lot.availableQuantity === 0 || [\"delivered\", \"scrapped\"].includes(lot.stage)) continue;\n    const key = receiptKey(lot.workOrder, lot.product);\n    const group = groups.get(key) ?? [];\n    group.push(lot);\n    groups.set(key, group);\n  }\n  for (const [key, lots] of groups) {\n    const order = orders.get(key);\n    if (!order || conflicts.has(key)) continue;\n    for (const [id, diff] of processDifferences(seed, lots, order, at)) closed.set(id, diff);\n    const stages = order.stages?.filter(s => s.workCenterCode === \"290\");\n    const good = stages?.length === 1 ? stages[0].goodQty : undefined;\n    if (!good || !Number.isSafeInteger(good) || good <= 0) continue;\n    const proof = warehouse145hEvidence(order, snapshot.capturedAt);\n    if (proof.status !== \"confirmed\" || !proof.quantity) continue;\n    const shares = proof.lines.map(doc => packageShare(seed, doc));\n    if (shares.some(q => q == null)) continue;\n    const shipped = shares.reduce<number>((sum, q) => sum + q!, 0);\n    if (!shipped || shipped > good || shipped * 100 < good * 95) continue;\n    const wo = order.uretimNo.trim();\n    if (seed.machines.some(m => m.currentJob.quantity > 0 && m.currentJob.workOrder?.trim() === wo) ||\n        seed.manualBatches?.some(b => b.workOrder?.trim() === wo && (b.status === \"planned\" || b.locked || b.routeCommitted))) continue;\n    if (lots.some(lot => !Number.isSafeInteger(lot.availableQuantity) || lot.availableQuantity <= 0 ||\n        lot.sharedCharge || !Number.isFinite(lot.readyAt) || lot.readyAt > at ||\n        activeLotInterruptions(seed, lot).length || seed.processCurrentJobs?.some(j => j.wipLotId === lot.id) ||\n        seed.processOperationOverrides?.some(o => o.batchId === lot.id) ||\n        !(lot.stage === \"delivery-ready\" || (lot.stage === \"on-hold\" && lot.cpmBalanceReview)))) continue;\n    // One production record can split into a ready lot and a CPM review lot.\n    // Independent lots and duplicate ready balances still need manual reconciliation.\n    if (lots.length > 1 && (!lots[0].sourceHistoryEntryId ||\n        lots.some(l => l.sourceHistoryEntryId !== lots[0].sourceHistoryEntryId) ||\n        new Set(lots.map(l => l.stage)).size !== lots.length)) continue;\n    const ready = lots.find(l => l.stage === \"delivery-ready\")?.availableQuantity ?? 0;\n    const held = lots.find(l => l.stage === \"on-hold\")?.availableQuantity ?? 0;\n    if (ready + held >= 200) continue;\n    const difference = { shipped, good, ready, held };\n    for (const lot of lots) closed.set(lot.id, difference);\n  }\n  return closed;\n}\n\nexport function smallChargeBalances(seed: PlanningSeed, reviewAt?: number, closed?: ReadonlyMap<string, ClosedDifference>) {\n  const groups = new Map<string, { workOrder: string; product: string; quantity: number;\n    lastUpdate: string; waitingSince: string; fromGkm: boolean; missingDate: boolean; latestEnd: number; process?: ProductionProcess; active: boolean; lotIds: string[]; protected: boolean }>();\n  const current = new Set(seed.machines.filter(m => m.currentJob.quantity > 0).map(m => m.currentJob.workOrder?.trim()));\n  const overrides = new Set((seed.processOperationOverrides ?? []).map(o => o.batchId));\n  const locked = new Set((seed.manualBatches ?? []).filter(b => b.locked || b.routeCommitted).map(b => b.workOrder?.trim()));\n  const active = new Set((seed.processCurrentJobs ?? []).map(job => job.wipLotId));\n  for (const lot of seed.wipLots ?? []) {\n    const workOrder = lot.workOrder.trim();\n    if (closed?.has(lot.id) || !workOrder || lot.availableQuantity <= 0 || lot.stage === \"delivered\" || lot.stage === \"scrapped\") continue;\n    const key = JSON.stringify([workOrder, lot.product.trim().toUpperCase()]);\n    const row = groups.get(key) ?? { workOrder, product: lot.product, quantity: 0, lastUpdate: \"\", waitingSince: \"\", fromGkm: false, missingDate: false, latestEnd: 0, active: false, lotIds: [] as string[], protected: false };\n    row.lotIds.push(lot.id);\n    row.active ||= current.has(workOrder) || lot.stage === \"on-hold\" || lot.stage === \"unclassified\";\n    row.protected ||= !!lot.sharedCharge || locked.has(workOrder) || overrides.has(lot.id)\n      || !Number.isFinite(lot.readyAt) || lot.readyAt > (reviewAt ?? Infinity)\n      || activeLotInterruptions(seed, lot).length > 0;\n    row.quantity += lot.availableQuantity;\n    row.active ||= active.has(lot.id);\n    if (!row.lastUpdate || Date.parse(lot.updatedAt) > Date.parse(row.lastUpdate)) row.lastUpdate = lot.updatedAt;\n    let gkmEnd = 0;\n    for (const step of lot.completedSteps) {\n      if (step.end > row.latestEnd) {\n        row.latestEnd = step.end;\n        row.process = step.process;\n      }\n      if (reviewAt !== undefined && step.process === \"gkm\" && Number.isFinite(step.end) && step.end > gkmEnd) {\n        gkmEnd = step.end;\n      }\n    }\n    // The recorded GKM end uses factory wall time. An import can arrive months later.\n    const since = gkmEnd > 0 && gkmEnd < 2958466\n      ? new Date(Date.UTC(1899, 11, 30) + Math.floor(gkmEnd) * 86400000).toISOString().slice(0, 10)\n      : Number.isFinite(Date.parse(lot.updatedAt)) ? factoryDateInput(lot.updatedAt) : \"\";\n    if (!since) row.missingDate = true;\n    if (since > row.waitingSince) {\n      row.waitingSince = since;\n      row.fromGkm = gkmEnd > 0 && gkmEnd < 2958466;\n    }\n    groups.set(key, row);\n  }\n  const today = reviewAt === undefined ? \"\" : new Date(Date.UTC(1899,11,30) + Math.floor(reviewAt) * 86400000).toISOString().slice(0,10);\n  return [...groups.values()].map(row => {\n    const last = row.missingDate ? \"\" : row.waitingSince;\n    const dormant = !!today && !!last && nextMonth(last) <= today && row.latestEnd <= (reviewAt ?? Infinity);\n    return { ...row, dormant, protected: row.protected || !last || row.lotIds.length !== 1 };\n  }).filter(row => reviewAt === undefined ? row.quantity < 200 : !row.active && (row.quantity < 200 || row.dormant))\n    .sort((a, b) => a.quantity - b.quantity || a.workOrder.localeCompare(b.workOrder));\n}\n"
+      "source": "import { activeLotInterruptions } from \"./production-interruptions\";\nimport { cpmProcessCode, CPM_DOWNSTREAM_AUTO_COMPLETE_MIN_RATIO, CPM_GKM_AUTO_COMPLETE_MIN_RATIO,\n  packageShare, conflictingReceiptKeys, receiptKey, warehouse145hEvidence, type ReceiptOrder } from \"./cpm\";\nimport { factoryDateInput, factoryNowSerial } from \"./factory-time\";\nimport type { PlanningSeed, ProductionHistoryEntry, ProductionInventoryStatus, ProductionProcess } from \"./planning\";\nimport type { DownstreamProcess } from \"./process-master-data\";\n\nexport type ArchiveFocus = { entryIds: string[]; action: \"edit\" | \"restore\" };\n\nexport type ProductionArchiveProcessSnapshot = {\n  lotIds: string[];\n  availableQuantity: number;\n  deliveryReadyQuantity: number;\n  latestCompletedProcess: ProductionProcess;\n  currentAssignments: Array<{ process: DownstreamProcess; resourceId: string }>;\n  currentProcesses: DownstreamProcess[];\n  currentResourceIds: string[];\n  nextProcesses: DownstreamProcess[];\n};\n\nexport function productionArchiveProcessSnapshot(\n  seed: Pick<PlanningSeed, \"wipLots\" | \"processCurrentJobs\">,\n  entry: ProductionHistoryEntry,\n  todaySerial = Number.POSITIVE_INFINITY,\n): ProductionArchiveProcessSnapshot {\n  const lots = productionHistoryLots(seed, entry);\n  const lotIds = new Set(lots.map((lot) => lot.id));\n  const currentJobs = (seed.processCurrentJobs ?? []).filter((job) => lotIds.has(job.wipLotId));\n  const latestStep = lots\n    .flatMap((lot) => lot.completedSteps.slice().reverse())\n    .sort((left, right) => right.end - left.end || right.recordedAt.localeCompare(left.recordedAt))[0];\n  const unique = <T extends string>(values: T[]): T[] => [...new Set(values)];\n\n  return {\n    lotIds: [...lotIds],\n    availableQuantity: lots.reduce((sum, lot) => sum + Math.max(0, lot.availableQuantity), 0),\n    deliveryReadyQuantity: lots\n      .filter((lot) => lot.stage === \"delivery-ready\" && lot.readyAt < todaySerial)\n      .reduce((sum, lot) => sum + Math.max(0, lot.availableQuantity), 0),\n    latestCompletedProcess: latestStep?.process ?? entry.process,\n    currentAssignments: currentJobs.map((job) => ({ process: job.process, resourceId: job.resourceId })),\n    currentProcesses: unique(currentJobs.map((job) => job.process)),\n    currentResourceIds: unique(currentJobs.map((job) => job.resourceId)),\n    nextProcesses: unique(lots.map((lot) => lot.nextProcess).filter((value): value is DownstreamProcess => Boolean(value))),\n  };\n}\n\nfunction inputDateSerial(value: string): number {\n  return value ? (Date.parse(`${value}T00:00:00Z`) - Date.UTC(1899, 11, 30)) / 86_400_000 : 0;\n}\n\nexport function productionArchiveEventDate(\n  entry: ProductionHistoryEntry,\n  status: ProductionInventoryStatus = entry.inventoryStatus,\n): string {\n  if (status === \"delivered\") {\n    if (entry.deliveredAtTime) return factoryDateInput(entry.deliveredAtTime);\n    if (entry.deliveredAt) return entry.deliveredAt.slice(0, 10);\n  }\n  if (status === \"scrapped\") {\n    if (entry.scrappedAt) return factoryDateInput(entry.scrappedAt);\n    if (entry.statusChangedAt) return factoryDateInput(entry.statusChangedAt);\n  }\n  if (status === \"voided\") {\n    if (entry.voidedAt) return factoryDateInput(entry.voidedAt);\n    if (entry.statusChangedAt) return factoryDateInput(entry.statusChangedAt);\n  }\n  if (entry.manualReceipt && entry.manualReceipt.productionDate === undefined) return \"\";\n  const date = new Date(Date.UTC(1899, 11, 30) + Math.floor(entry.completedAt) * 86_400_000);\n  return Number.isFinite(date.getTime()) ? date.toISOString().slice(0, 10) : \"\";\n}\n\nexport function productionArchiveEventSerial(\n  entry: ProductionHistoryEntry,\n  status: ProductionInventoryStatus = entry.inventoryStatus,\n): number {\n  return inputDateSerial(productionArchiveEventDate(entry, status));\n}\n\nexport function productionArchiveDateLabel(status: ProductionInventoryStatus): string {\n  return status === \"delivered\" ? \"Teslim tarihi\" : status === \"scrapped\" ? \"Iskarta tarihi\" : status === \"voided\" ? \"İptal tarihi\" : \"Tamamlanma\";\n}\n\n/** Prefer a record's own lots; split shipment records fall back to their source. */\nexport function productionHistoryLots(seed: Pick<PlanningSeed, \"wipLots\">, entry: ProductionHistoryEntry) {\n  const matching = (seed.wipLots ?? []).filter(lot => lot.product === entry.product && lot.workOrder === entry.workOrder);\n  if (entry.inventoryStatus === \"delivered\" && entry.wipAllocations) return matching.filter(lot => entry.wipAllocations!.some(item => item.lotId === lot.id));\n  const direct = matching.filter(lot => lot.sourceHistoryEntryId === entry.id);\n  return direct.length ? direct : matching.filter(lot => lot.sourceHistoryEntryId === entry.sourceEntryId);\n}\n\nexport function journeyArchiveEntryIds(seed: PlanningSeed, batchId: string, lotId?: string): string[] {\n  if (!lotId || batchId.startsWith(\"history:\")) return (seed.productionHistory ?? []).filter(entry => `history:${entry.id}` === batchId && entry.inventoryStatus === \"delivered\").map(entry => entry.id);\n  return (seed.productionHistory ?? []).filter(entry => entry.inventoryStatus === \"delivered\" && productionHistoryLots(seed, entry).some(lot => lot.id === lotId)).map(entry => entry.id);\n}\n\n/** Older splits inherited the turning operation. Only recognize the exact\n * generated loss reason, never a free-form mention of a process. */\nexport function recordedScrapProcess(entry: ProductionHistoryEntry): ProductionProcess | undefined {\n  if (entry.inventoryStatus !== \"scrapped\") return undefined;\n  if (entry.scrapProcess) return entry.scrapProcess;\n  const reason = entry.statusChangeReason ?? \"\";\n  if (reason === \"Sonraki proses ıskarta / tolerans farkı (CPM)\" || reason === \"Kayıtlı proses ıskartası (CPM)\") return undefined;\n  if (entry.splitKind === \"scrap\") {\n    const match = /^(Delme|Çapak alma|GKM) sırasında [\\d.]+ adet ıskarta\\.$/i.exec(reason);\n    if (match) {\n      const process = match[1].toLowerCase();\n      return process === \"delme\" ? \"drilling\" : process === \"gkm\" ? \"gkm\" : \"deburring\";\n    }\n  }\n  return entry.process;\n}\n\nexport function chargeScrapBreakdown(seed: PlanningSeed, workOrder: string, product: string) {\n  const totals = new Map<ProductionProcess | \"unknown\", number>();\n  if (!workOrder.trim()) return totals;\n  for (const row of seed.productionHistory ?? []) {\n    if (row.inventoryStatus !== \"scrapped\" || row.workOrder.trim() !== workOrder.trim() || row.product !== product) continue;\n    const process = recordedScrapProcess(row) ?? \"unknown\";\n    totals.set(process, (totals.get(process) ?? 0) + row.completedQuantity);\n  }\n  return totals;\n}\n\n// The weekly queue uses the anniversary in factory days, clamped at month end.\nfunction nextMonth(day: string) {\n  const d = new Date(day + \"T00:00:00Z\");\n  const end = new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth() + 2, 0));\n  end.setUTCDate(Math.min(d.getUTCDate(), end.getUTCDate()));\n  return end.toISOString().slice(0, 10);\n}\n\nexport type BalanceEvidence = {\n  area: string;\n  capturedAt: string;\n  workOrders: readonly (ReceiptOrder & { orderStatus?: number; stages?: readonly {\n    workCenterCode: string; goodQty?: number; scrapQty?: number; totalProducedQty?: number; lastRunAt?: string | null;\n  }[] })[];\n};\n\nexport type ClosedDifference = { shipped: number; good: number; ready: number; held: number;\n  process?: DownstreamProcess; threshold?: number };\n\n// A process tolerance closes only its own unexplained remainder. No delivery\n// or scrap is inferred. A changed count makes the difference visible again.\nfunction processDifferences(seed: PlanningSeed, lots: NonNullable<PlanningSeed[\"wipLots\"]>,\n  order: BalanceEvidence[\"workOrders\"][number], at: number): [string, ClosedDifference][] {\n  const onHold = lots.filter(l => l.stage === \"on-hold\");\n  if (!onHold.length || onHold.some(l => !l.cpmBalanceReview) || order.orderStatus === 99) return [];\n  const totalHeld = onHold.reduce((sum, l) => sum + l.availableQuantity, 0);\n  const firstSourceId = onHold[0].sourceHistoryEntryId;\n  const heldProcesses = onHold.map(l => l.heldNextProcess);\n  if (totalHeld <= 0 || totalHeld >= 200 || !firstSourceId ||\n      heldProcesses.some(p => !p || !cpmProcessCode(p)) ||\n      new Set(heldProcesses).size !== onHold.length ||\n      lots.some(l => l.sharedCharge || l.manualReceipt || l.cpmProvenance?.source === \"manual\" ||\n        l.sourceHistoryEntryId !== firstSourceId || activeLotInterruptions(seed, l).length) ||\n      seed.machines.some(m => m.currentJob.quantity > 0 && m.currentJob.workOrder?.trim() === onHold[0].workOrder.trim()) ||\n      seed.manualBatches?.some(b => b.workOrder?.trim() === onHold[0].workOrder.trim() &&\n        (b.locked || b.routeCommitted || b.status === \"planned\"))) return [];\n  const closed: [string, ClosedDifference][] = [];\n  for (const held of onHold) {\n    const process = held.heldNextProcess!;\n    if (!Number.isSafeInteger(held.availableQuantity) || held.availableQuantity <= 0 ||\n        !Number.isFinite(held.readyAt) || held.readyAt > at ||\n        seed.processCurrentJobs?.some(j => j.wipLotId === held.id) ||\n        lots.some(l => seed.processOperationOverrides?.some(o => o.batchId === l.id &&\n          (l === held || o.process === process || Boolean(o.parallelAllocations?.length))))) continue;\n    const [stage, duplicate] = order.stages?.filter(s => s.workCenterCode === cpmProcessCode(process)) ?? [];\n    const good = stage?.goodQty;\n    const scrap = stage?.scrapQty;\n    const input = held.completedSteps.at(-1)?.quantity;\n    const run = stage?.lastRunAt;\n    if (duplicate || !good || !input || scrap == null || scrap < 0 || !run || !Number.isFinite(Date.parse(run)) ||\n        factoryNowSerial(run) > at || ![input, good, scrap].every(Number.isSafeInteger) ||\n        (stage.totalProducedQty != null && stage.totalProducedQty !== good + scrap) ||\n        input !== good + scrap + held.availableQuantity) continue;\n    const threshold = process === \"gkm\" ? CPM_GKM_AUTO_COMPLETE_MIN_RATIO : CPM_DOWNSTREAM_AUTO_COMPLETE_MIN_RATIO;\n    if ((good + scrap) * 100 < input * Math.round(threshold * 100)) continue;\n    const children = seed.wipLots?.filter(l => l.parentLotId === held.id) ?? [];\n    if (children.length !== 1 || children[0].workOrder !== held.workOrder || children[0].product !== held.product ||\n        !children[0].completedSteps.some(s => s.process === process && s.quantity === good)) continue;\n    closed.push([held.id, { process, threshold, shipped: 0, good, ready: 0, held: held.availableQuantity }]);\n  }\n  return closed;\n}\n\n// A reversible display and delivery projection. Never consume stock or manufacture a receipt.\nexport function closedShipmentDifferences(seed: PlanningSeed, snapshot?: BalanceEvidence | null) {\n  const closed = new Map<string, ClosedDifference>();\n  if ((seed.productionArea ?? \"torna\") !== \"torna\" || snapshot?.area !== \"torna\" ||\n      !Number.isFinite(Date.parse(snapshot.capturedAt))) return closed;\n  const at = factoryNowSerial(snapshot.capturedAt);\n  const conflicts = conflictingReceiptKeys(snapshot.workOrders);\n  const orders = new Map(snapshot.workOrders.map(o => [receiptKey(o.uretimNo, o.product), o]));\n  const groups = new Map<string, NonNullable<PlanningSeed[\"wipLots\"]>>();\n  for (const lot of seed.wipLots ?? []) {\n    if (!lot.workOrder?.trim() || lot.availableQuantity === 0 || [\"delivered\", \"scrapped\"].includes(lot.stage)) continue;\n    const key = receiptKey(lot.workOrder, lot.product);\n    const group = groups.get(key) ?? [];\n    group.push(lot);\n    groups.set(key, group);\n  }\n  for (const [key, lots] of groups) {\n    const order = orders.get(key);\n    if (!order || conflicts.has(key)) continue;\n    for (const [id, diff] of processDifferences(seed, lots, order, at)) closed.set(id, diff);\n    const stages = order.stages?.filter(s => s.workCenterCode === \"290\");\n    const good = stages?.length === 1 ? stages[0].goodQty : undefined;\n    if (!good || !Number.isSafeInteger(good) || good <= 0) continue;\n    const proof = warehouse145hEvidence(order, snapshot.capturedAt);\n    if (proof.status !== \"confirmed\" || !proof.quantity) continue;\n    const shares = proof.lines.map(doc => packageShare(seed, doc));\n    if (shares.some(q => q == null)) continue;\n    const shipped = shares.reduce<number>((sum, q) => sum + q!, 0);\n    if (!shipped || shipped > good || shipped * 100 < good * 95) continue;\n    const wo = order.uretimNo.trim();\n    if (seed.machines.some(m => m.currentJob.quantity > 0 && m.currentJob.workOrder?.trim() === wo) ||\n        seed.manualBatches?.some(b => b.workOrder?.trim() === wo && (b.status === \"planned\" || b.locked || b.routeCommitted))) continue;\n    if (lots.some(lot => !Number.isSafeInteger(lot.availableQuantity) || lot.availableQuantity <= 0 ||\n        lot.sharedCharge || !Number.isFinite(lot.readyAt) || lot.readyAt > at ||\n        activeLotInterruptions(seed, lot).length || seed.processCurrentJobs?.some(j => j.wipLotId === lot.id) ||\n        seed.processOperationOverrides?.some(o => o.batchId === lot.id) ||\n        !(lot.stage === \"delivery-ready\" || (lot.stage === \"on-hold\" && lot.cpmBalanceReview)))) continue;\n    // One production record can split into a ready lot and a CPM review lot.\n    // Independent lots and duplicate ready balances still need manual reconciliation.\n    if (lots.length > 1 && (!lots[0].sourceHistoryEntryId ||\n        lots.some(l => l.sourceHistoryEntryId !== lots[0].sourceHistoryEntryId) ||\n        new Set(lots.map(l => l.stage)).size !== lots.length)) continue;\n    const ready = lots.find(l => l.stage === \"delivery-ready\")?.availableQuantity ?? 0;\n    const held = lots.find(l => l.stage === \"on-hold\")?.availableQuantity ?? 0;\n    if (ready + held >= 200) continue;\n    const difference = { shipped, good, ready, held };\n    for (const lot of lots) closed.set(lot.id, difference);\n  }\n  return closed;\n}\n\nexport function smallChargeBalances(seed: PlanningSeed, reviewAt?: number, closed?: ReadonlyMap<string, ClosedDifference>) {\n  const groups = new Map<string, { workOrder: string; product: string; quantity: number;\n    lastUpdate: string; waitingSince: string; fromGkm: boolean; missingDate: boolean; latestEnd: number; process?: ProductionProcess; active: boolean; lotIds: string[]; protected: boolean }>();\n  const current = new Set(seed.machines.filter(m => m.currentJob.quantity > 0).map(m => m.currentJob.workOrder?.trim()));\n  const overrides = new Set((seed.processOperationOverrides ?? []).map(o => o.batchId));\n  const locked = new Set((seed.manualBatches ?? []).filter(b => b.locked || b.routeCommitted).map(b => b.workOrder?.trim()));\n  const active = new Set((seed.processCurrentJobs ?? []).map(job => job.wipLotId));\n  for (const lot of seed.wipLots ?? []) {\n    const workOrder = lot.workOrder.trim();\n    if (closed?.has(lot.id) || !workOrder || lot.availableQuantity <= 0 || lot.stage === \"delivered\" || lot.stage === \"scrapped\") continue;\n    const key = JSON.stringify([workOrder, lot.product.trim().toUpperCase()]);\n    const row = groups.get(key) ?? { workOrder, product: lot.product, quantity: 0, lastUpdate: \"\", waitingSince: \"\", fromGkm: false, missingDate: false, latestEnd: 0, active: false, lotIds: [] as string[], protected: false };\n    row.lotIds.push(lot.id);\n    row.active ||= current.has(workOrder) || lot.stage === \"on-hold\" || lot.stage === \"unclassified\";\n    row.protected ||= !!lot.sharedCharge || locked.has(workOrder) || overrides.has(lot.id)\n      || !Number.isFinite(lot.readyAt) || lot.readyAt > (reviewAt ?? Infinity)\n      || activeLotInterruptions(seed, lot).length > 0;\n    row.quantity += lot.availableQuantity;\n    row.active ||= active.has(lot.id);\n    if (!row.lastUpdate || Date.parse(lot.updatedAt) > Date.parse(row.lastUpdate)) row.lastUpdate = lot.updatedAt;\n    let gkmEnd = 0;\n    for (const step of lot.completedSteps) {\n      if (step.end > row.latestEnd) {\n        row.latestEnd = step.end;\n        row.process = step.process;\n      }\n      if (reviewAt !== undefined && step.process === \"gkm\" && Number.isFinite(step.end) && step.end > gkmEnd) {\n        gkmEnd = step.end;\n      }\n    }\n    // The recorded GKM end uses factory wall time. An import can arrive months later.\n    const since = gkmEnd > 0 && gkmEnd < 2958466\n      ? new Date(Date.UTC(1899, 11, 30) + Math.floor(gkmEnd) * 86400000).toISOString().slice(0, 10)\n      : Number.isFinite(Date.parse(lot.updatedAt)) ? factoryDateInput(lot.updatedAt) : \"\";\n    if (!since) row.missingDate = true;\n    if (since > row.waitingSince) {\n      row.waitingSince = since;\n      row.fromGkm = gkmEnd > 0 && gkmEnd < 2958466;\n    }\n    groups.set(key, row);\n  }\n  const today = reviewAt === undefined ? \"\" : new Date(Date.UTC(1899,11,30) + Math.floor(reviewAt) * 86400000).toISOString().slice(0,10);\n  return [...groups.values()].map(row => {\n    const last = row.missingDate ? \"\" : row.waitingSince;\n    const dormant = !!today && !!last && nextMonth(last) <= today && row.latestEnd <= (reviewAt ?? Infinity);\n    return { ...row, dormant, protected: row.protected || !last || row.lotIds.length !== 1 };\n  }).filter(row => reviewAt === undefined ? row.quantity < 200 : !row.active && (row.quantity < 200 || row.dormant))\n    .sort((a, b) => a.quantity - b.quantity || a.workOrder.localeCompare(b.workOrder));\n}\n"
     },
     "frontend/lib/production-area.ts": {
       "sha256": "90292f80af123cf06b9fa515f522f2d0109f9594e1441d415616e507f6d645dd",

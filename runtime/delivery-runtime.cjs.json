@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "runtimeSha256": "56bfe608481b7b1bf4b9cf16120e41f0179ca7ebe94e9af1c758d7ecd51bad74",
+  "runtimeSha256": "63d3cf18f4f44ec840384f384ac7d1eca599743fb54d46052e48807dab678ff0",
   "sources": {
     "data/process-master-data.json": "95e98d0e9260159edfd766c9c89ab503dbcd1293bc446e705b10541e5819b748",
     "data/product-setup-families.json": "2858ad1877ec937bc3d75f99e7eecc48494211665dbb4810d9ae8efb69fb155b",
@@ -34,7 +34,7 @@
     "lib/process-route-state.ts": "f83e9998afd21987920a3c74c2f3d268ba4a246fd8aead509ab4083868b69119",
     "lib/process-stock.ts": "defd168f0fd8dd8f356b3a806ea875c1ff58d2b8f4d11ff48b8a055c8e48302a",
     "lib/process-waits.ts": "07f9d63612051bbabe38c1b52ac00f20c69a102ae28e58c534c90d6047667876",
-    "lib/production-archive.ts": "8ec040284e9adc05bec99ed6d2e4e527ad9fad8ee484899c50dd190c70d7de71",
+    "lib/production-archive.ts": "37c3f664a04b2d5c1afe5ea5caa7b9bb1f6a44acf00f30fbcc7d6d2bbedcaa06",
     "lib/production-interruptions.ts": "5db3c5c2bd1f22f6c54bc3b90ccde83e5f7fa9666c9b07d8eeb6a63865e62f64",
     "lib/setup-families.ts": "6d2c693a5c5b1fa71d240952aafcb287184383ee7a7f6cf7b12c47758605e0a5",
     "lib/shared-charge.ts": "e369b799ed68f51e92da4081473440c9f3431d73b90c8959416828b72fb1a3c6",
