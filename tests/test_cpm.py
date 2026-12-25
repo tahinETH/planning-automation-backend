@@ -932,10 +932,17 @@ def test_cycle_history_is_scoped_and_outlives_rotated_snapshots(cpm_env, monkeyp
     headers = _auth_headers(role="admin")
     info = client.get(url, headers=headers).json()
     assert info["recent"] == ["R902745121"]
+    assert info["product"] == "R902745121"
+    assert len(info["rows"]) == 6
+    assert [r["seconds"] for r in info["changes"]] == [16, 13, 15, 14]
+    assert [r["previous"] for r in info["changes"]] == [13, 15, 14, 13]
     detail = client.get(url + "?product=R902745121", headers=headers).json()
     assert [r["seconds"] for r in detail["rows"] if r["machine"] == "358"] == [13, 14, 15, 13, 16]
     assert len(detail["rows"]) == 6
-    assert store.cycle_history(load_config(), "cubuk-filtre", "")["products"] == []
+    empty = store.cycle_history(load_config(), "cubuk-filtre", "")
+    assert empty["products"] == []
+    assert empty["product"] == ""
+    assert empty["changes"] == []
 
 
 def test_cycle_history_imports_retained_samples_once_and_limits_distinct_products(cpm_env):

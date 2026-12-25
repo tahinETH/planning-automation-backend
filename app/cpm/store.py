@@ -316,11 +316,26 @@ def cycle_history(config: CpmConfig, area: str, product: str) -> dict[str, Any]:
         recent = [r[0] for r in conn.execute(
             """SELECT product FROM cpm_cycle_history WHERE area=? AND previous IS NOT NULL
                GROUP BY product ORDER BY MAX(observed) DESC, product LIMIT 20""", (area,))]
+        selected = product if product else (recent[0] if recent else (products[0] if products else ""))
         rows = conn.execute(
             """SELECT machine,name,center,version,observed,last_seen,seconds,previous FROM cpm_cycle_history
-               WHERE area=? AND product=? ORDER BY observed, machine, center, version""", (area, product),
-        ).fetchall() if product else []
-        return {"area": area, "products": products, "recent": recent, "rows": [dict(r) for r in rows]}
+               WHERE area=? AND product=? ORDER BY observed, machine, center, version""", (area, selected),
+        ).fetchall() if selected else []
+        changes = conn.execute(
+            """SELECT product,machine,name,center,version,observed,last_seen,seconds,previous
+               FROM cpm_cycle_history
+               WHERE area=? AND previous IS NOT NULL
+               ORDER BY observed DESC, product, machine, center, version
+               LIMIT 200""", (area,),
+        ).fetchall()
+        return {
+            "area": area,
+            "product": selected,
+            "products": products,
+            "recent": recent,
+            "rows": [dict(r) for r in rows],
+            "changes": [dict(r) for r in changes],
+        }
 
 
 def ingest_snapshot(config: CpmConfig, payload: CpmPistonSnapshotPayload) -> dict[str, Any]:

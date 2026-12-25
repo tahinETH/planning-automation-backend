@@ -1,5 +1,15 @@
 [
   {
+    "id": "2026-12-25-necati-inceleme-iyilestirmeleri",
+    "title": "Parametre pasif etme, çevrim değişimleri ve teslimat takibi",
+    "created_at": "2026-12-25T17:15:00Z",
+    "bullets": [
+      "Parametreler’de kuyrukta işi olan tezgahı Pasif yaparken etkilenen işler penceresi doğrudan açılır; Escape yalnız onay penceresini kapatır. Kişisel taslakta yayınlanmamış değişiklik varken Ortak plana dönmeden önce onay istenir.",
+      "Raporlar → Çevrim süreleri ekranı proses bazlı geniş karşılaştırma, tip arama, Tüm tezgahlar dönüş düğmesi ve süresi artanları süzen Değişim geçmişi sekmesi ile tek istekte açılır.",
+      "Teslimat Planı tablosuna tip arama ve Eksiler filtresi, müşteri dosyası yüklüyken yeşil/kırmızı Kümülatif bakiye sekmesi eklendi. Genel Bakış’ta Piston ve Çubuk Filtre için Teslimat takibi görünümü açılır."
+    ]
+  },
+  {
     "id": "2026-12-25-teslimat-plani-145h-gerceklesen",
     "title": "Teslimat Planı’nda doğrulanmış sevk evrakları",
     "created_at": "2026-12-25T14:35:00Z",
