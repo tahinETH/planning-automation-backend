@@ -3487,6 +3487,24 @@ function deliveryPlanRangeWeekCount(range) {
   if (weekCount > MAX_DELIVERY_PLAN_WEEKS) throw new Error(`Teslimat plan\u0131 en fazla ${MAX_DELIVERY_PLAN_WEEKS} takvim haftas\u0131n\u0131 kapsayabilir.`);
   return weekCount;
 }
+function deliveryActuals(seed, start, end) {
+  const dailyDemand = seed.dailyCustomerDemand ?? seed.monthlyCustomerDemand;
+  const cutoff = isoDateToSerial(seed.customerDemand?.snapshotDate ?? "");
+  const seenDeliveries = /* @__PURE__ */ new Set();
+  return (seed.productionHistory ?? []).flatMap((entry) => {
+    if (entry.inventoryStatus !== "delivered" || entry.completedQuantity <= 0) return [];
+    if (seenDeliveries.has(entry.id)) return [];
+    seenDeliveries.add(entry.id);
+    const timestamp = effectiveDeliveryTimestamp(entry);
+    const deliveredAt = timestamp ? isoDateToSerial(factoryDateInput(timestamp)) : Number.NaN;
+    if (!Number.isFinite(deliveredAt) || deliveredAt < start || deliveredAt >= end + 1) return [];
+    return [{ id: entry.id, product: entry.product.trim().toUpperCase(), quantity: Math.max(0, Math.trunc(entry.completedQuantity)), deliveredAt, beforeSnapshot: dailyDemand ? deliveryAtOrBeforeCutoff(timestamp, seed.orderImport?.shipmentsThrough ?? "") : deliveredAt < cutoff }];
+  });
+}
+function customerWeekQuantity(item, weekId) {
+  const point = item.weeklyDemands.find((week) => week.weekId === weekId);
+  return point && Number.isFinite(point.balance) ? Math.max(0, Math.trunc(-point.balance)) : null;
+}
 function buildDeliveryPlanPayload(seed, result, range = deliveryPlanDefaultRange(), today = factoryDateInput(), readiness, granularity) {
   const start = isoDateToSerial(range.startDate);
   const end = isoDateToSerial(range.endDate);
@@ -3508,16 +3526,7 @@ function buildDeliveryPlanPayload(seed, result, range = deliveryPlanDefaultRange
     carryoverByProduct.set(product, (carryoverByProduct.get(product) ?? 0) + filterSupplyGoodPieces(seed, lot.product, Math.max(0, Math.trunc(lot.availableQuantity) - (byLot.get(lot.id) ?? 0)), lot.stage === "delivery-ready"));
   }
   const completions = (readiness?.events ?? scheduledCompletionEvents(seed, result)).filter((completion) => completion.readyAt >= start && completion.readyAt < end + 1);
-  const seenDeliveries = /* @__PURE__ */ new Set();
-  const delivered = (seed.productionHistory ?? []).flatMap((entry) => {
-    if (entry.inventoryStatus !== "delivered" || entry.completedQuantity <= 0) return [];
-    if (seenDeliveries.has(entry.id)) return [];
-    seenDeliveries.add(entry.id);
-    const timestamp = effectiveDeliveryTimestamp(entry);
-    const deliveredAt = timestamp ? isoDateToSerial(factoryDateInput(timestamp)) : Number.NaN;
-    if (!Number.isFinite(deliveredAt) || deliveredAt < start || deliveredAt >= end + 1) return [];
-    return [{ id: entry.id, product: entry.product.trim().toUpperCase(), quantity: Math.max(0, Math.trunc(entry.completedQuantity)), deliveredAt, beforeSnapshot: dailyDemand ? deliveryAtOrBeforeCutoff(timestamp, seed.orderImport?.shipmentsThrough ?? "") : deliveredAt < cutoff }];
-  });
+  const delivered = deliveryActuals(seed, start, end);
   const weekColumns = () => calendarWeeks.flatMap((calendarWeek) => {
     const week = { ...calendarWeek, span: 7 };
     const columns = [];
@@ -3602,9 +3611,8 @@ Plan`, kind: "plan" });
     if (!selectedWeek) throw new Error("Se\xE7ilen biti\u015F haftas\u0131 m\xFC\u015Fteri dosyas\u0131nda yok. Dosyadaki haftalardan birini se\xE7in veya g\xFCncel dosyay\u0131 y\xFCkleyin.");
     for (const item of customerDemand.products) {
       const product = item.product.trim().toUpperCase();
-      const point = item.weeklyDemands.find((week) => week.weekId === selectedWeek.id);
-      if (!point || !Number.isFinite(point.balance)) throw new Error(`${product} i\xE7in se\xE7ilen haftan\u0131n m\xFC\u015Fteri ihtiyac\u0131 bulunamad\u0131.`);
-      const quantity2 = Math.max(0, Math.trunc(-point.balance));
+      const quantity2 = customerWeekQuantity(item, selectedWeek.id);
+      if (quantity2 === null) throw new Error(`${product} i\xE7in se\xE7ilen haftan\u0131n m\xFC\u015Fteri ihtiyac\u0131 bulunamad\u0131.`);
       if (quantity2 > 0) orderQuantityByProduct.set(product, quantity2);
       familyByProduct2.set(product, item.family.trim().toUpperCase());
     }
