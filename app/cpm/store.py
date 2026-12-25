@@ -9,6 +9,7 @@ from datetime import datetime, timedelta, timezone
 import hashlib
 import json
 import os
+import re
 import sqlite3
 from typing import Any, Iterator
 import uuid
@@ -941,3 +942,69 @@ def get_latest_snapshot(config: CpmConfig, area: str) -> dict[str, Any]:
     payload["ingestedAt"] = row["ingested_at"]
     payload["contentSha256"] = row["content_sha256"]
     return {"status": status, "snapshot": payload}
+
+
+def turning_switch_evidence(config: CpmConfig, seed: dict[str, Any], snapshot: dict[str, Any]) -> list[dict[str, Any]]:
+    """Read the applied automatic switch and its predecessor. No guessed baseline."""
+    history = {h.get("id"): h for h in (seed.get("productionHistory") or [])}
+    candidates = []
+    for item in seed.get("productionInterruptions") or []:
+        if (item.get("kind") != "interruption" or item.get("process") != "turning"
+                or not item.get("resumedAt") or item.get("completedAt") or item.get("cpmReversalAt") or not item.get("producedQuantity")):
+            continue
+        pid, order = item["id"], item.get("workOrder")
+        row = history.get("history-" + pid)
+        if not row or row.get("sourceBatchId") != "output-" + pid or row.get("workOrder") != order:
+            continue
+        other = item.get("cpmSwitchTo")
+        if not other:
+            # Older automatic events recorded the destination only in this template.
+            match = re.fullmatch(r"CPM’de (320-\d+) \([^)]+\) başladığı için (320-\d+) \(%[0-9.,]+\) otomatik yarım bırakıldı",
+                                 item.get("reason") or "")
+            if not match or match[2] != order:
+                continue
+            other = match[1]
+        if (other != order and row.get("archivedAt") and any(
+                (machine.get("currentJob") or {}).get("interruptionId") == pid
+                for machine in seed.get("machines", []))):
+            candidates.append((pid, order, other, row["archivedAt"]))
+    if not candidates:
+        return []
+    result = []
+    with open_store(config) as conn:
+        for pid, order, other, at in candidates[-17:]:
+            # The command must have been committed by automatic sync. A manual
+            # interruption with the same text must never supply its own proof.
+            switches = conn.execute(
+                """SELECT s.id,s.captured_at,s.collector_id,s.company FROM cpm_sync_runs r
+                   JOIN cpm_snapshots s ON s.id=r.snapshot_id AND s.area=r.area
+                   WHERE r.area='torna' AND r.status='applied'
+                     AND julianday(r.result_world_revision) BETWEEN julianday(?) AND julianday(?,'+60 seconds')
+                     AND julianday(s.captured_at) <= julianday(?)
+                     AND EXISTS (SELECT 1 FROM json_each(r.applied_steps_json) WHERE value='turning-lifecycle')
+                   LIMIT 2""", (at, at, at)).fetchall()
+            if len(switches) != 1:
+                continue
+            switch = switches[0]
+            if switch["company"] != snapshot.get("company") or switch["collector_id"] != snapshot.get("collectorId"):
+                continue
+            prior = conn.execute(
+                """SELECT id,captured_at,collector_id,company FROM cpm_snapshots
+                   WHERE area='torna' AND julianday(captured_at) <= julianday(?)
+                   ORDER BY julianday(captured_at) DESC, rowid DESC LIMIT 3""", (switch["captured_at"],)).fetchall()
+            if (len(prior) < 2 or prior[0]["id"] != switch["id"]
+                    or len({r["captured_at"] for r in prior}) != len(prior)
+                    or prior[1]["company"] != switch["company"] or prior[1]["collector_id"] != switch["collector_id"]):
+                continue
+            frames = []
+            for frame in [prior[1], switch]:
+                raw = conn.execute("SELECT payload_json FROM cpm_snapshots WHERE id=?", (frame["id"],)).fetchone()
+                if raw is None:
+                    break
+                orders = [w for w in json.loads(raw[0])["workOrders"] if w.get("uretimNo") in (order, other)]
+                if len(orders) != 2 or {w["uretimNo"] for w in orders} != {order, other}:
+                    break
+                frames.append({"capturedAt": frame["captured_at"], "workOrders": orders})
+            if len(frames) == 2:
+                result.append({"pauseId": pid, "other": other, "before": frames[0], "during": frames[1]})
+    return result

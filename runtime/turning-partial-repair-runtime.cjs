@@ -646,7 +646,7 @@ function activeLotInterruptions(seed, lot) {
   return (seed.productionInterruptions ?? []).filter((item) => isProductionInterruption(item) && !item.completedAt && lot?.interruptionIds?.includes(item.id));
 }
 function isProductionInterruption(item) {
-  return item.producedQuantity !== 0 && item.kind !== "partial-completion";
+  return !item.cpmReversalAt && item.producedQuantity !== 0 && item.kind !== "partial-completion";
 }
 function isProtectedProductionRemainder(item) {
   return item.producedQuantity !== 0;

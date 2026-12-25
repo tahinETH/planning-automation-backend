@@ -26,6 +26,16 @@
     ]
   },
   {
+    "id": "2026-12-24-piston-proses-gecmisi",
+    "title": "Piston üretim geçmişi ve iş emri düzeltmeleri",
+    "created_at": "2026-12-24T15:59:33Z",
+    "bullets": [
+      "Bölünen iş emirlerinde Üretim geçmişi ve Şarj Yolculuğu, CPM’de doğrulanan son toplamı gösterir. Stok kontrolü gerekli uyarısı varsa stok ve sevk adetlerini karşılaştırın. Kayıtlı stok korunur.",
+      "CPM aynı tezgahta yanlış iş emrinin geri alındığını doğrularsa sonraki prosesler yeniden planlanabilir. Kanıt eksikse iş beklemede kalır.",
+      "Şarj Yolculuğu arşivinde sevkin hangi parçadan yapıldığı belirsizse kayıtlı işlemleri parça bazında görebilirsiniz."
+    ]
+  },
+  {
     "id": "2026-12-24-teslimat-plani-blokeli-isler",
     "title": "Blokeli işleri silmeden teslimat planını indirin",
     "created_at": "2026-12-24T10:19:58Z",

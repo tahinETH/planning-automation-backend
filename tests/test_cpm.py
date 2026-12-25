@@ -956,3 +956,40 @@ def test_cycle_history_imports_retained_samples_once_and_limits_distinct_product
     assert result == store.cycle_history(config, "torna", "PART01")
     assert len(set(result["recent"])) == 20
     assert [r["seconds"] for r in result["rows"]] == [1, 2, 3]
+
+
+def test_piston_switch_requires_retained_baseline_and_applied_lifecycle(cpm_env):
+    from app.cpm.config import load_config
+    from app.cpm.store import open_store, turning_switch_evidence
+
+    config = load_config()
+    latest = {"company": "17", "collectorId": "lan"}
+    seed = {
+        "machines": [{"currentJob": {"interruptionId": "pause-A"}}],
+        "productionInterruptions": [{"resumedAt": 45580, "id": "pause-A", "kind": "interruption", "process": "turning",
+                                     "workOrder": "320-A", "cpmSwitchTo": "320-B", "producedQuantity": 113}],
+        "productionHistory": [{"id": "history-pause-A", "sourceBatchId": "output-pause-A",
+                               "workOrder": "320-A", "archivedAt": "2026-11-26T06:11:11Z"}],
+    }
+    with open_store(config) as conn:
+        for i, at in enumerate(["08:54", "09:11"]):
+            time = "2026-11-26T" + at + ":00+03:00"
+            payload = {"capturedAt": time, "workOrders": [
+                {"uretimNo": "320-A"}, {"uretimNo": "320-B"}, {"uretimNo": "320-C"}]}
+            conn.execute("INSERT INTO cpm_snapshots VALUES (?, 'torna', '17', 'lan', 'scheduled', NULL, ?, ?, ?, ?, '{}', ?)",
+                         (str(i), time, time, time, str(i), json.dumps(payload)))
+        conn.execute("""INSERT INTO cpm_sync_runs
+            (id,area,snapshot_id,result_world_revision,status,applied_steps_json,synced_at)
+            VALUES ('proof','torna','1','2026-11-26T06:11:13Z','applied','["turning-lifecycle"]','2026-11-26T06:11:14Z')""")
+    assert not turning_switch_evidence(config, seed, {**latest, "collectorId": "different"})
+    proof, = turning_switch_evidence(config, seed, latest)
+    assert proof["pauseId"] == "pause-A"
+    assert [w["uretimNo"] for w in proof["before"]["workOrders"]] == ["320-A", "320-B"]
+    assert proof["during"]["capturedAt"].startswith("2026-11-26T09:11")
+    with open_store(config) as conn:
+        conn.execute("UPDATE cpm_sync_runs SET status='noop'")
+    assert turning_switch_evidence(config, seed, latest) == []
+    with open_store(config) as conn:
+        conn.execute("UPDATE cpm_sync_runs SET status='applied'")
+        conn.execute("DELETE FROM cpm_snapshots WHERE id='0'")
+    assert turning_switch_evidence(config, seed, latest) == []

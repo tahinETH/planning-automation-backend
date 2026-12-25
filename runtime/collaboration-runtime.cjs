@@ -4788,7 +4788,7 @@ function activeLotInterruptions(seed, lot) {
   return (seed.productionInterruptions ?? []).filter((item) => isProductionInterruption(item) && !item.completedAt && lot?.interruptionIds?.includes(item.id));
 }
 function isProductionInterruption(item) {
-  return item.producedQuantity !== 0 && item.kind !== "partial-completion";
+  return !item.cpmReversalAt && item.producedQuantity !== 0 && item.kind !== "partial-completion";
 }
 function isProtectedProductionRemainder(item) {
   return item.producedQuantity !== 0;
@@ -17197,6 +17197,7 @@ function applyCpmTurningLifecycle(seed, result, actions, nowSerial = factoryNowS
           workOrder: cj.workOrder,
           producedQuantity: deltaGoodQty,
           remainingQuantity: remainderQty,
+          cpmSwitchTo: nextWoCode,
           reason: action.reason.trim() || `CPM\u2019de ${nextWoCode} ba\u015Flad\u0131\u011F\u0131 i\xE7in yar\u0131m kald\u0131`,
           occurredAt: switchAt
         };
@@ -17737,6 +17738,41 @@ function applyCpmTurningLifecycle(seed, result, actions, nowSerial = factoryNowS
     result: nextResult,
     appliedCount
   };
+}
+function reconcileCpmReversedSwitch(seed, snapshot, proofs, now) {
+  if (!proofs?.length || snapshot.area !== "torna" || (seed.productionArea ?? "torna") !== "torna" || !Number.isFinite(Date.parse(snapshot.capturedAt)) || !Number.isFinite(now)) return null;
+  const captured = factoryNowSerial(snapshot.capturedAt);
+  if (captured > now) return null;
+  let updated;
+  for (const proof of proofs) {
+    const pause = seed.productionInterruptions?.find((p) => p.id === proof.pauseId);
+    if (!pause || pause.kind !== "interruption" || pause.process !== "turning" || pause.completedAt || pause.cpmReversalAt || !pause.resumedAt || pause.producedQuantity <= 0 || pause.remainingQuantity <= 0 || pause.resumedAt <= pause.occurredAt || pause.resumedAt > captured || pause.workOrder === proof.other || proofs.filter((p) => p.pauseId === pause.id).length !== 1) continue;
+    if (pause.cpmSwitchTo ? pause.cpmSwitchTo !== proof.other : !pause.reason.startsWith("CPM\u2019de " + proof.other + " (") || !pause.reason.endsWith("otomatik yar\u0131m b\u0131rak\u0131ld\u0131")) continue;
+    const machine = seed.machines.find((m) => m.id === pause.resourceId);
+    const job = machine?.currentJob;
+    if (!machine || !job || job.sharedCharge || job.batchId !== pause.chargeId || job.interruptionId !== pause.id || job.workOrder !== pause.workOrder || job.product !== pause.product || job.quantity !== pause.remainingQuantity || job.cpmProvenance?.source !== "cpm-auto" || !job.remainingQuantity || job.remainingQuantity >= job.quantity || seed.machines.some((m) => m !== machine && m.currentJob.quantity && m.currentJob.workOrder === pause.workOrder) || seed.productionInterruptions?.some((p) => p !== pause && p.chargeId === pause.chargeId && !p.completedAt && isProductionInterruption(p))) continue;
+    const lots = seed.wipLots?.filter((l) => l.interruptionIds?.includes(pause.id)) ?? [];
+    const [lot] = lots;
+    if (lots.length !== 1 || lot.sourceHistoryEntryId !== "history-" + pause.id || lot.product !== pause.product || lot.workOrder !== pause.workOrder || lot.sharedCharge || lot.manualReceipt || lot.cpmProvenance?.source === "manual" || lot.stage === "on-hold" || lot.stage === "unclassified" || lot.completedSteps.length !== 1 || lot.completedSteps[0].process !== "turning" || lot.availableQuantity !== pause.producedQuantity || seed.processOperationOverrides?.some((o) => o.batchId === lot.id || o.batchId === pause.chargeId) || seed.processCurrentJobs?.some((j) => j.wipLotId === lot.id)) continue;
+    const tokens = collectMachineMatchTokens(seed, snapshot, machine);
+    const read = (frame, workOrder) => {
+      const orders = frame.workOrders.filter((w) => w.uretimNo.trim() === workOrder);
+      const [wo] = orders;
+      if (orders.length !== 1 || wo.orderStatus === 99 || wo.turningMachineOutputs?.length !== 1 || !machineMatchesCpmWorkOrderWithTokens(wo, machine.id, machine.name, tokens)) return;
+      const [output] = wo.turningMachineOutputs;
+      const { turningGoodQty: good, turningScrapQty: scrap, turningLastRunAt: run } = wo;
+      if (!output.machineCode || output.machineCode !== wo.turningMachineCode || !run || output.lastRunAt !== run || !Number.isSafeInteger(output.runCount) || output.runCount < 1 || !Number.isSafeInteger(good) || good == null || good < 0 || !Number.isSafeInteger(scrap) || scrap == null || scrap < 0 || good + scrap !== wo.turningTotalProducedQty || output.totalProducedQty !== good + scrap || !(Date.parse(run) <= Date.parse(frame.capturedAt))) return;
+      return { product: wo.product, machine: output.machineCode, good, scrap, run, runs: output.runCount };
+    };
+    const frames = [proof.before, proof.during, snapshot];
+    const [a, b, c] = frames.map((frame) => read(frame, pause.workOrder));
+    const [x, y, z] = frames.map((frame) => read(frame, proof.other));
+    if (!a || !b || !c || !x || !y || !z || !(Date.parse(proof.before.capturedAt) < Date.parse(proof.during.capturedAt) && Date.parse(proof.during.capturedAt) < Date.parse(snapshot.capturedAt)) || [a, b, c, x, y, z].some((r) => r.machine !== a.machine) || a.product !== pause.product || c.product !== a.product || y.product !== x.product || JSON.stringify(a) !== JSON.stringify(b) || JSON.stringify(x) !== JSON.stringify(z) || !(Date.parse(x.run) < Date.parse(a.run) && Date.parse(a.run) < Date.parse(y.run) && Date.parse(y.run) < Date.parse(c.run)) || factoryNowSerial(y.run) !== pause.occurredAt || y.good <= x.good || y.scrap < x.scrap || y.runs <= x.runs || c.good - a.good < y.good - x.good || c.scrap - a.scrap < y.scrap - x.scrap || c.runs - a.runs < y.runs - x.runs || a.good !== pause.producedQuantity || c.good + job.remainingQuantity !== pause.producedQuantity + pause.remainingQuantity) continue;
+    updated ??= structuredClone(seed);
+    updated.productionInterruptions.find((p) => p.id === pause.id).cpmReversalAt = captured;
+    updated.planNeedsRecalculation = true;
+  }
+  return updated ?? null;
 }
 
 // lib/cpm-downstream-machine-sync.ts
@@ -23529,6 +23565,15 @@ try {
             const lifecycle = detectCpmTurningLifecycle(curSeed, curResult, snapshot, nowSerial, { pilotScope });
             if (lifecycle.length > 0) actions.syncCpmTurningLifecycle(lifecycle);
           });
+        }
+      }
+      if (request.latestCpmSnapshot === true && area === "torna" && pilotScope.turningMachineIdsByArea.torna === null) {
+        const corrected = reconcileCpmReversedSwitch(workingSeed, snapshot, request.turningSwitchEvidence, nowSerial);
+        if (corrected) {
+          assertTurningIdentityTransition(workingSeed, corrected);
+          workingSeed = corrected;
+          requiresRecalc = true;
+          appliedSteps.push("turning-switch-reversed");
         }
       }
       if (isCpmDownstreamMachineSyncEnabled(area, pilotScope)) {
