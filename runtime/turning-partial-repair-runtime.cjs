@@ -1233,7 +1233,7 @@ function filterHistoryGoodPieces(seed, entry) {
 }
 
 // lib/delivery-readiness.ts
-function datedEvents(seed, result, processPlan) {
+function datedEvents(seed, result, processPlan, snapshot) {
   const representedBatchIds = /* @__PURE__ */ new Set([
     ...processPlan.jobs.filter((job) => job.source === "turning-plan" && Boolean(seed.processMasterData)).map((job) => job.batchId),
     ...(seed.wipLots ?? []).map((lot) => lot.sourceBatchId).filter(Boolean)
@@ -1246,11 +1246,11 @@ function datedEvents(seed, result, processPlan) {
   }).filter((job) => job.quantity > 0 && job.deliveryReadyAt > 0 && (Boolean(processMasterDataForProduct(seed.processMasterData, job.product)?.route) || job.operations.some((operation) => operation.process === "gkm") || (seed.wipLots ?? []).some((lot) => lot.id === job.wipLotId && lot.stage === "delivery-ready"))).map((job) => ({ id: `route:${job.batchId}`, product: job.product.toUpperCase(), quantity: filterQuantities?.get(job.source === "wip" ? `wip:${job.wipLotId}` : job.source === "current-turning" ? `current:${job.turningMachineId}` : `batch:${job.batchId}`) ?? filterSupplyGoodPieces(seed, job.product, job.quantity, Boolean(seed.wipLots?.find((lot) => lot.id === job.wipLotId && lot.stage === "delivery-ready"))), readyAt: job.deliveryReadyAt, source: "routed", routeSource: job.source, wipLotId: job.wipLotId }));
   const fallbackBatches = result.batches.filter((batch) => !seed.processMasterData && batch.status === "planned" && !hasActiveProductionInterruption(seed, batch.id, batch.interruptionId) && batch.quantity > 0 && batch.end > 0 && !representedBatchIds.has(batch.id)).map((batch) => ({ id: `batch:${batch.id}`, product: batch.product.toUpperCase(), quantity: filterTurningGoodPieces(seed, batch.product, batch.quantity), readyAt: turningDeliveryReadyAt(batch.end), source: "turning-fallback" }));
   const fallbackReadyWip = (seed.wipLots ?? []).filter((lot) => !seed.processMasterData && lot.stage === "delivery-ready" && lot.availableQuantity > 0 && lot.readyAt > 0 && !representedLotIds.has(lot.id)).map((lot) => ({ id: `wip:${lot.id}`, product: lot.product.toUpperCase(), quantity: lot.availableQuantity, readyAt: lot.readyAt, source: "wip-fallback", wipLotId: lot.id }));
-  const { byLot } = shipmentStock(seed);
+  const { byLot } = shipmentStock(seed, snapshot);
   return [...routed, ...fallbackBatches, ...fallbackReadyWip].map((event) => event.wipLotId && byLot.has(event.wipLotId) && !(event.source === "routed" && filterQuantities?.has(`wip:${event.wipLotId}`)) ? { ...event, quantity: Math.max(0, event.quantity - byLot.get(event.wipLotId)) } : event).filter((event) => event.quantity > 0 && Number.isFinite(event.readyAt) && event.readyAt > 0).sort((left, right) => left.readyAt - right.readyAt || left.id.localeCompare(right.id));
 }
-function buildDeliveryReadinessEvents(seed, result, plan = buildDownstreamProcessPlan(seed, result)) {
-  return datedEvents(seed, result, plan);
+function buildDeliveryReadinessEvents(seed, result, plan = buildDownstreamProcessPlan(seed, result), snapshot) {
+  return datedEvents(seed, result, plan, snapshot);
 }
 function pendingTurningStarts(seed, result, snapshot) {
   const pending = /* @__PURE__ */ new Map();
@@ -1275,12 +1275,12 @@ function buildDeliveryReadinessProjection(seed, result, snapshot, planned = resu
   const plan = buildDownstreamProcessPlan(seed, result);
   const closed = closedShipmentDifferences(seed, snapshot);
   const pending = pendingTurningStarts(seed, planned, snapshot);
-  const events = datedEvents(seed, result, plan).filter((event) => {
+  const events = datedEvents(seed, result, plan, snapshot).filter((event) => {
     if (event.wipLotId && closed.has(event.wipLotId)) return false;
     if (event.routeSource !== "turning-plan" && event.source !== "turning-fallback") return true;
     return !pending.has(event.id.slice(event.id.indexOf(":") + 1));
   });
-  const { byLot, byEntry } = shipmentStock(seed);
+  const { byLot, byEntry } = shipmentStock(seed, snapshot);
   const subjects = /* @__PURE__ */ new Map();
   const put = (subject) => {
     if (!Number.isSafeInteger(subject.quantity) || subject.quantity < 0) throw new Error(`${subject.product} i\xE7in teslimat miktar\u0131 ge\xE7ersiz.`);
@@ -2918,7 +2918,6 @@ function unpostedShipmentLines(seed, snapshot) {
   const groups = receiptGroups(seed, snapshot);
   const targets = new Set([...groups.values()].map((g) => g.workOrder));
   const history = indexRows((seed.productionHistory ?? []).filter((h) => targets.has(h.workOrder?.trim())));
-  const lots = indexRows((seed.wipLots ?? []).filter((l) => targets.has(l.workOrder?.trim())));
   const unposted = [];
   for (const group of groups.values()) {
     if (group.review || !group.lines.length) continue;
@@ -2926,14 +2925,8 @@ function unpostedShipmentLines(seed, snapshot) {
     if (shares.some((q) => q == null)) continue;
     const key = keyOf(group);
     const saved = history.get(key) ?? [];
-    const linked = lots.get(key) ?? [];
     const delivered = saved.filter((h) => h.inventoryStatus === "delivered" && h.completedQuantity > 0);
-    const activeOpen = linked.some((l) => l.availableQuantity > 0 && l.stage !== "delivered" && l.stage !== "scrapped") || saved.some((h) => h.inventoryStatus === "semi-finished");
-    const posted = Math.max(
-      delivered.reduce((n, h) => n + h.completedQuantity, 0),
-      linked.reduce((n, l) => n + l.deliveredQuantity, 0)
-    );
-    if (!posted && !activeOpen && saved.some((h) => h.inventoryStatus === "voided")) continue;
+    const posted = delivered.reduce((n, h) => n + h.completedQuantity, 0);
     const postedByLine = /* @__PURE__ */ new Map();
     for (const entry of delivered) {
       if (!entry.cpm145hLineId) continue;
@@ -3543,8 +3536,8 @@ function deliveryPlanDefaultRange(today = factoryDateInput()) {
   const start = weekStart(todaySerial);
   return { startDate: serialToIsoDate(start), endDate: serialToIsoDate(start + 41) };
 }
-function scheduledCompletionEvents(seed, result) {
-  return buildDeliveryReadinessEvents(seed, result);
+function scheduledCompletionEvents(seed, result, snapshot) {
+  return buildDeliveryReadinessEvents(seed, result, void 0, snapshot);
 }
 function deliveryPlanRangeWeekCount(range) {
   const start = isoDateToSerial(range.startDate);
@@ -3555,7 +3548,7 @@ function deliveryPlanRangeWeekCount(range) {
   if (weekCount > MAX_DELIVERY_PLAN_WEEKS) throw new Error(`Teslimat plan\u0131 en fazla ${MAX_DELIVERY_PLAN_WEEKS} takvim haftas\u0131n\u0131 kapsayabilir.`);
   return weekCount;
 }
-function deliveryActuals(seed, start, end) {
+function deliveryActuals(seed, start, end, snapshot) {
   const dailyDemand = seed.dailyCustomerDemand ?? seed.monthlyCustomerDemand;
   const cutoff = isoDateToSerial(seed.customerDemand?.snapshotDate ?? "");
   const seenDeliveries = /* @__PURE__ */ new Set();
@@ -3568,7 +3561,7 @@ function deliveryActuals(seed, start, end) {
     if (!Number.isFinite(deliveredAt) || deliveredAt < start || deliveredAt >= end + 1) return [];
     return [{ id: entry.id, product: entry.product.trim().toUpperCase(), quantity: Math.max(0, Math.trunc(entry.completedQuantity)), deliveredAt, beforeSnapshot: dailyDemand ? deliveryAtOrBeforeCutoff(timestamp, seed.orderImport?.shipmentsThrough ?? "") : deliveredAt < cutoff }];
   });
-  const unposted = unpostedShipmentLines(seed).flatMap((item) => {
+  const unposted = unpostedShipmentLines(seed, snapshot).flatMap((item) => {
     if (item.quantity <= 0 || seenDeliveries.has(item.id)) return [];
     seenDeliveries.add(item.id);
     const dayOnly = /^\d{4}-\d{2}-\d{2}$/.test(item.documentAt);
@@ -3589,7 +3582,7 @@ function customerWeekQuantity(item, weekId) {
   const point = item.weeklyDemands.find((week) => week.weekId === weekId);
   return point && Number.isFinite(point.balance) ? Math.max(0, Math.trunc(-point.balance)) : null;
 }
-function buildDeliveryPlanPayload(seed, result, range = deliveryPlanDefaultRange(), today = factoryDateInput(), readiness, granularity) {
+function buildDeliveryPlanPayload(seed, result, range = deliveryPlanDefaultRange(), today = factoryDateInput(), readiness, granularity, snapshot) {
   const start = isoDateToSerial(range.startDate);
   const end = isoDateToSerial(range.endDate);
   const weekCount = deliveryPlanRangeWeekCount(range);
@@ -3602,15 +3595,15 @@ function buildDeliveryPlanPayload(seed, result, range = deliveryPlanDefaultRange
   if (customerDemand && !Number.isFinite(cutoff)) throw new Error("M\xFC\u015Fteri dosyas\u0131n\u0131n sipari\u015F tarihi ge\xE7erli de\u011Fil. Dosyay\u0131 yeniden y\xFCkleyin.");
   const calendarWeeks = Array.from({ length: weekCount }, (_, index) => ({ start: firstWeek + index * 7, label: `KW${isoWeek(firstWeek + index * 7)}` }));
   const carryoverLots = activeWipLots(seed);
-  const { byLot } = shipmentStock(seed);
+  const { byLot } = shipmentStock(seed, snapshot);
   const carryoverByProduct = /* @__PURE__ */ new Map();
   for (const lot of carryoverLots) {
     if (readiness?.excludedLotIds?.has(lot.id)) continue;
     const product = lot.product.trim().toUpperCase();
     carryoverByProduct.set(product, (carryoverByProduct.get(product) ?? 0) + filterSupplyGoodPieces(seed, lot.product, Math.max(0, Math.trunc(lot.availableQuantity) - (byLot.get(lot.id) ?? 0)), lot.stage === "delivery-ready"));
   }
-  const completions = (readiness?.events ?? scheduledCompletionEvents(seed, result)).filter((completion) => completion.readyAt >= start && completion.readyAt < end + 1);
-  const delivered = deliveryActuals(seed, start, end);
+  const completions = (readiness?.events ?? scheduledCompletionEvents(seed, result, snapshot)).filter((completion) => completion.readyAt >= start && completion.readyAt < end + 1);
+  const delivered = deliveryActuals(seed, start, end, snapshot);
   const weekColumns = () => calendarWeeks.flatMap((calendarWeek) => {
     const week = { ...calendarWeek, span: 7 };
     const columns = [];
@@ -3925,10 +3918,10 @@ function buildDeliveryReport(inputSeed, result, range, today = factoryDateInput(
     let payload;
     let weeklyFallback = false;
     try {
-      payload = buildDeliveryPlanPayload(seed, projected, range, today, sources, granularity);
+      payload = buildDeliveryPlanPayload(seed, projected, range, today, sources, granularity, snapshot);
     } catch (error) {
       if (!(error instanceof DeliveryDayLimitError) || granularity || !seed.monthlyCustomerDemand) throw error;
-      payload = buildDeliveryPlanPayload(seed, projected, range, today, sources, "weekly");
+      payload = buildDeliveryPlanPayload(seed, projected, range, today, sources, "weekly", snapshot);
       weeklyFallback = true;
     }
     return {

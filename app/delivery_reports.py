@@ -34,14 +34,6 @@ def _turning_snapshot(seed: dict) -> dict | None:
     """Read server-owned Piston evidence. Never send the collector payload to the client."""
     if production_area.get() != "torna" or seed.get("productionArea") == "cubuk-filtre":
         return None
-    orders = {str(b.get("workOrder") or "").strip() for b in seed.get("manualBatches") or [] if isinstance(b, dict)}
-    balances = {str(lot.get("workOrder") or "").strip() for lot in seed.get("wipLots") or []
-                if isinstance(lot, dict) and lot.get("stage") in ("delivery-ready", "on-hold")}
-    balances.discard("")
-    orders.update(balances)
-    orders.discard("")
-    if not orders:
-        return None
     config = load_config()
     if not is_environment_allowed(config):
         return None
@@ -51,25 +43,61 @@ def _turning_snapshot(seed: dict) -> dict | None:
         raise DeliveryReportError("CPM verisi okunamadı. Teslimat önizlemesini yenileyin.", 503) from exc
     if not snapshot or snapshot.get("area") != "torna":
         return None
+    orders = {str(b.get("workOrder") or "").strip() for b in seed.get("manualBatches") or [] if isinstance(b, dict)}
+    balances = {
+        str(lot.get("workOrder") or "").strip()
+        for lot in seed.get("wipLots") or []
+        if isinstance(lot, dict) and lot.get("stage") not in ("delivered", "scrapped")
+    }
+    evidence_orders = {
+        str(item.get("workOrder") or "").strip()
+        for item in seed.get("shipmentEvidence") or []
+        if isinstance(item, dict)
+    }
+    balances.discard("")
+    evidence_orders.discard("")
+    orders.update(balances)
+    orders.update(evidence_orders)
+    orders.discard("")
     fields = ("uretimNo", "product", "orderStatus", "currentStage", "turningProducedQty", "turningGoodQty",
               "turningTotalProducedQty", "turningScrapQty", "turningLastRunAt")
-    # Include conflicting document owners even outside the plan. Omit unrelated CPM details.
+
+    # Include live 145H receipts and conflicting document owners even outside active queues. Omit unrelated CPM details.
     def number(w):
         return str(w.get("uretimNo") or "").strip()
 
     def lines(w):
-        return {str(doc.get("lineId") or "").strip() for doc in w.get("warehouse145hDocuments") or []}
+        return {str(doc.get("lineId") or "").strip() for doc in w.get("warehouse145hDocuments") or [] if isinstance(doc, dict)}
 
-    referenced = {line for w in snapshot["workOrders"] if number(w) in balances for line in lines(w) if line}
+    def has_145h(w):
+        if w.get("warehouse145hDocuments"):
+            return True
+        if w.get("warehouse145hStatus") in ("review", "schema-mismatch"):
+            return True
+        return any(
+            isinstance(m, dict) and str(m.get("source") or "").strip().upper() == "145H"
+            for m in (w.get("otherStockMovements") or [])
+        )
+
+    work_orders = snapshot.get("workOrders") or []
+    receipt_carriers = {
+        number(w)
+        for w in work_orders
+        if number(w) and (has_145h(w) or number(w) in balances or number(w) in evidence_orders)
+    }
+    referenced = {line for w in work_orders if number(w) in receipt_carriers for line in lines(w) if line}
     selected = []
-    for w in snapshot["workOrders"]:
+    for w in work_orders:
+        wo_num = number(w)
         related = bool(referenced.intersection(lines(w)))
-        if number(w) not in orders and not related:
+        include_receipt = wo_num in receipt_carriers or related
+        if wo_num not in orders and not include_receipt:
             continue
         row = {k: w.get(k) for k in fields}
-        if number(w) in balances or related:
+        if include_receipt:
             for key in ("warehouse145hDocuments", "warehouse145hStatus", "otherStockMovements"):
                 row[key] = w.get(key)
+        if wo_num in balances or related:
             stage_fields = ("workCenterCode", "goodQty", "scrapQty", "totalProducedQty", "lastRunAt")
             row["stages"] = [
                 {k: stage.get(k) for k in stage_fields if k == "workCenterCode" or stage.get(k) is not None}

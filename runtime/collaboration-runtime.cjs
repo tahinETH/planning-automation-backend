@@ -5732,7 +5732,7 @@ function filterHistoryGoodPieces(seed, entry) {
 }
 
 // lib/delivery-readiness.ts
-function datedEvents(seed, result, processPlan) {
+function datedEvents(seed, result, processPlan, snapshot) {
   const representedBatchIds = /* @__PURE__ */ new Set([
     ...processPlan.jobs.filter((job) => job.source === "turning-plan" && Boolean(seed.processMasterData)).map((job) => job.batchId),
     ...(seed.wipLots ?? []).map((lot) => lot.sourceBatchId).filter(Boolean)
@@ -5745,11 +5745,11 @@ function datedEvents(seed, result, processPlan) {
   }).filter((job) => job.quantity > 0 && job.deliveryReadyAt > 0 && (Boolean(processMasterDataForProduct(seed.processMasterData, job.product)?.route) || job.operations.some((operation) => operation.process === "gkm") || (seed.wipLots ?? []).some((lot) => lot.id === job.wipLotId && lot.stage === "delivery-ready"))).map((job) => ({ id: `route:${job.batchId}`, product: job.product.toUpperCase(), quantity: filterQuantities?.get(job.source === "wip" ? `wip:${job.wipLotId}` : job.source === "current-turning" ? `current:${job.turningMachineId}` : `batch:${job.batchId}`) ?? filterSupplyGoodPieces(seed, job.product, job.quantity, Boolean(seed.wipLots?.find((lot) => lot.id === job.wipLotId && lot.stage === "delivery-ready"))), readyAt: job.deliveryReadyAt, source: "routed", routeSource: job.source, wipLotId: job.wipLotId }));
   const fallbackBatches = result.batches.filter((batch) => !seed.processMasterData && batch.status === "planned" && !hasActiveProductionInterruption(seed, batch.id, batch.interruptionId) && batch.quantity > 0 && batch.end > 0 && !representedBatchIds.has(batch.id)).map((batch) => ({ id: `batch:${batch.id}`, product: batch.product.toUpperCase(), quantity: filterTurningGoodPieces(seed, batch.product, batch.quantity), readyAt: turningDeliveryReadyAt(batch.end), source: "turning-fallback" }));
   const fallbackReadyWip = (seed.wipLots ?? []).filter((lot) => !seed.processMasterData && lot.stage === "delivery-ready" && lot.availableQuantity > 0 && lot.readyAt > 0 && !representedLotIds.has(lot.id)).map((lot) => ({ id: `wip:${lot.id}`, product: lot.product.toUpperCase(), quantity: lot.availableQuantity, readyAt: lot.readyAt, source: "wip-fallback", wipLotId: lot.id }));
-  const { byLot } = shipmentStock(seed);
+  const { byLot } = shipmentStock(seed, snapshot);
   return [...routed, ...fallbackBatches, ...fallbackReadyWip].map((event) => event.wipLotId && byLot.has(event.wipLotId) && !(event.source === "routed" && filterQuantities?.has(`wip:${event.wipLotId}`)) ? { ...event, quantity: Math.max(0, event.quantity - byLot.get(event.wipLotId)) } : event).filter((event) => event.quantity > 0 && Number.isFinite(event.readyAt) && event.readyAt > 0).sort((left, right) => left.readyAt - right.readyAt || left.id.localeCompare(right.id));
 }
-function buildDeliveryReadinessEvents(seed, result, plan = buildDownstreamProcessPlan(seed, result)) {
-  return datedEvents(seed, result, plan);
+function buildDeliveryReadinessEvents(seed, result, plan = buildDownstreamProcessPlan(seed, result), snapshot) {
+  return datedEvents(seed, result, plan, snapshot);
 }
 function deliveryReadyQuantityByDate(seed, result, product, serial2) {
   return deliveryReadyQuantityFromEvents(seed, buildDeliveryReadinessEvents(seed, result), product, serial2);
@@ -8884,7 +8884,6 @@ function unpostedShipmentLines(seed, snapshot) {
   const groups = receiptGroups(seed, snapshot);
   const targets = new Set([...groups.values()].map((g) => g.workOrder));
   const history = indexRows((seed.productionHistory ?? []).filter((h) => targets.has(h.workOrder?.trim())));
-  const lots = indexRows((seed.wipLots ?? []).filter((l) => targets.has(l.workOrder?.trim())));
   const unposted = [];
   for (const group of groups.values()) {
     if (group.review || !group.lines.length) continue;
@@ -8892,14 +8891,8 @@ function unpostedShipmentLines(seed, snapshot) {
     if (shares.some((q) => q == null)) continue;
     const key2 = keyOf(group);
     const saved = history.get(key2) ?? [];
-    const linked = lots.get(key2) ?? [];
     const delivered = saved.filter((h) => h.inventoryStatus === "delivered" && h.completedQuantity > 0);
-    const activeOpen = linked.some((l) => l.availableQuantity > 0 && l.stage !== "delivered" && l.stage !== "scrapped") || saved.some((h) => h.inventoryStatus === "semi-finished");
-    const posted = Math.max(
-      delivered.reduce((n, h) => n + h.completedQuantity, 0),
-      linked.reduce((n, l) => n + l.deliveredQuantity, 0)
-    );
-    if (!posted && !activeOpen && saved.some((h) => h.inventoryStatus === "voided")) continue;
+    const posted = delivered.reduce((n, h) => n + h.completedQuantity, 0);
     const postedByLine = /* @__PURE__ */ new Map();
     for (const entry of delivered) {
       if (!entry.cpm145hLineId) continue;
