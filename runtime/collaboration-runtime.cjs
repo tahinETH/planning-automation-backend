@@ -7507,13 +7507,13 @@ function replaceProcessCurrentJobInPlace(seed, result, resourceId, operationId, 
   if (!queued || queued.id !== previous.operationId) throw new Error("\xD6nceki mevcut i\u015F tezgah kuyru\u011Funun ilk s\u0131ras\u0131na geri al\u0131namad\u0131.");
   return { current, queued };
 }
-function completeProcessCurrentJob(seed, result, resourceId, completedAt, completedQuantity, actualResourceId = resourceId, remainderAction, confirmedBuffer = false, countCorrectionReason, cpmCompletion = false) {
+function completeProcessCurrentJob(seed, result, resourceId, completedAt, completedQuantity, actualResourceId = resourceId, remainderAction, confirmedBuffer = false, countCorrectionReason, cpmCompletion = false, cpmReportedScrap) {
   const draft = structuredClone(seed);
-  const outcome = completeProcessCurrentJobInPlace(draft, result, resourceId, completedAt, completedQuantity, actualResourceId, remainderAction, confirmedBuffer, countCorrectionReason, cpmCompletion);
+  const outcome = completeProcessCurrentJobInPlace(draft, result, resourceId, completedAt, completedQuantity, actualResourceId, remainderAction, confirmedBuffer, countCorrectionReason, cpmCompletion, cpmReportedScrap);
   Object.assign(seed, draft);
   return outcome;
 }
-function completeProcessCurrentJobInPlace(seed, result, resourceId, completedAt, completedQuantity, actualResourceId = resourceId, remainderAction, confirmedBuffer = false, countCorrectionReason, cpmCompletion = false) {
+function completeProcessCurrentJobInPlace(seed, result, resourceId, completedAt, completedQuantity, actualResourceId = resourceId, remainderAction, confirmedBuffer = false, countCorrectionReason, cpmCompletion = false, cpmReportedScrap) {
   const scope = turningIdentityScope(seed, result.batches);
   const protectedIdentity = (product, batchId, lotId2) => scope.products.includes(product.trim().toUpperCase()) || scope.batchIds.includes(batchId) || scope.lotIds.includes(batchId) || Boolean(lotId2 && scope.lotIds.includes(lotId2));
   const current = (seed.processCurrentJobs ?? []).find((item) => item.resourceId === resourceId);
@@ -7536,6 +7536,7 @@ function completeProcessCurrentJobInPlace(seed, result, resourceId, completedAt,
     quantity,
     countCorrectionReason,
     remainderAction,
+    cpmReportedScrap,
     startedAt: Math.max(realReadyAt, Math.min(current.start, completedAt)),
     completedAt,
     plannedStart: current.start,
@@ -11297,26 +11298,28 @@ function updateProductionHistoryStatus(seed, result, entryId, inventoryStatus, a
   if (!["semi-finished", "delivered", "scrapped", "voided"].includes(inventoryStatus)) throw new Error("Ar\u015Fiv durumu ge\xE7ersiz.");
   if (entry.inventoryStatus === "delivered" && !["delivered", "semi-finished"].includes(inventoryStatus)) throw new Error("\xD6nce teslimat\u0131 geri al\u0131n.");
   if (entry.inventoryStatus === "scrapped" && inventoryStatus === "delivered") throw new Error("\xD6nce \u0131skartay\u0131 yar\u0131 mamule geri al\u0131n.");
+  const safeActionDate = actionDate ?? "";
+  const safeReason = changeReason ?? "";
   const hidingScrap = entry.inventoryStatus === "scrapped" && inventoryStatus === "voided";
   const reversingTerminalState = inventoryStatus === "semi-finished" && (entry.inventoryStatus === "delivered" || entry.inventoryStatus === "scrapped");
-  if (reversingTerminalState && !changeReason.trim()) throw new Error("Yar\u0131 mamule geri alma nedeni zorunludur.");
-  const deliveryDate = actionDate.slice(0, 10);
-  if (inventoryStatus === "delivered" && !/^\d{4}-\d{2}-\d{2}(T\d{2}:\d{2})?$/.test(actionDate)) {
+  if (reversingTerminalState && !safeReason.trim()) throw new Error("Yar\u0131 mamule geri alma nedeni zorunludur.");
+  const deliveryDate = safeActionDate.slice(0, 10);
+  if (inventoryStatus === "delivered" && !/^\d{4}-\d{2}-\d{2}(T\d{2}:\d{2})?$/.test(safeActionDate)) {
     throw new Error("Teslim tarihini se\xE7in.");
   }
   if (inventoryStatus === "delivered" && inputDateSerial3(deliveryDate) < Math.floor(entry.completedAt)) {
     throw new Error("Teslim tarihi \xFCretimin tamamlanma tarihinden \xF6nce olamaz.");
   }
-  if (inventoryStatus === "delivered" && (deliveryDate > factoryDateInput(changedAt) || actionDate.includes("T") && factoryDateTimeToIso(actionDate) > changedAt)) {
+  if (inventoryStatus === "delivered" && (deliveryDate > factoryDateInput(changedAt) || safeActionDate.includes("T") && factoryDateTimeToIso(safeActionDate) > changedAt)) {
     throw new Error("Fiili teslim tarihi gelecekte olamaz.");
   }
   entry.inventoryStatus = inventoryStatus;
   entry.statusChangedAt = changedAt;
-  entry.statusChangeReason = changeReason.trim() || void 0;
+  entry.statusChangeReason = safeReason.trim() || void 0;
   entry.statusChangedBy = changedBy.trim() || "Planlama oturumu";
   if (inventoryStatus === "delivered") {
     entry.deliveredAt = deliveryDate;
-    entry.deliveredAtTime = actionDate.includes("T") ? factoryDateTimeToIso(actionDate) : factoryDateInput(changedAt) === deliveryDate ? changedAt : (/* @__PURE__ */ new Date(`${deliveryDate}T00:00:00+03:00`)).toISOString();
+    entry.deliveredAtTime = safeActionDate.includes("T") ? factoryDateTimeToIso(safeActionDate) : factoryDateInput(changedAt) === deliveryDate ? changedAt : (/* @__PURE__ */ new Date(`${deliveryDate}T00:00:00+03:00`)).toISOString();
     delete entry.scrappedAt;
     delete entry.voidedAt;
   } else if (inventoryStatus === "semi-finished") {
@@ -11325,7 +11328,7 @@ function updateProductionHistoryStatus(seed, result, entryId, inventoryStatus, a
     delete entry.scrappedAt;
     delete entry.voidedAt;
   } else if (inventoryStatus === "scrapped") {
-    entry.scrappedAt = actionDate || changedAt;
+    entry.scrappedAt = safeActionDate || changedAt;
     delete entry.deliveredAt;
     delete entry.deliveredAtTime;
     delete entry.voidedAt;
@@ -11775,6 +11778,46 @@ function completeWipOperation(seed, input, cpmCompletion = false) {
   }
   const recordedAt = isoNow(input.recordedAt);
   const fromStage = source.stage;
+  if (cpmCompletion && input.quantity < source.availableQuantity && input.remainderAction !== "scrap" && (seed.productionArea ?? "torna") === "torna" && source.family !== "cubuk-filtre" && (input.process === "drilling" || input.process === "deburring" || input.process === "gkm") && !source.sharedCharge && !source.manualReceipt && source.cpmProvenance?.source !== "manual" && activeLotInterruptions(seed, source).length === 0) {
+    const unexplained = source.availableQuantity - input.quantity;
+    const reportedScrap = Math.max(0, Math.round(input.cpmReportedScrap ?? 0));
+    const inputBeforeStep = input.quantity + reportedScrap + unexplained;
+    const accounted = input.quantity + reportedScrap;
+    const thresholdPct = input.process === "gkm" ? 95 : 97;
+    const priorClosed = (seed.wipLots ?? []).filter((lot) => lot.sourceHistoryEntryId === source.sourceHistoryEntryId).reduce((sum, lot) => sum + (lot.cpmToleranceClosures ?? []).reduce((s, c) => s + c.quantity, 0), 0);
+    const history = seed.productionHistory?.find(
+      (entry) => entry.id === source.sourceHistoryEntryId && entry.inventoryStatus === "semi-finished" && entry.product === source.product && entry.workOrder.trim() === source.workOrder.trim()
+    );
+    if (unexplained > 0 && unexplained < 200 && priorClosed + unexplained < 200 && accounted * 100 >= inputBeforeStep * thresholdPct && history && history.completedQuantity > unexplained) {
+      source.originalQuantity -= unexplained;
+      source.availableQuantity -= unexplained;
+      history.completedQuantity -= unexplained;
+      history.originalQuantity = Math.max(history.completedQuantity, history.originalQuantity - unexplained);
+      source.cpmToleranceClosures = [
+        ...source.cpmToleranceClosures ?? [],
+        {
+          process: input.process,
+          quantity: unexplained,
+          inputQuantity: inputBeforeStep,
+          occurredAt: input.completedAt,
+          recordedAt
+        }
+      ];
+      appendMovement(seed, {
+        lotId: source.id,
+        kind: "quantity-corrected",
+        process: input.process,
+        resourceId: input.resourceId,
+        quantity: unexplained,
+        fromStage,
+        toStage: fromStage,
+        occurredAt: input.completedAt,
+        recordedAt,
+        note: `CPM tolerans kapan\u0131\u015F\u0131: ${unexplained} adet (0 fiili \u0131skarta)`
+      });
+      seed.planNeedsRecalculation = true;
+    }
+  }
   let completed = source;
   let remainder;
   if (input.quantity < source.availableQuantity) {
@@ -11844,6 +11887,10 @@ function completeWipOperation(seed, input, cpmCompletion = false) {
       note: `Iskarta: ${scrapQuantity} adet`
     });
     finishProductionInterruptions(seed, source.id, input.process, input.completedAt);
+  }
+  if (!cpmCompletion && remainder && remainder.availableQuantity > 0) {
+    remainder.cpmBalanceReview = false;
+    remainder.cpmProvenance = recordManualFieldEdit(remainder.cpmProvenance, remainder.availableQuantity, recordedAt);
   }
   if (cpmCompletion && seed.productionArea !== "cubuk-filtre" && remainder && remainder.availableQuantity > 0) {
     holdCpmBalance(seed, remainder, input.completedAt, recordedAt);
@@ -12189,10 +12236,12 @@ function syncWipWithHistoryEdit(seed, entry, actualQuantity, completedAt, record
 function restoreCpmGkmInput(seed, lot, gross, occurredAt) {
   const difference = gross - lot.availableQuantity;
   const history = seed.productionHistory?.find((h) => h.id === lot.sourceHistoryEntryId);
-  if (!Number.isSafeInteger(difference) || difference <= 0 || lot.deliveredQuantity || history?.inventoryStatus !== "semi-finished" || history.completedQuantity !== gross || history.workOrder !== lot.workOrder || history.product !== lot.product) return false;
+  if (!Number.isSafeInteger(difference) || difference <= 0 || lot.deliveredQuantity || history?.inventoryStatus !== "semi-finished" || history.workOrder !== lot.workOrder || history.product !== lot.product) return false;
   const recordedAt = (/* @__PURE__ */ new Date()).toISOString();
   const parent = seed.wipLots?.find((l) => l.id === lot.parentLotId);
-  if (parent?.cpmBalanceReview && parent.stage === "on-hold" && parent.availableQuantity === difference && parent.sourceHistoryEntryId === history.id && parent.workOrder === lot.workOrder && parent.product === lot.product && !parent.deliveredQuantity && !parent.scrappedQuantity && parent.originalQuantity === difference && parent.cpmProvenance?.source !== "manual" && !activeLotInterruptions(seed, parent).length && !seed.processCurrentJobs?.some((j) => j.wipLotId === parent.id) && seed.wipLots?.filter((l) => l.parentLotId === parent.id).length === 1 && !lot.scrappedQuantity && lot.originalQuantity === lot.availableQuantity) {
+  const priorClosures = (lot.cpmToleranceClosures ?? []).filter((c) => (c.process === "drilling" || c.process === "deburring") && c.occurredAt <= occurredAt);
+  const closedTolerance = priorClosures.reduce((sum, c) => sum + c.quantity, 0);
+  if (parent?.cpmBalanceReview && parent.stage === "on-hold" && parent.availableQuantity === difference && history.completedQuantity === gross && parent.sourceHistoryEntryId === history.id && parent.workOrder === lot.workOrder && parent.product === lot.product && !parent.deliveredQuantity && !parent.scrappedQuantity && parent.originalQuantity === difference && parent.cpmProvenance?.source !== "manual" && !activeLotInterruptions(seed, parent).length && !seed.processCurrentJobs?.some((j) => j.wipLotId === parent.id) && seed.wipLots?.filter((l) => l.parentLotId === parent.id).length === 1 && !lot.scrappedQuantity && lot.originalQuantity === lot.availableQuantity) {
     lot.originalQuantity += difference;
     lot.parentLotId = parent.parentLotId;
     seed.wipLots = seed.wipLots.filter((l) => l.id !== parent.id);
@@ -12206,7 +12255,25 @@ function restoreCpmGkmInput(seed, lot, gross, occurredAt) {
       recordedAt,
       note: "CPM GKM sonucu ile bakiyenin aktar\u0131ld\u0131\u011F\u0131 kay\u0131t: " + lot.id
     });
+  } else if (closedTolerance >= difference && history.completedQuantity + difference === gross && lot.originalQuantity === lot.availableQuantity + lot.scrappedQuantity && lot.cpmProvenance?.source !== "manual" && !activeLotInterruptions(seed, lot).length) {
+    lot.originalQuantity += difference;
+    history.originalQuantity += difference;
+    history.completedQuantity += difference;
+    let remainingToConsume = difference;
+    const nextClosures = [];
+    for (const closure of lot.cpmToleranceClosures ?? []) {
+      if (remainingToConsume > 0 && (closure.process === "drilling" || closure.process === "deburring") && closure.occurredAt <= occurredAt) {
+        const take = Math.min(remainingToConsume, closure.quantity);
+        remainingToConsume -= take;
+        if (closure.quantity > take) nextClosures.push({ ...closure, quantity: closure.quantity - take });
+      } else {
+        nextClosures.push(closure);
+      }
+    }
+    if (nextClosures.length) lot.cpmToleranceClosures = nextClosures;
+    else delete lot.cpmToleranceClosures;
   } else {
+    if (history.completedQuantity !== gross) return false;
     const corrections = (seed.wipMovements ?? []).filter((m) => m.lotId === lot.id && m.kind === "scrapped");
     if (lot.originalQuantity !== gross || lot.scrappedQuantity !== difference || !corrections.length || corrections.some((m) => !["drilling", "deburring"].includes(m.process ?? "") || m.note !== "CPM tolerans kapan\u0131\u015F\u0131: " + m.quantity + " adet (0 fiili \u0131skarta)" || m.occurredAt > occurredAt) || corrections.reduce((sum, m) => sum + m.quantity, 0) !== difference) return false;
     lot.scrappedQuantity -= difference;
@@ -18368,7 +18435,7 @@ function recordedCpmOutput(lots, process2) {
   }, 0);
 }
 function resolveOrScrapCompletionRemainder(seed, lot, completedQty, action, resourceId, occurredAt, current) {
-  if (completedQty >= lot.availableQuantity) return void 0;
+  if (completedQty >= lot.availableQuantity) return { remainderAction: void 0, reportedScrapDeducted: 0 };
   const shortfall = lot.availableQuantity - completedQty;
   const reportedScrap = Math.min(shortfall, Math.max(0, Math.round(action.cpmScrapQty)));
   const varianceShortfall = shortfall - reportedScrap;
@@ -18376,7 +18443,7 @@ function resolveOrScrapCompletionRemainder(seed, lot, completedQty, action, reso
     (entry) => entry.id === lot.sourceHistoryEntryId && entry.inventoryStatus === "semi-finished" && entry.completedQuantity >= shortfall && entry.originalQuantity >= shortfall
   );
   if (matchingHistory && reportedScrap > 0 && varianceShortfall === 0) {
-    return "scrap";
+    return { remainderAction: "scrap", reportedScrapDeducted: 0 };
   }
   const recordedAt = (/* @__PURE__ */ new Date()).toISOString();
   if (reportedScrap > 0) {
@@ -18408,7 +18475,7 @@ function resolveOrScrapCompletionRemainder(seed, lot, completedQty, action, reso
     current.originalQuantity = completedQty;
     current.remainingQuantity = Math.min(current.remainingQuantity, completedQty);
   }
-  return void 0;
+  return { remainderAction: void 0, reportedScrapDeducted: reportedScrap };
 }
 function findLatestAppendedCompletionMovement(seed, lastIdBefore, process2) {
   const list = seed.wipMovements ?? [];
@@ -19347,7 +19414,7 @@ function applyCpmDownstreamMachineSync(seed, result, actions, nowSerial = factor
         const earliest2 = Math.max(wipCompletionEarliestAt(nextSeed, lot2), current.start);
         const completedAt2 = Math.max(earliest2, Math.min(nowSerial, runSerial ?? nowSerial));
         const confirmedBuffer2 = completedAt2 < wipOperationReadyAt(lot2);
-        const remainderAction2 = resolveOrScrapCompletionRemainder(
+        const { remainderAction: remainderAction2, reportedScrapDeducted: reportedScrapDeducted2 } = resolveOrScrapCompletionRemainder(
           nextSeed,
           lot2,
           completedQty2,
@@ -19367,7 +19434,8 @@ function applyCpmDownstreamMachineSync(seed, result, actions, nowSerial = factor
           remainderAction2,
           confirmedBuffer2,
           void 0,
-          true
+          true,
+          reportedScrapDeducted2
         );
         const completedMovement2 = findLatestAppendedCompletionMovement(
           nextSeed,
@@ -19419,7 +19487,7 @@ function applyCpmDownstreamMachineSync(seed, result, actions, nowSerial = factor
       const completedAt = Math.max(earliest, Math.min(nowSerial, runSerial ?? nowSerial));
       const startedAt = Math.max(earliest, Math.min(completedAt, runSerial ?? completedAt));
       const confirmedBuffer = startedAt + 1e-8 < wipOperationReadyAt(lot);
-      const remainderAction = resolveOrScrapCompletionRemainder(
+      const { remainderAction, reportedScrapDeducted } = resolveOrScrapCompletionRemainder(
         nextSeed,
         lot,
         completedQty,
@@ -19437,6 +19505,7 @@ function applyCpmDownstreamMachineSync(seed, result, actions, nowSerial = factor
         startedAt,
         completedAt,
         remainderAction,
+        cpmReportedScrap: reportedScrapDeducted,
         confirmedBuffer,
         confirmedInterruption: false
       }, true);
@@ -19497,24 +19566,49 @@ function reconcileCpmHeldOutput(seed, snapshot, nowSerial) {
     const same = (r) => r.workOrder?.trim() === hold.workOrder.trim();
     const family = seed.wipLots.filter(same);
     const open = family.filter((l) => l.availableQuantity > 0);
-    const child = open.find((l) => l.parentLotId === hold.id);
-    if (open.length !== 2 || !child || child.stage === "on-hold" || child.stage === "unclassified" || child.scrappedQuantity || child.originalQuantity !== child.availableQuantity || child.sourceHistoryEntryId !== hold.sourceHistoryEntryId || hold.originalQuantity !== hold.availableQuantity + hold.scrappedQuantity || family.some((l) => l.product !== hold.product || l.sharedCharge || l.manualReceipt || l.deliveredQuantity || l.cpmProvenance?.source === "manual" || activeLotInterruptions(seed, l).length) || seed.machines.some((m) => same(m.currentJob) && m.currentJob.quantity > 0) || seed.manualBatches?.some((b) => same(b) && (b.locked || b.routeCommitted || b.status === "planned"))) continue;
+    const descendants = [];
+    const seenDesc = /* @__PURE__ */ new Set([hold.id]);
+    const queueIds = [hold.id];
+    while (queueIds.length) {
+      const parentId = queueIds.shift();
+      for (const candidate of family) {
+        if (candidate.parentLotId === parentId && !seenDesc.has(candidate.id)) {
+          seenDesc.add(candidate.id);
+          descendants.push(candidate);
+          queueIds.push(candidate.id);
+        }
+      }
+    }
+    const openDescendants = descendants.filter((l) => l.availableQuantity > 0);
+    const activeChildren = openDescendants.filter((l) => l.stage !== "on-hold" && l.stage !== "unclassified");
+    const laterHolds = openDescendants.filter((l) => l.stage === "on-hold");
+    const child = activeChildren.length === 1 ? activeChildren[0] : void 0;
+    const isDirectPair = open.length === 2 && Boolean(child && child.parentLotId === hold.id) && laterHolds.length === 0;
+    const multiSplitValid = !isDirectPair && Boolean(child) && open.every((l) => seenDesc.has(l.id)) && laterHolds.every(
+      (l) => l.cpmBalanceReview === true && isCpmDownstreamSyncProcess(l.heldNextProcess) && l.heldNextProcess !== process2 && l.sourceHistoryEntryId === hold.sourceHistoryEntryId && l.cpmProvenance?.source !== "manual" && !l.deliveredQuantity && l.originalQuantity === l.availableQuantity + l.scrappedQuantity
+    );
+    if (!isDirectPair && !multiSplitValid || !child || child.stage === "on-hold" || child.stage === "unclassified" || child.scrappedQuantity || child.originalQuantity !== child.availableQuantity || child.sourceHistoryEntryId !== hold.sourceHistoryEntryId || hold.originalQuantity !== hold.availableQuantity + hold.scrappedQuantity || family.some((l) => l.product !== hold.product || l.sharedCharge || l.manualReceipt || l.deliveredQuantity || l.cpmProvenance?.source === "manual" || activeLotInterruptions(seed, l).length) || seed.machines.some((m) => same(m.currentJob) && m.currentJob.quantity > 0) || seed.manualBatches?.some((b) => same(b) && (b.locked || b.routeCommitted || b.status === "planned"))) continue;
     const jobs = seed.processCurrentJobs?.filter((j) => same(j) || open.some((l) => l.id === j.wipLotId)) ?? [];
-    if (seed.processOperationOverrides?.some((o) => o.batchId === hold.id || o.batchId === child.id && (o.parallelAllocations?.length || o.routeMode === "manual" || !jobs.some((j) => j.resourceId === o.resourceId && j.process === o.process)))) continue;
+    const holdIds = /* @__PURE__ */ new Set([hold.id, ...laterHolds.map((l) => l.id)]);
+    if (seed.processOperationOverrides?.some((o) => holdIds.has(o.batchId) || o.batchId === child.id && (o.parallelAllocations?.length || o.routeMode === "manual" || !jobs.some((j) => j.resourceId === o.resourceId && j.process === o.process)))) continue;
     if (jobs.length > 1 || jobs.some((j) => j.product !== child.product || !same(j) || j.wipLotId !== child.id || j.sharedCharge || j.process !== child.nextProcess || j.cpmProvenance?.source !== "cpm-auto" || j.originalQuantity !== child.availableQuantity)) continue;
     const entries = seed.productionHistory?.filter(same) ?? [];
     const histories = entries.filter((h) => h.inventoryStatus === "semi-finished");
     const [history] = histories;
-    if (histories.length !== 1 || history.id !== hold.sourceHistoryEntryId || history.product !== hold.product || history.statusChangedBy || history.sharedCharge || history.manualReceipt || history.wipAllocations?.length || history.completedQuantity !== hold.availableQuantity + child.availableQuantity || entries.some((h) => h.inventoryStatus === "delivered" || h.cpm145hLineId)) continue;
+    const totalHoldPool = hold.availableQuantity + laterHolds.reduce((sum, l) => sum + l.availableQuantity, 0);
+    if (histories.length !== 1 || history.id !== hold.sourceHistoryEntryId || history.product !== hold.product || history.statusChangedBy || history.sharedCharge || history.manualReceipt || history.wipAllocations?.length || history.completedQuantity !== totalHoldPool + child.availableQuantity || entries.some((h) => h.inventoryStatus === "delivered" || h.cpm145hLineId)) continue;
     const moves = seed.wipMovements?.filter((m) => m.lotId === hold.id || m.lotId === child.id) ?? [];
     if (moves.some((m) => ["release", "stage-corrected", "dates-corrected", "quantity-corrected"].includes(m.kind))) continue;
+    const laterMoves = seed.wipMovements?.filter((m) => laterHolds.some((l) => l.id === m.lotId)) ?? [];
+    if (laterMoves.some((m) => ["release", "stage-corrected", "dates-corrected", "quantity-corrected"].includes(m.kind))) continue;
     const first = child.completedSteps.findIndex((s) => s.process === process2);
     if (first < 1 || hold.completedSteps.length !== first || hold.completedSteps.some((s, i) => s.process !== child.completedSteps[i].process || s.quantity !== child.completedSteps[i].quantity) || new Set(child.completedSteps.map((s) => s.process)).size !== child.completedSteps.length) continue;
     const input = child.completedSteps[first - 1];
     const before = input.process === "turning" ? "010" : cpmProcessCode(input.process);
     const previous = order.stages.filter((s) => s.workCenterCode === before);
     const previousGoodMatches = input.process === "turning" ? typeof previous[0]?.goodQty === "number" && Number.isSafeInteger(previous[0].goodQty) && previous[0].goodQty >= input.quantity : previous[0]?.goodQty === input.quantity;
-    if (!before || previous.length !== 1 || !previousGoodMatches || input.quantity !== child.availableQuantity + hold.originalQuantity) continue;
+    const totalHoldOriginal = hold.originalQuantity + laterHolds.reduce((sum, l) => sum + l.originalQuantity, 0);
+    if (!before || previous.length !== 1 || !previousGoodMatches || (isDirectPair ? input.quantity !== child.availableQuantity + hold.originalQuantity : input.quantity < child.availableQuantity + totalHoldOriginal)) continue;
     const corrections = [];
     let available = input.quantity;
     let extraScrap = 0;
@@ -19536,9 +19630,11 @@ function reconcileCpmHeldOutput(seed, snapshot, nowSerial) {
       available = good;
     }
     const transfer = available - child.availableQuantity;
-    if (corrections.length !== child.completedSteps.length - first || accountedScrap !== hold.scrappedQuantity || transfer < 0 || transfer + extraScrap <= 0 || transfer + extraScrap > hold.availableQuantity || history.originalQuantity <= extraScrap || child.completedSteps.at(-1)?.quantity !== child.availableQuantity) continue;
+    const totalHoldScrap = hold.scrappedQuantity + laterHolds.reduce((sum, l) => sum + l.scrappedQuantity, 0);
+    if (corrections.length !== child.completedSteps.length - first || (isDirectPair ? accountedScrap !== hold.scrappedQuantity : accountedScrap < totalHoldScrap) || transfer < 0 || transfer + extraScrap <= 0 || transfer + extraScrap > totalHoldPool || history.originalQuantity <= extraScrap || child.completedSteps.at(-1)?.quantity !== child.availableQuantity) continue;
     updated ??= structuredClone(seed);
     const parent = updated.wipLots.find((l) => l.id === hold.id);
+    const updatedLaterHolds = laterHolds.map((l) => updated.wipLots.find((u) => u.id === l.id));
     const target = updated.wipLots.find((l) => l.id === child.id);
     const source = updated.productionHistory.find((h) => h.id === history.id);
     const recordedAt = (/* @__PURE__ */ new Date()).toISOString();
@@ -19590,22 +19686,163 @@ function reconcileCpmHeldOutput(seed, snapshot, nowSerial) {
         statusChangeReason: `CPM ${processLabel(change.process)} \u0131skartas\u0131`
       });
     }
-    parent.originalQuantity -= transfer;
-    parent.availableQuantity -= transfer + extraScrap;
-    parent.scrappedQuantity += extraScrap;
-    target.originalQuantity += transfer;
-    target.availableQuantity += transfer;
-    target.updatedAt = parent.updatedAt = recordedAt;
-    if (!parent.availableQuantity) {
-      if (parent.scrappedQuantity) {
-        parent.stage = "scrapped";
-        parent.cpmBalanceReview = false;
-      } else {
-        target.parentLotId = parent.parentLotId;
-        updated.wipLots = updated.wipLots.filter((l) => l.id !== parent.id);
+    const orderedHolds = [parent, ...updatedLaterHolds];
+    let leftTransfer = transfer;
+    let leftScrap = extraScrap;
+    for (const hLot of orderedHolds) {
+      const takeTransfer = Math.min(hLot.availableQuantity, leftTransfer);
+      hLot.originalQuantity -= takeTransfer;
+      hLot.availableQuantity -= takeTransfer;
+      leftTransfer -= takeTransfer;
+      const takeScrap = Math.min(hLot.availableQuantity, leftScrap);
+      hLot.availableQuantity -= takeScrap;
+      hLot.scrappedQuantity += takeScrap;
+      leftScrap -= takeScrap;
+      hLot.updatedAt = recordedAt;
+      if (!hLot.availableQuantity) {
+        if (hLot.scrappedQuantity) {
+          hLot.stage = "scrapped";
+          hLot.cpmBalanceReview = false;
+        } else {
+          for (const item of updated.wipLots) {
+            if (item.parentLotId === hLot.id) item.parentLotId = hLot.parentLotId;
+          }
+          updated.wipLots = updated.wipLots.filter((l) => l.id !== hLot.id);
+        }
       }
     }
+    target.originalQuantity += transfer;
+    target.availableQuantity += transfer;
+    target.updatedAt = recordedAt;
     const active = updated.processCurrentJobs?.find((j) => j.wipLotId === child.id);
+    if (active && transfer) {
+      active.originalQuantity += transfer;
+      active.remainingQuantity += transfer;
+      active.updatedAt = recordedAt;
+    }
+    updated.wipMovements = audit.slice(-2e3);
+    updated.planNeedsRecalculation = true;
+  }
+  const baseForTolerance = updated ?? seed;
+  for (const lot of baseForTolerance.wipLots ?? []) {
+    if (!lot.cpmToleranceClosures?.length || lot.availableQuantity <= 0 || lot.stage === "on-hold" || lot.stage === "unclassified" || lot.stage === "delivered" || lot.stage === "scrapped" || !lot.workOrder.startsWith("320-") || lot.family === "cubuk-filtre" || lot.deliveredQuantity || lot.sharedCharge || lot.manualReceipt || lot.cpmProvenance?.source === "manual" || activeLotInterruptions(baseForTolerance, lot).length) continue;
+    const orders = snapshot.workOrders.filter((w) => w.uretimNo.trim() === lot.workOrder.trim());
+    const [order] = orders;
+    if (orders.length !== 1 || order.orderStatus === 99 || order.product.trim() !== lot.product.trim()) continue;
+    const same = (r) => r.workOrder?.trim() === lot.workOrder.trim();
+    const openNonHold = baseForTolerance.wipLots.filter((l) => same(l) && l.availableQuantity > 0 && l.stage !== "on-hold" && l.stage !== "scrapped" && l.stage !== "delivered");
+    if (openNonHold.length !== 1 || openNonHold[0].id !== lot.id) continue;
+    if (baseForTolerance.machines.some((m) => same(m.currentJob) && m.currentJob.quantity > 0) || baseForTolerance.manualBatches?.some((b) => same(b) && (b.locked || b.routeCommitted || b.status === "planned"))) continue;
+    const entries = baseForTolerance.productionHistory?.filter(same) ?? [];
+    const histories = entries.filter((h) => h.inventoryStatus === "semi-finished");
+    const [history] = histories;
+    if (histories.length !== 1 || history.id !== lot.sourceHistoryEntryId || history.product !== lot.product || history.statusChangedBy || history.sharedCharge || history.manualReceipt || history.wipAllocations?.length || entries.some((h) => h.inventoryStatus === "delivered" || h.cpm145hLineId)) continue;
+    const closureProcesses = new Set(lot.cpmToleranceClosures.map((c) => c.process));
+    const first = lot.completedSteps.findIndex((s) => closureProcesses.has(s.process));
+    if (first < 1 || new Set(lot.completedSteps.map((s) => s.process)).size !== lot.completedSteps.length) continue;
+    const input = lot.completedSteps[first - 1];
+    const before = input.process === "turning" ? "010" : cpmProcessCode(input.process);
+    const previous = order.stages.filter((s) => s.workCenterCode === before);
+    const previousGoodMatches = input.process === "turning" ? typeof previous[0]?.goodQty === "number" && Number.isSafeInteger(previous[0].goodQty) && previous[0].goodQty >= input.quantity : previous[0]?.goodQty === input.quantity;
+    if (!before || previous.length !== 1 || !previousGoodMatches) continue;
+    const closureByProcess = /* @__PURE__ */ new Map();
+    for (const closure of lot.cpmToleranceClosures) {
+      if (!isCpmDownstreamSyncProcess(closure.process)) continue;
+      closureByProcess.set(closure.process, (closureByProcess.get(closure.process) ?? 0) + closure.quantity);
+    }
+    const corrections = [];
+    let available = input.quantity;
+    let extraScrap = 0;
+    for (const step of lot.completedSteps.slice(first)) {
+      if (!isCpmDownstreamSyncProcess(step.process)) break;
+      const stages = order.stages.filter((s) => s.workCenterCode === cpmProcessCode(step.process));
+      if (stages.length !== 1) break;
+      const stage = stages[0];
+      const at = toSerialIfValid(stage.lastRunAt);
+      const good = stage.goodQty;
+      const scrap = stage.scrapQty;
+      if (!at || at > captured || at > nowSerial || !good || !Number.isSafeInteger(good) || !Number.isSafeInteger(scrap) || scrap < 0 || good < step.quantity || good + scrap > available || stage.totalProducedQty != null && stage.totalProducedQty !== good + scrap) break;
+      const oldGap = closureByProcess.get(step.process) ?? 0;
+      const nextGap = available - good - scrap;
+      if (nextGap < 0 || nextGap > oldGap) break;
+      const posted = entries.filter((h) => h.inventoryStatus === "scrapped" && h.scrapProcess === step.process).reduce((sum, h) => sum + h.completedQuantity, 0);
+      if (posted > scrap) break;
+      extraScrap += scrap - posted;
+      corrections.push({ process: step.process, good, scrap: scrap - posted, at, nextGap });
+      available = good;
+    }
+    const transfer = available - lot.availableQuantity;
+    const totalConsumed = corrections.reduce((sum, c) => sum + ((closureByProcess.get(c.process) ?? 0) - c.nextGap), 0);
+    if (corrections.length !== lot.completedSteps.length - first || transfer < 0 || transfer + extraScrap <= 0 || totalConsumed !== transfer + extraScrap || lot.completedSteps.at(-1)?.quantity !== lot.availableQuantity) continue;
+    updated ??= structuredClone(seed);
+    const target = updated.wipLots.find((l) => l.id === lot.id);
+    const source = updated.productionHistory.find((h) => h.id === history.id);
+    const recordedAt = (/* @__PURE__ */ new Date()).toISOString();
+    const audit = updated.wipMovements ??= [];
+    for (const change of corrections) {
+      const step = target.completedSteps.find((s) => s.process === change.process);
+      if (change.good > step.quantity) {
+        audit.push({
+          id: "wip-move-" + crypto.randomUUID(),
+          lotId: target.id,
+          kind: "restored",
+          process: change.process,
+          quantity: change.good - step.quantity,
+          occurredAt: change.at,
+          recordedAt,
+          toStage: target.stage,
+          note: `CPM k\xFCm\xFClatif \xE7\u0131kt\u0131s\u0131 ${step.quantity} \u2192 ${change.good} adet.`
+        });
+        step.quantity = change.good;
+      }
+      if (!change.scrap) continue;
+      audit.push({
+        id: "wip-move-" + crypto.randomUUID(),
+        lotId: target.id,
+        kind: "scrapped",
+        process: change.process,
+        quantity: change.scrap,
+        occurredAt: change.at,
+        recordedAt,
+        toStage: "scrapped",
+        note: `CPM ek \u0131skarta ${change.scrap} adet.`
+      });
+      updated.productionHistory.push({
+        ...source,
+        id: "history-scrap-" + crypto.randomUUID(),
+        sourceEntryId: source.id,
+        inventoryStatus: "scrapped",
+        splitKind: "scrap",
+        scrapProcess: change.process,
+        originalQuantity: change.scrap,
+        completedQuantity: change.scrap,
+        statusChangedAt: recordedAt,
+        scrappedAt: recordedAt,
+        statusChangeReason: `CPM ${processLabel(change.process)} \u0131skartas\u0131`
+      });
+    }
+    const nextGapByProcess = new Map(corrections.map((c) => [c.process, c.nextGap]));
+    const emitted = /* @__PURE__ */ new Set();
+    const nextClosures = [];
+    for (const closure of target.cpmToleranceClosures ?? []) {
+      if (!isCpmDownstreamSyncProcess(closure.process) || !nextGapByProcess.has(closure.process)) {
+        nextClosures.push(closure);
+        continue;
+      }
+      if (emitted.has(closure.process)) continue;
+      emitted.add(closure.process);
+      const nextGap = nextGapByProcess.get(closure.process);
+      if (nextGap > 0) nextClosures.push({ ...closure, quantity: nextGap });
+    }
+    if (nextClosures.length) target.cpmToleranceClosures = nextClosures;
+    else delete target.cpmToleranceClosures;
+    target.originalQuantity += transfer + extraScrap;
+    target.availableQuantity += transfer;
+    target.scrappedQuantity += extraScrap;
+    target.updatedAt = recordedAt;
+    source.originalQuantity += transfer;
+    source.completedQuantity += transfer;
+    const active = updated.processCurrentJobs?.find((j) => j.wipLotId === target.id);
     if (active && transfer) {
       active.originalQuantity += transfer;
       active.remainingQuantity += transfer;
@@ -19625,7 +19862,7 @@ function reconcileCpmGkmOutput(seed, result, snapshot, nowSerial) {
     if (key2.startsWith("320-")) byOrder.set(key2, [...byOrder.get(key2) ?? [], wo]);
   }
   for (const source of seed.wipLots ?? []) {
-    if (source.availableQuantity <= 0 || source.deliveredQuantity || source.manualReceipt || source.sharedCharge || !isCpmDownstreamSyncProcess(source.nextProcess) || source.stage === "on-hold" || source.stage === "unclassified" || source.cpmProvenance?.source === "manual" || !source.scrappedQuantity && !source.parentLotId || activeLotInterruptions(working, source).length) continue;
+    if (source.availableQuantity <= 0 || source.deliveredQuantity || source.manualReceipt || source.sharedCharge || !isCpmDownstreamSyncProcess(source.nextProcess) || source.stage === "on-hold" || source.stage === "unclassified" || source.cpmProvenance?.source === "manual" || !source.scrappedQuantity && !source.parentLotId && !source.cpmToleranceClosures?.length || activeLotInterruptions(working, source).length) continue;
     const key2 = source.workOrder.trim().toUpperCase();
     const orders = byOrder.get(key2);
     if (orders?.length !== 1 || orders[0].product.trim().toUpperCase() !== source.product.trim().toUpperCase()) continue;
@@ -20059,9 +20296,15 @@ function effectiveLotManualEditedAt(seed, lot) {
   }
   return void 0;
 }
-function isStageFinishedInCpm(cpmWo, process2, cpmStages, cpmProduced) {
+function isStageFinishedInCpm(cpmWo, process2, cpmStages, cpmProduced, cpmScrap = 0, assignedQty = 0) {
   if (cpmProduced <= 0) return false;
   if (cpmStages.some((s) => s.opStatus >= 20)) return true;
+  if (process2 === "drilling" || process2 === "deburring" || process2 === "gkm") {
+    const thresholdPct = process2 === "gkm" ? 95 : 97;
+    if (assignedQty > 0 && (cpmProduced + Math.max(0, cpmScrap)) * 100 < assignedQty * thresholdPct) {
+      return false;
+    }
+  }
   if (process2 === "drilling") {
     return cpmWo.stages.some((s) => ["060", "160", "290"].includes(s.workCenterCode) && s.producedQty > 0) || cpmStageRank(cpmWo.currentStage) > cpmStageRank("drilling-in-progress");
   }
@@ -20353,7 +20596,7 @@ function previewCpmWipSync(seed, snapshot, nowSerial = factoryNowSerial()) {
       const cpmStages = cpmWo.stages.filter((s) => wcCodes.includes(s.workCenterCode));
       const cpmProduced = Math.round(cpmStages.reduce((sum, s) => sum + resolveCpmStageBreakdown(s).goodQty, 0));
       const cpmScrap = Math.round(cpmStages.reduce((sum, s) => sum + resolveCpmStageBreakdown(s).scrapQty, 0));
-      const stageFinished = isStageFinishedInCpm(cpmWo, process2, cpmStages, cpmProduced) || warehouse145ByTarget;
+      const stageFinished = isStageFinishedInCpm(cpmWo, process2, cpmStages, cpmProduced, cpmScrap, simLot.availableQuantity) || warehouse145ByTarget;
       if (!stageFinished) break;
       const latestStage = latestStageRun(cpmStages);
       const latestLastRunAt = latestStage?.lastRunAt ?? (warehouse145ByTarget ? warehouseLastTransferAt : null);
@@ -20373,21 +20616,65 @@ function previewCpmWipSync(seed, snapshot, nowSerial = factoryNowSerial()) {
       const confirmedBuffer = startedAt + 1e-8 < wipOperationReadyAt(simLot);
       const beforeQty = simLot.availableQuantity;
       const stepQty = cpmProduced > 0 ? Math.min(beforeQty, Math.max(1, cpmProduced)) : beforeQty;
-      if (cpmScrap > 0 && stepQty + cpmScrap === beforeQty) {
+      const reportedScrap = Math.min(beforeQty - stepQty, Math.max(0, cpmScrap));
+      if (reportedScrap > 0 && stepQty < beforeQty) {
         try {
           const scrapClone = structuredClone(simSeed);
-          completeWipOperation(scrapClone, {
-            lotId: simLot.id,
-            process: process2,
-            resourceId: res.id,
-            resourceName: res.name,
-            quantity: stepQty,
-            startedAt,
-            completedAt,
-            confirmedBuffer,
-            remainderAction: "scrap"
-          }, true);
-          scrapActionEligible = true;
+          if (stepQty + reportedScrap === beforeQty) {
+            completeWipOperation(scrapClone, {
+              lotId: simLot.id,
+              process: process2,
+              resourceId: res.id,
+              resourceName: res.name,
+              quantity: stepQty,
+              startedAt,
+              completedAt,
+              confirmedBuffer,
+              remainderAction: "scrap"
+            }, true);
+            scrapActionEligible = true;
+          } else {
+            const cloneLot = scrapClone.wipLots?.find((item) => item.id === simLot.id);
+            const cloneHistory = cloneLot && scrapClone.productionHistory?.find(
+              (entry) => entry.id === cloneLot.sourceHistoryEntryId && entry.inventoryStatus === "semi-finished" && entry.completedQuantity >= reportedScrap && entry.originalQuantity >= reportedScrap
+            );
+            if (cloneLot && cloneHistory) {
+              const scrapRecordedAt = (/* @__PURE__ */ new Date()).toISOString();
+              scrapWipQuantity(scrapClone, cloneLot.id, reportedScrap, completedAt, scrapRecordedAt, {
+                lotId: cloneLot.id,
+                process: process2,
+                resourceId: res.id,
+                note: `Iskarta: ${reportedScrap} adet`
+              });
+              cloneHistory.completedQuantity -= reportedScrap;
+              cloneHistory.originalQuantity -= reportedScrap;
+              scrapClone.productionHistory.push({
+                ...cloneHistory,
+                id: `${cloneHistory.id}-iskarta-${crypto.randomUUID()}`,
+                sourceEntryId: cloneHistory.id,
+                originalQuantity: reportedScrap,
+                completedQuantity: reportedScrap,
+                inventoryStatus: "scrapped",
+                splitKind: "scrap",
+                scrapProcess: process2,
+                statusChangedAt: scrapRecordedAt,
+                scrappedAt: scrapRecordedAt,
+                statusChangeReason: `${processLabel(process2)} CPM \u0131skartas\u0131`
+              });
+              completeWipOperation(scrapClone, {
+                lotId: cloneLot.id,
+                process: process2,
+                resourceId: res.id,
+                resourceName: res.name,
+                quantity: stepQty,
+                startedAt,
+                completedAt,
+                confirmedBuffer,
+                cpmReportedScrap: reportedScrap
+              }, true);
+              scrapActionEligible = true;
+            }
+          }
         } catch {
         }
       }
@@ -20523,7 +20810,44 @@ function applyCpmWipSync(seed, snapshot, selections, nowSerial = factoryNowSeria
       const startedAt = earliest === completedAt ? earliest : Math.max(earliest, Math.min(completedAt, completedAt - 0.01));
       const confirmedBuffer = startedAt + 1e-8 < wipOperationReadyAt(activeLot);
       const hasRemainder = step.quantity < activeLot.availableQuantity;
-      const remainderAction = hasRemainder ? sel.applyScrap === true && candidate.scrapActionEligible && step.scrapQty > 0 && step.quantity + step.scrapQty === activeLot.availableQuantity ? "scrap" : "keep" : void 0;
+      let remainderAction = hasRemainder ? "keep" : void 0;
+      let cpmReportedScrap = 0;
+      if (hasRemainder && sel.applyScrap === true && candidate.scrapActionEligible && step.scrapQty > 0) {
+        const shortfall = activeLot.availableQuantity - step.quantity;
+        const reportedScrap = Math.min(shortfall, Math.max(0, Math.round(step.scrapQty)));
+        if (reportedScrap === shortfall) {
+          remainderAction = "scrap";
+        } else if (reportedScrap > 0) {
+          const matchingHistory = (nextSeed.productionHistory ?? []).find(
+            (entry) => entry.id === activeLot.sourceHistoryEntryId && entry.inventoryStatus === "semi-finished" && entry.completedQuantity >= reportedScrap && entry.originalQuantity >= reportedScrap
+          );
+          if (matchingHistory) {
+            scrapWipQuantity(nextSeed, activeLot.id, reportedScrap, completedAt, recordedAt, {
+              lotId: activeLot.id,
+              process: step.process,
+              resourceId: step.resourceId,
+              note: `Iskarta: ${reportedScrap} adet`
+            });
+            matchingHistory.completedQuantity -= reportedScrap;
+            matchingHistory.originalQuantity -= reportedScrap;
+            nextSeed.productionHistory.push({
+              ...matchingHistory,
+              id: `${matchingHistory.id}-iskarta-${crypto.randomUUID()}`,
+              sourceEntryId: matchingHistory.id,
+              originalQuantity: reportedScrap,
+              completedQuantity: reportedScrap,
+              inventoryStatus: "scrapped",
+              splitKind: "scrap",
+              scrapProcess: step.process,
+              statusChangedAt: recordedAt,
+              scrappedAt: recordedAt,
+              statusChangeReason: `${processLabel(step.process)} CPM \u0131skartas\u0131`
+            });
+            cpmReportedScrap = reportedScrap;
+            remainderAction = void 0;
+          }
+        }
+      }
       const outcome = completeWipOperation(nextSeed, {
         lotId: activeLot.id,
         process: step.process,
@@ -20534,6 +20858,7 @@ function applyCpmWipSync(seed, snapshot, selections, nowSerial = factoryNowSeria
         completedAt,
         confirmedBuffer,
         remainderAction,
+        cpmReportedScrap,
         recordedAt
       }, true);
       activeLot = outcome.completed;

@@ -500,21 +500,45 @@ function factoryDateTimeInput(value = /* @__PURE__ */ new Date()) {
 }
 
 // lib/production-archive.ts
-function processDifference(seed, lots, order, at) {
-  const held = lots.find((l) => l.stage === "on-hold" && l.cpmBalanceReview);
-  const process2 = held?.heldNextProcess;
-  if (!held || lots.filter((l) => l.stage === "on-hold").length !== 1 || !process2 || !cpmProcessCode(process2) || held.availableQuantity >= 200 || !Number.isSafeInteger(held.availableQuantity) || held.availableQuantity <= 0 || order.orderStatus === 99 || !held.sourceHistoryEntryId || !Number.isFinite(held.readyAt) || held.readyAt > at || lots.some((l) => l.sharedCharge || l.manualReceipt || l.cpmProvenance?.source === "manual" || l.sourceHistoryEntryId !== held.sourceHistoryEntryId || activeLotInterruptions(seed, l).length || seed.processOperationOverrides?.some((o) => o.batchId === l.id && (l === held || o.process === process2 || o.parallelAllocations?.length))) || seed.processCurrentJobs?.some((j) => j.wipLotId === held.id) || seed.machines.some((m) => m.currentJob.quantity > 0 && m.currentJob.workOrder?.trim() === held.workOrder.trim()) || seed.manualBatches?.some((b) => b.workOrder?.trim() === held.workOrder.trim() && (b.locked || b.routeCommitted || b.status === "planned"))) return;
-  const [stage, duplicate] = order.stages?.filter((s) => s.workCenterCode === cpmProcessCode(process2)) ?? [];
-  const good = stage?.goodQty;
-  const scrap = stage?.scrapQty;
-  const input = held.completedSteps.at(-1)?.quantity;
-  const run = stage?.lastRunAt;
-  if (duplicate || !good || !input || scrap == null || scrap < 0 || !run || !Number.isFinite(Date.parse(run)) || factoryNowSerial(run) > at || ![input, good, scrap].every(Number.isSafeInteger) || stage.totalProducedQty != null && stage.totalProducedQty !== good + scrap || input !== good + scrap + held.availableQuantity) return;
-  const threshold = process2 === "gkm" ? CPM_GKM_AUTO_COMPLETE_MIN_RATIO : CPM_DOWNSTREAM_AUTO_COMPLETE_MIN_RATIO;
-  if ((good + scrap) * 100 < input * Math.round(threshold * 100)) return;
-  const children = seed.wipLots?.filter((l) => l.parentLotId === held.id) ?? [];
-  if (children.length !== 1 || children[0].workOrder !== held.workOrder || children[0].product !== held.product || !children[0].completedSteps.some((s) => s.process === process2 && s.quantity === good)) return;
-  return [held.id, { process: process2, threshold, shipped: 0, good, ready: 0, held: held.availableQuantity }];
+function processDifferences(seed, lots, order, at) {
+  const onHold = lots.filter((l) => l.stage === "on-hold");
+  if (!onHold.length || onHold.some((l) => !l.cpmBalanceReview) || order.orderStatus === 99) return [];
+  const totalHeld = onHold.reduce((sum, l) => sum + l.availableQuantity, 0);
+  const firstSourceId = onHold[0].sourceHistoryEntryId;
+  const heldProcesses = onHold.map((l) => l.heldNextProcess);
+  if (totalHeld <= 0 || totalHeld >= 200 || !firstSourceId || heldProcesses.some((p) => !p || !cpmProcessCode(p)) || new Set(heldProcesses).size !== onHold.length || lots.some((l) => l.sharedCharge || l.manualReceipt || l.cpmProvenance?.source === "manual" || l.sourceHistoryEntryId !== firstSourceId || activeLotInterruptions(seed, l).length) || seed.machines.some((m) => m.currentJob.quantity > 0 && m.currentJob.workOrder?.trim() === onHold[0].workOrder.trim()) || seed.manualBatches?.some((b) => b.workOrder?.trim() === onHold[0].workOrder.trim() && (b.locked || b.routeCommitted || b.status === "planned"))) return [];
+  const closed = [];
+  for (const held of onHold) {
+    const process2 = held.heldNextProcess;
+    if (!Number.isSafeInteger(held.availableQuantity) || held.availableQuantity <= 0 || !Number.isFinite(held.readyAt) || held.readyAt > at || seed.processCurrentJobs?.some((j) => j.wipLotId === held.id) || seed.processOperationOverrides?.some((o) => o.batchId === held.id || lots.some((l) => l.id === o.batchId) && o.process === process2 && (Boolean(o.parallelAllocations?.length) || o.routeMode === "manual"))) continue;
+    const [stage, duplicate] = order.stages?.filter((s) => s.workCenterCode === cpmProcessCode(process2)) ?? [];
+    const good = stage?.goodQty;
+    const scrap = stage?.scrapQty;
+    const input = held.completedSteps.at(-1)?.quantity;
+    const run = stage?.lastRunAt;
+    if (duplicate || !good || !input || scrap == null || scrap < 0 || !run || !Number.isFinite(Date.parse(run)) || factoryNowSerial(run) > at || ![input, good, scrap].every(Number.isSafeInteger) || stage.totalProducedQty != null && stage.totalProducedQty !== good + scrap || input !== good + scrap + held.availableQuantity) continue;
+    const threshold = process2 === "gkm" ? CPM_GKM_AUTO_COMPLETE_MIN_RATIO : CPM_DOWNSTREAM_AUTO_COMPLETE_MIN_RATIO;
+    if ((good + scrap) * 100 < input * Math.round(threshold * 100)) continue;
+    const descendants = [];
+    const seen = /* @__PURE__ */ new Set([held.id]);
+    const queue = [held.id];
+    while (queue.length) {
+      const parentId = queue.shift();
+      for (const candidate of seed.wipLots ?? []) {
+        if (candidate.parentLotId === parentId && !seen.has(candidate.id)) {
+          seen.add(candidate.id);
+          descendants.push(candidate);
+          queue.push(candidate.id);
+        }
+      }
+    }
+    const matchingChild = descendants.filter(
+      (child) => child.workOrder === held.workOrder && child.product === held.product && child.stage !== "on-hold" && child.completedSteps.some((s) => s.process === process2 && s.quantity === good)
+    );
+    if (matchingChild.length !== 1) continue;
+    closed.push([held.id, { process: process2, threshold, shipped: 0, good, ready: 0, held: held.availableQuantity }]);
+  }
+  return closed;
 }
 function closedShipmentDifferences(seed, snapshot) {
   const closed = /* @__PURE__ */ new Map();
@@ -533,8 +557,7 @@ function closedShipmentDifferences(seed, snapshot) {
   for (const [key, lots] of groups) {
     const order = orders.get(key);
     if (!order || conflicts.has(key)) continue;
-    const differenceBeforeShipment = processDifference(seed, lots, order, at);
-    if (differenceBeforeShipment) closed.set(...differenceBeforeShipment);
+    for (const [id, diff] of processDifferences(seed, lots, order, at)) closed.set(id, diff);
     const stages = order.stages?.filter((s) => s.workCenterCode === "290");
     const good = stages?.length === 1 ? stages[0].goodQty : void 0;
     if (!good || !Number.isSafeInteger(good) || good <= 0) continue;
@@ -1487,6 +1510,80 @@ function dynamicFlowTiming(seed, calendarSeed, resource, predecessor, requestedS
 
 // lib/process-completion-time.ts
 var SERIAL_EPOCH = Date.UTC(1899, 11, 30);
+
+// lib/cpm-provenance.ts
+var VALID_SOURCES = /* @__PURE__ */ new Set(["cpm-auto", "cpm-assisted", "manual"]);
+function isValidScalar(value) {
+  if (typeof value === "number") return Number.isFinite(value);
+  if (typeof value === "string") return value.length <= 200;
+  return false;
+}
+function isValidTimestamp(value) {
+  return typeof value === "string" && value.length > 0 && value.length <= 64 && Number.isFinite(Date.parse(value));
+}
+function cleanOptionalText(value, maxLen) {
+  if (value === void 0) return void 0;
+  if (typeof value !== "string" || value.length > maxLen) {
+    throw new Error("CPM kaynak metni ge\xE7ersiz.");
+  }
+  return value;
+}
+function validateCpmFieldProvenance(value) {
+  if (!value || typeof value !== "object" || Array.isArray(value)) {
+    throw new Error("CPM kaynak bilgisi ge\xE7ersiz.");
+  }
+  const obj = value;
+  const allowedKeys = /* @__PURE__ */ new Set(["source", "cpmCapturedAt", "cpmValue", "manualEditedAt", "manualEditedBy", "previousManualEntry"]);
+  for (const key of Object.keys(obj)) {
+    if (!allowedKeys.has(key)) throw new Error("CPM kaynak bilgisinde beklenmeyen alan var.");
+  }
+  if (typeof obj.source !== "string" || !VALID_SOURCES.has(obj.source)) {
+    throw new Error("CPM kaynak t\xFCr\xFC ge\xE7ersiz.");
+  }
+  if (obj.cpmCapturedAt !== void 0 && !isValidTimestamp(obj.cpmCapturedAt)) {
+    throw new Error("CPM okuma zaman\u0131 ge\xE7ersiz.");
+  }
+  if (obj.cpmValue !== void 0 && !isValidScalar(obj.cpmValue)) {
+    throw new Error("CPM kaynak de\u011Feri ge\xE7ersiz.");
+  }
+  if (obj.manualEditedAt !== void 0 && !isValidTimestamp(obj.manualEditedAt)) {
+    throw new Error("Manuel d\xFCzenleme zaman\u0131 ge\xE7ersiz.");
+  }
+  const manualEditedBy = cleanOptionalText(obj.manualEditedBy, 120);
+  let previousManualEntry;
+  if (obj.previousManualEntry !== void 0) {
+    const prev = obj.previousManualEntry;
+    if (!prev || typeof prev !== "object" || Array.isArray(prev)) {
+      throw new Error("\xD6nceki manuel giri\u015F bilgisi ge\xE7ersiz.");
+    }
+    const prevObj = prev;
+    const prevAllowed = /* @__PURE__ */ new Set(["value", "enteredAt", "enteredBy", "note", "supersededAt"]);
+    for (const key of Object.keys(prevObj)) {
+      if (!prevAllowed.has(key)) throw new Error("\xD6nceki manuel giri\u015F bilgisinde beklenmeyen alan var.");
+    }
+    if (!isValidScalar(prevObj.value) || !isValidTimestamp(prevObj.enteredAt)) {
+      throw new Error("\xD6nceki manuel giri\u015F de\u011Feri veya zaman\u0131 ge\xE7ersiz.");
+    }
+    if (prevObj.supersededAt !== void 0 && !isValidTimestamp(prevObj.supersededAt)) {
+      throw new Error("\xD6nceki manuel giri\u015F de\u011Fi\u015Fim zaman\u0131 ge\xE7ersiz.");
+    }
+    previousManualEntry = {
+      value: prevObj.value,
+      enteredAt: prevObj.enteredAt,
+      ...cleanOptionalText(prevObj.enteredBy, 120) !== void 0 ? { enteredBy: prevObj.enteredBy } : {},
+      ...cleanOptionalText(prevObj.note, 200) !== void 0 ? { note: prevObj.note } : {},
+      ...prevObj.supersededAt !== void 0 ? { supersededAt: prevObj.supersededAt } : {}
+    };
+  }
+  return {
+    source: obj.source,
+    ...obj.cpmCapturedAt !== void 0 ? { cpmCapturedAt: obj.cpmCapturedAt } : {},
+    ...obj.cpmValue !== void 0 ? { cpmValue: obj.cpmValue } : {},
+    ...obj.manualEditedAt !== void 0 ? { manualEditedAt: obj.manualEditedAt } : {},
+    ...manualEditedBy !== void 0 ? { manualEditedBy } : {},
+    ...previousManualEntry !== void 0 ? { previousManualEntry } : {}
+  };
+}
 
 // lib/wip-ledger.ts
 var terminalStages = /* @__PURE__ */ new Set(["delivered", "scrapped"]);
@@ -2913,80 +3010,6 @@ function buildDownstreamProcessPlan(seed, result, includeInterruptedCandidates =
     plan
   };
   return plan;
-}
-
-// lib/cpm-provenance.ts
-var VALID_SOURCES = /* @__PURE__ */ new Set(["cpm-auto", "cpm-assisted", "manual"]);
-function isValidScalar(value) {
-  if (typeof value === "number") return Number.isFinite(value);
-  if (typeof value === "string") return value.length <= 200;
-  return false;
-}
-function isValidTimestamp(value) {
-  return typeof value === "string" && value.length > 0 && value.length <= 64 && Number.isFinite(Date.parse(value));
-}
-function cleanOptionalText(value, maxLen) {
-  if (value === void 0) return void 0;
-  if (typeof value !== "string" || value.length > maxLen) {
-    throw new Error("CPM kaynak metni ge\xE7ersiz.");
-  }
-  return value;
-}
-function validateCpmFieldProvenance(value) {
-  if (!value || typeof value !== "object" || Array.isArray(value)) {
-    throw new Error("CPM kaynak bilgisi ge\xE7ersiz.");
-  }
-  const obj = value;
-  const allowedKeys = /* @__PURE__ */ new Set(["source", "cpmCapturedAt", "cpmValue", "manualEditedAt", "manualEditedBy", "previousManualEntry"]);
-  for (const key of Object.keys(obj)) {
-    if (!allowedKeys.has(key)) throw new Error("CPM kaynak bilgisinde beklenmeyen alan var.");
-  }
-  if (typeof obj.source !== "string" || !VALID_SOURCES.has(obj.source)) {
-    throw new Error("CPM kaynak t\xFCr\xFC ge\xE7ersiz.");
-  }
-  if (obj.cpmCapturedAt !== void 0 && !isValidTimestamp(obj.cpmCapturedAt)) {
-    throw new Error("CPM okuma zaman\u0131 ge\xE7ersiz.");
-  }
-  if (obj.cpmValue !== void 0 && !isValidScalar(obj.cpmValue)) {
-    throw new Error("CPM kaynak de\u011Feri ge\xE7ersiz.");
-  }
-  if (obj.manualEditedAt !== void 0 && !isValidTimestamp(obj.manualEditedAt)) {
-    throw new Error("Manuel d\xFCzenleme zaman\u0131 ge\xE7ersiz.");
-  }
-  const manualEditedBy = cleanOptionalText(obj.manualEditedBy, 120);
-  let previousManualEntry;
-  if (obj.previousManualEntry !== void 0) {
-    const prev = obj.previousManualEntry;
-    if (!prev || typeof prev !== "object" || Array.isArray(prev)) {
-      throw new Error("\xD6nceki manuel giri\u015F bilgisi ge\xE7ersiz.");
-    }
-    const prevObj = prev;
-    const prevAllowed = /* @__PURE__ */ new Set(["value", "enteredAt", "enteredBy", "note", "supersededAt"]);
-    for (const key of Object.keys(prevObj)) {
-      if (!prevAllowed.has(key)) throw new Error("\xD6nceki manuel giri\u015F bilgisinde beklenmeyen alan var.");
-    }
-    if (!isValidScalar(prevObj.value) || !isValidTimestamp(prevObj.enteredAt)) {
-      throw new Error("\xD6nceki manuel giri\u015F de\u011Feri veya zaman\u0131 ge\xE7ersiz.");
-    }
-    if (prevObj.supersededAt !== void 0 && !isValidTimestamp(prevObj.supersededAt)) {
-      throw new Error("\xD6nceki manuel giri\u015F de\u011Fi\u015Fim zaman\u0131 ge\xE7ersiz.");
-    }
-    previousManualEntry = {
-      value: prevObj.value,
-      enteredAt: prevObj.enteredAt,
-      ...cleanOptionalText(prevObj.enteredBy, 120) !== void 0 ? { enteredBy: prevObj.enteredBy } : {},
-      ...cleanOptionalText(prevObj.note, 200) !== void 0 ? { note: prevObj.note } : {},
-      ...prevObj.supersededAt !== void 0 ? { supersededAt: prevObj.supersededAt } : {}
-    };
-  }
-  return {
-    source: obj.source,
-    ...obj.cpmCapturedAt !== void 0 ? { cpmCapturedAt: obj.cpmCapturedAt } : {},
-    ...obj.cpmValue !== void 0 ? { cpmValue: obj.cpmValue } : {},
-    ...obj.manualEditedAt !== void 0 ? { manualEditedAt: obj.manualEditedAt } : {},
-    ...manualEditedBy !== void 0 ? { manualEditedBy } : {},
-    ...previousManualEntry !== void 0 ? { previousManualEntry } : {}
-  };
 }
 
 // lib/process-stock.ts
