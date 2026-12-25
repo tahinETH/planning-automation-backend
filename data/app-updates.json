@@ -1,5 +1,13 @@
 [
   {
+    "id": "2026-12-25-sarj-yolculugu-adetleri",
+    "created_at": "2026-12-25T10:02:00Z",
+    "title": "Şarj Yolculuğu’nda üretim ve sevk adetleri",
+    "bullets": [
+      "Seçili miktarı, sevke ayrılan adedi ve şarjda kalanı karşılaştırın. Proseslerin brüt, sağlam ve ıskarta adetleri aynı tabloda görünür. Kayıt kodu için CPM’den aktarıldı seçeneğini açın."
+    ]
+  },
+  {
     "id": "2026-12-24-teslimat-plani-blokeli-isler",
     "title": "Blokeli işleri silmeden teslimat planını indirin",
     "created_at": "2026-12-24T10:19:58Z",
