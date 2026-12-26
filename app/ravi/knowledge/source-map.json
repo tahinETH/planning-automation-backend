@@ -3345,8 +3345,8 @@
       "source": "\"\"\"Ravi: grounded, read-only planning assistance.\"\"\"\n"
     },
     "backend/app/ravi/knowledge.py": {
-      "sha256": "8eb4e53a353a5d6b3a6cc0fbace40f95acbbc6f1f968f4664e4e6372a75f4f19",
-      "lines": 153,
+      "sha256": "a4c2673098b08f817ca8f7d07d3c6294729aa4a11e955fcbee054a89337cd356",
+      "lines": 179,
       "symbols": [
         {
           "name": "catalog",
@@ -3369,44 +3369,54 @@
           "endLine": 30
         },
         {
+          "name": "_indexed_topics",
+          "line": 34,
+          "endLine": 43
+        },
+        {
+          "name": "_indexed_source_modules",
+          "line": 47,
+          "endLine": 55
+        },
+        {
           "name": "_nav_cue_stems",
-          "line": 44,
-          "endLine": 54
+          "line": 69,
+          "endLine": 79
         },
         {
           "name": "search_topics",
-          "line": 57,
-          "endLine": 70
+          "line": 82,
+          "endLine": 93
         },
         {
           "name": "read_topic",
-          "line": 73,
-          "endLine": 77
+          "line": 96,
+          "endLine": 100
         },
         {
           "name": "relevant_topics",
-          "line": 80,
-          "endLine": 98
+          "line": 103,
+          "endLine": 121
         },
         {
           "name": "for_model",
-          "line": 101,
-          "endLine": 103
+          "line": 124,
+          "endLine": 126
         },
         {
           "name": "navigation_targets",
-          "line": 106,
-          "endLine": 112
+          "line": 129,
+          "endLine": 135
         },
         {
           "name": "search_source",
-          "line": 115,
-          "endLine": 133
+          "line": 138,
+          "endLine": 159
         },
         {
           "name": "read_source",
-          "line": 136,
-          "endLine": 153
+          "line": 162,
+          "endLine": 179
         }
       ],
       "dependencies": [
@@ -3420,7 +3430,7 @@
         "unicodedata"
       ],
       "endpoints": [],
-      "source": "from __future__ import annotations\nfrom ..production_area import production_area\n\nfrom functools import lru_cache\nimport hashlib\nimport json\nfrom pathlib import Path\nimport re\nimport unicodedata\n\nDIRECTORY = Path(__file__).with_name(\"knowledge\")\n\n\n@lru_cache(maxsize=1)\ndef catalog() -> dict:\n    return json.loads((DIRECTORY / \"topics.json\").read_text())\n\n\n@lru_cache(maxsize=1)\ndef source_map() -> dict:\n    return json.loads((DIRECTORY / \"source-map.json\").read_text())\n\n\n@lru_cache(maxsize=1)\ndef version() -> str:\n    return hashlib.sha256((DIRECTORY / \"topics.json\").read_bytes() + (DIRECTORY / \"source-map.json\").read_bytes()).hexdigest()[:16]\n\n\ndef normalize(value: str) -> str:\n    return \"\".join(char for char in unicodedata.normalize(\"NFKD\", value.lower().replace(\"ı\", \"i\")) if not unicodedata.combining(char))\n\n\n_NAV_EXACT_TOKENS = {\n    \"ac\", \"acar\", \"acarim\", \"acayim\", \"acmak\", \"acilir\", \"aciyorum\", \"acabilir\", \"acabilirim\",\n    \"yer\", \"yeri\", \"yerde\", \"yere\", \"nerde\",\n    \"gidelim\", \"gideyim\", \"giderim\", \"gidebilir\", \"gidebilirim\",\n}\n_NAV_PREFIXES = (\n    \"git\", \"nered\", \"nerey\", \"gotur\", \"sekme\", \"dugme\",\n    \"buton\", \"ekran\", \"alan\", \"ayar\", \"tatil\", \"bakim\",\n)\n\n\ndef _nav_cue_stems(tokens: list[str]) -> set[str]:\n    stems: set[str] = set()\n    for token in tokens:\n        if token in _NAV_EXACT_TOKENS:\n            stems.add(token)\n        else:\n            for prefix in _NAV_PREFIXES:\n                if token.startswith(prefix):\n                    stems.add(prefix)\n                    break\n    return stems\n\n\ndef search_topics(query: str, limit: int = 5) -> list[dict]:\n    tokens = re.findall(r\"\\w+\", normalize(query))\n    nav_stems = _nav_cue_stems(tokens)\n    words = {token for token in tokens if len(token) >= 3} | {stem for stem in nav_stems if len(stem) >= 3}\n    ranked = []\n    for topic in catalog()[\"topics\"]:\n        heading = normalize(\" \".join([topic[\"id\"], topic[\"title\"], *topic[\"aliases\"]]))\n        body = normalize(topic[\"body\"])\n        score = sum(4 * (word in heading) + (word in body) for word in words)\n        if topic[\"id\"] == \"app-navigation\" and nav_stems:\n            score += 4 + min(len(nav_stems), 3) * 2\n        if score:\n            ranked.append((score, topic))\n    return [topic for _, topic in sorted(ranked, key=lambda pair: -pair[0])[:limit]]\n\n\ndef read_topic(topic_id: str) -> dict:\n    topic = next((topic for topic in catalog()[\"topics\"] if topic[\"id\"] == topic_id), None)\n    if topic is None:\n        raise ValueError(\"Bilinmeyen bilgi başlığı\")\n    return topic\n\n\ndef relevant_topics(query: str, view: str, screens: dict) -> list[dict]:\n    \"\"\"Include visible plan guidance for short questions; keep the three-topic limit.\n\n    Screen values select known explanations only. They do not supply instructions,\n    identity, permission, or proof that a write succeeded.\n    \"\"\"\n    card = screens.get(\"collaboration\")\n    card = card if isinstance(card, dict) else {}\n    selected = []\n    if card.get(\"needsRecovery\") is True or card.get(\"cacheWarning\") is True:\n        selected.append(read_topic(\"save-recovery\"))\n    if view == \"scenarios\" or card.get(\"controlsOpen\") is True or isinstance(screens.get(\"plan-publication\"), dict):\n        selected.append(read_topic(\"plan-workspaces\"))\n    seen = {topic[\"id\"] for topic in selected}\n    for topic in search_topics(query, 3):\n        if topic[\"id\"] not in seen:\n            selected.append(topic)\n            seen.add(topic[\"id\"])\n    return selected[:3]\n\n\ndef for_model(topic: dict) -> dict:\n    \"\"\"Teach in the user's vocabulary; implementation notes stay in the maintenance catalog.\"\"\"\n    return {key: topic[key] for key in (\"id\", \"title\", \"body\", \"userSources\") if key in topic}\n\n\ndef navigation_targets(is_admin: bool) -> list[dict]:\n    area = production_area.get()\n    return [\n        ({**target, \"label\": \"Üretim talebini yükle\"} if target[\"id\"] == \"order-import\" and area == \"cubuk-filtre\" else target)\n        for target in catalog()[\"navigation\"]\n        if (is_admin or not target.get(\"adminOnly\")) and (not target.get(\"productionArea\") or target[\"productionArea\"] == area)\n    ]\n\n\ndef search_source(query: str) -> list[dict]:\n    words = set(re.findall(r\"[\\w-]{3,}\", normalize(query)))\n    matches = []\n    for path, module in source_map()[\"modules\"].items():\n        symbols = [symbol for symbol in module[\"symbols\"] if any(word in normalize(symbol[\"name\"]) for word in words)][:12]\n        score = sum(word in normalize(path) for word in words) * 8 + len(symbols) * 5\n        if any(normalize(symbol[\"name\"]) == normalize(query) for symbol in symbols):\n            score += 20\n        snippets = []\n        if not score and len(query.strip()) >= 4:\n            for index, line in enumerate(module[\"source\"].splitlines()):\n                if normalize(query) in normalize(line):\n                    snippets.append({\"line\": index + 1, \"text\": line[:250]})\n                    if len(snippets) >= 3:\n                        break\n            score = len(snippets)\n        if score:\n            matches.append((score, {\"path\": path, \"lines\": module[\"lines\"], \"symbols\": symbols, \"matches\": snippets, \"dependencies\": module[\"dependencies\"], \"endpoints\": module[\"endpoints\"]}))\n    return [match for _, match in sorted(matches, key=lambda pair: -pair[0])[:6]]\n\n\ndef read_source(path: str, start_line: int = 1, line_count: int = 80) -> dict:\n    module = source_map()[\"modules\"].get(path)\n    if module is None:\n        raise ValueError(\"Kaynak haritasında bu dosya yok\")\n    if not 1 <= start_line <= module[\"lines\"] or not 1 <= line_count <= 120:\n        raise ValueError(\"Geçerli satır aralığı seçin (en fazla 120 satır)\")\n    lines = module[\"source\"].splitlines()\n    selected = []\n    size = 0\n    for index in range(start_line - 1, min(len(lines), start_line - 1 + line_count)):\n        line = lines[index]\n        # A minified JSX line may be larger than the complete result budget.\n        selected.append({\"line\": index + 1, \"text\": line[:12000], \"truncated\": len(line) > 12000})\n        size += len(selected[-1][\"text\"])\n        if size >= 12000:\n            break\n    return {\"path\": path, \"sha256\": module[\"sha256\"], \"totalLines\": len(lines), \"lines\": selected,\n            \"nextLine\": selected[-1][\"line\"] + 1 if selected and selected[-1][\"line\"] < len(lines) else None}\n"
+      "source": "from __future__ import annotations\nfrom ..production_area import production_area\n\nfrom functools import lru_cache\nimport hashlib\nimport json\nfrom pathlib import Path\nimport re\nimport unicodedata\n\nDIRECTORY = Path(__file__).with_name(\"knowledge\")\n\n\n@lru_cache(maxsize=1)\ndef catalog() -> dict:\n    return json.loads((DIRECTORY / \"topics.json\").read_text())\n\n\n@lru_cache(maxsize=1)\ndef source_map() -> dict:\n    return json.loads((DIRECTORY / \"source-map.json\").read_text())\n\n\n@lru_cache(maxsize=1)\ndef version() -> str:\n    return hashlib.sha256((DIRECTORY / \"topics.json\").read_bytes() + (DIRECTORY / \"source-map.json\").read_bytes()).hexdigest()[:16]\n\n\ndef normalize(value: str) -> str:\n    return \"\".join(char for char in unicodedata.normalize(\"NFKD\", value.lower().replace(\"ı\", \"i\")) if not unicodedata.combining(char))\n\n\n@lru_cache(maxsize=1)\ndef _indexed_topics() -> tuple[tuple[dict, str, str], ...]:\n    \"\"\"Pre-normalize topic headings and bodies once instead of per query.\"\"\"\n    return tuple(\n        (\n            topic,\n            normalize(\" \".join([topic[\"id\"], topic[\"title\"], *topic[\"aliases\"]])),\n            normalize(topic[\"body\"]),\n        )\n        for topic in catalog()[\"topics\"]\n    )\n\n\n@lru_cache(maxsize=1)\ndef _indexed_source_modules() -> tuple[tuple[str, dict, str, tuple[tuple[dict, str], ...], str], ...]:\n    \"\"\"Pre-normalize module paths, symbol names, and full source for fast lookup.\"\"\"\n    entries = []\n    for path, module in source_map()[\"modules\"].items():\n        norm_path = normalize(path)\n        norm_symbols = tuple((symbol, normalize(symbol[\"name\"])) for symbol in module[\"symbols\"])\n        norm_source = normalize(module[\"source\"])\n        entries.append((path, module, norm_path, norm_symbols, norm_source))\n    return tuple(entries)\n\n\n_NAV_EXACT_TOKENS = {\n    \"ac\", \"acar\", \"acarim\", \"acayim\", \"acmak\", \"acilir\", \"aciyorum\", \"acabilir\", \"acabilirim\",\n    \"yer\", \"yeri\", \"yerde\", \"yere\", \"nerde\",\n    \"gidelim\", \"gideyim\", \"giderim\", \"gidebilir\", \"gidebilirim\",\n}\n_NAV_PREFIXES = (\n    \"git\", \"nered\", \"nerey\", \"gotur\", \"sekme\", \"dugme\",\n    \"buton\", \"ekran\", \"alan\", \"ayar\", \"tatil\", \"bakim\",\n)\n\n\ndef _nav_cue_stems(tokens: list[str]) -> set[str]:\n    stems: set[str] = set()\n    for token in tokens:\n        if token in _NAV_EXACT_TOKENS:\n            stems.add(token)\n        else:\n            for prefix in _NAV_PREFIXES:\n                if token.startswith(prefix):\n                    stems.add(prefix)\n                    break\n    return stems\n\n\ndef search_topics(query: str, limit: int = 5) -> list[dict]:\n    tokens = re.findall(r\"\\w+\", normalize(query))\n    nav_stems = _nav_cue_stems(tokens)\n    words = {token for token in tokens if len(token) >= 3} | {stem for stem in nav_stems if len(stem) >= 3}\n    ranked = []\n    for topic, heading, body in _indexed_topics():\n        score = sum(4 * (word in heading) + (word in body) for word in words)\n        if topic[\"id\"] == \"app-navigation\" and nav_stems:\n            score += 4 + min(len(nav_stems), 3) * 2\n        if score:\n            ranked.append((score, topic))\n    return [topic for _, topic in sorted(ranked, key=lambda pair: -pair[0])[:limit]]\n\n\ndef read_topic(topic_id: str) -> dict:\n    topic = next((topic for topic in catalog()[\"topics\"] if topic[\"id\"] == topic_id), None)\n    if topic is None:\n        raise ValueError(\"Bilinmeyen bilgi başlığı\")\n    return topic\n\n\ndef relevant_topics(query: str, view: str, screens: dict) -> list[dict]:\n    \"\"\"Include visible plan guidance for short questions; keep the three-topic limit.\n\n    Screen values select known explanations only. They do not supply instructions,\n    identity, permission, or proof that a write succeeded.\n    \"\"\"\n    card = screens.get(\"collaboration\")\n    card = card if isinstance(card, dict) else {}\n    selected = []\n    if card.get(\"needsRecovery\") is True or card.get(\"cacheWarning\") is True:\n        selected.append(read_topic(\"save-recovery\"))\n    if view == \"scenarios\" or card.get(\"controlsOpen\") is True or isinstance(screens.get(\"plan-publication\"), dict):\n        selected.append(read_topic(\"plan-workspaces\"))\n    seen = {topic[\"id\"] for topic in selected}\n    for topic in search_topics(query, 3):\n        if topic[\"id\"] not in seen:\n            selected.append(topic)\n            seen.add(topic[\"id\"])\n    return selected[:3]\n\n\ndef for_model(topic: dict) -> dict:\n    \"\"\"Teach in the user's vocabulary; implementation notes stay in the maintenance catalog.\"\"\"\n    return {key: topic[key] for key in (\"id\", \"title\", \"body\", \"userSources\") if key in topic}\n\n\ndef navigation_targets(is_admin: bool) -> list[dict]:\n    area = production_area.get()\n    return [\n        ({**target, \"label\": \"Üretim talebini yükle\"} if target[\"id\"] == \"order-import\" and area == \"cubuk-filtre\" else target)\n        for target in catalog()[\"navigation\"]\n        if (is_admin or not target.get(\"adminOnly\")) and (not target.get(\"productionArea\") or target[\"productionArea\"] == area)\n    ]\n\n\ndef search_source(query: str) -> list[dict]:\n    norm_query = normalize(query)\n    words = set(re.findall(r\"[\\w-]{3,}\", norm_query))\n    can_scan_body = len(query.strip()) >= 4\n    matches = []\n    for path, module, norm_path, norm_symbols, norm_source in _indexed_source_modules():\n        matched_pairs = [(symbol, norm_name) for symbol, norm_name in norm_symbols if any(word in norm_name for word in words)][:12]\n        symbols = [symbol for symbol, _ in matched_pairs]\n        score = sum(word in norm_path for word in words) * 8 + len(symbols) * 5\n        if any(norm_name == norm_query for _, norm_name in matched_pairs):\n            score += 20\n        snippets = []\n        if not score and can_scan_body and norm_query in norm_source:\n            for index, line in enumerate(module[\"source\"].splitlines()):\n                if norm_query in normalize(line):\n                    snippets.append({\"line\": index + 1, \"text\": line[:250]})\n                    if len(snippets) >= 3:\n                        break\n            score = len(snippets)\n        if score:\n            matches.append((score, {\"path\": path, \"lines\": module[\"lines\"], \"symbols\": symbols, \"matches\": snippets, \"dependencies\": module[\"dependencies\"], \"endpoints\": module[\"endpoints\"]}))\n    return [match for _, match in sorted(matches, key=lambda pair: -pair[0])[:6]]\n\n\ndef read_source(path: str, start_line: int = 1, line_count: int = 80) -> dict:\n    module = source_map()[\"modules\"].get(path)\n    if module is None:\n        raise ValueError(\"Kaynak haritasında bu dosya yok\")\n    if not 1 <= start_line <= module[\"lines\"] or not 1 <= line_count <= 120:\n        raise ValueError(\"Geçerli satır aralığı seçin (en fazla 120 satır)\")\n    lines = module[\"source\"].splitlines()\n    selected = []\n    size = 0\n    for index in range(start_line - 1, min(len(lines), start_line - 1 + line_count)):\n        line = lines[index]\n        # A minified JSX line may be larger than the complete result budget.\n        selected.append({\"line\": index + 1, \"text\": line[:12000], \"truncated\": len(line) > 12000})\n        size += len(selected[-1][\"text\"])\n        if size >= 12000:\n            break\n    return {\"path\": path, \"sha256\": module[\"sha256\"], \"totalLines\": len(lines), \"lines\": selected,\n            \"nextLine\": selected[-1][\"line\"] + 1 if selected and selected[-1][\"line\"] < len(lines) else None}\n"
     },
     "backend/app/ravi/models.py": {
       "sha256": "5fc05c62cc0cb568308a299366c4ba99e16bc254927e7bf93542b7fc4d66b43f",
