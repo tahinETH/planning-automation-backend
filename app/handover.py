@@ -8,8 +8,6 @@ from pathlib import Path
 import re
 import shutil
 import sqlite3
-import subprocess
-import sys
 import tempfile
 from datetime import datetime, timezone
 
@@ -98,9 +96,8 @@ def import_offline_opening(source: Path, target: Path, *, area: str, generation_
                 return {'generation': generation_id, 'sourceSha256': expected_sha256, 'replayed': True}
         with tempfile.TemporaryDirectory(prefix='.opening-', dir=target.parent) as scratch:
             temporary = Path(scratch) / 'opening.sqlite'
-            env = dict(os.environ, APP_ENV='test', AUTH_TEST_MODE='false', DATABASE_PATH=str(temporary), UPLOAD_DIR=str(Path(scratch) / 'uploads'))
-            subprocess.run([sys.executable, '-c', 'from app.database import init_database; init_database()'],
-                           cwd=Path(__file__).resolve().parents[1], env=env, check=True, capture_output=True, timeout=60)
+            from .database import init_database
+            init_database(database_path=temporary, upload_dir=Path(scratch) / 'uploads')
             with _readonly(source) as original, sqlite3.connect(temporary) as output:
                 output.row_factory = sqlite3.Row
                 original.execute('BEGIN')

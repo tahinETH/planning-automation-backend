@@ -32,8 +32,11 @@ def now_iso() -> str:
 
 
 @contextmanager
-def connection(*, shared: bool = False) -> Iterator[sqlite3.Connection]:
-    path = settings.database_path if shared else area_database_path(settings.database_path)
+def connection(*, shared: bool = False, path_override: Path | None = None) -> Iterator[sqlite3.Connection]:
+    if path_override is not None:
+        path = path_override
+    else:
+        path = settings.database_path if shared else area_database_path(settings.database_path)
     path.parent.mkdir(parents=True, exist_ok=True)
     db = sqlite3.connect(path)
     db.row_factory = sqlite3.Row
@@ -112,9 +115,9 @@ def _audited_planning_write(function):
     return write
 
 
-def init_database() -> None:
-    settings.upload_dir.mkdir(parents=True, exist_ok=True)
-    with connection() as db:
+def init_database(*, database_path: Path | None = None, upload_dir: Path | None = None) -> None:
+    (upload_dir or settings.upload_dir).mkdir(parents=True, exist_ok=True)
+    with connection(path_override=database_path) as db:
         db.executescript(
             """
             CREATE TABLE IF NOT EXISTS operation_requests (
@@ -327,8 +330,8 @@ def init_database() -> None:
 
 
     from .collaboration import init_collaboration
-    with connection() as db:
-        if production_area.get() == "torna":
+    with connection(path_override=database_path) as db:
+        if database_path is not None or production_area.get() == "torna":
             db.execute("""CREATE TABLE IF NOT EXISTS shared_holidays (
                 id TEXT PRIMARY KEY CHECK(id='default'), holidays_json TEXT NOT NULL, updated_at TEXT NOT NULL,
                 updated_by_id TEXT NOT NULL DEFAULT '', updated_by_name TEXT NOT NULL DEFAULT '')""")
