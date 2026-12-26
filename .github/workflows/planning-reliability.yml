@@ -25,5 +25,5 @@ jobs:
       - run: pip install -r requirements.txt ruff
       - name: Static lint check (unused imports, redefinitions, bare excepts)
         run: ruff check app
-      - name: All backend regression tests
-        run: python -m pytest -q
+      - name: All backend regression tests (parallel workers)
+        run: python scripts/run_pytest_parallel.py
