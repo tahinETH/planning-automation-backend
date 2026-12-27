@@ -5162,6 +5162,13 @@ function deliveryTimestampBounds(timestamp) {
   const lower = Date.parse(dayOnly ? `${timestamp}T00:00:00+03:00` : timestamp);
   return [lower, dayOnly ? lower + 864e5 - 1 : lower];
 }
+var uncertainCutoff = () => new Error("Teslim saati bilinmeyen g\xFCn kesim aral\u0131\u011F\u0131n\u0131n i\xE7inde b\xF6l\xFCn\xFCyor. Tam g\xFCn\xFC kapsayan tarih aral\u0131\u011F\u0131n\u0131 se\xE7in veya ger\xE7ek teslim saatini do\u011Frulay\u0131n.");
+function deliveryAtOrBeforeCutoff(timestamp, cutoff) {
+  const [lower, upper] = deliveryTimestampBounds(timestamp), boundary = Date.parse(cutoff);
+  if (!Number.isFinite(boundary)) return false;
+  if (lower <= boundary && upper > boundary) throw uncertainCutoff();
+  return upper <= boundary;
+}
 function observationKey(row) {
   return JSON.stringify([
     row.id,
@@ -23251,6 +23258,127 @@ function syncCpmCycleRates(seed, snapshot) {
   return draft;
 }
 
+// lib/delivery-plan.ts
+var DAY_MS3 = 864e5;
+function isoDateToSerial(value) {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) return Number.NaN;
+  const timestamp = Date.parse(`${value}T00:00:00Z`);
+  if (!Number.isFinite(timestamp) || new Date(timestamp).toISOString().slice(0, 10) !== value) return Number.NaN;
+  return (timestamp - Date.UTC(1899, 11, 30)) / DAY_MS3;
+}
+function isoWeek(serial2) {
+  const date = excelSerialToDate(Math.floor(serial2));
+  const day = date.getUTCDay() || 7;
+  date.setUTCDate(date.getUTCDate() + 4 - day);
+  const yearStart = new Date(Date.UTC(date.getUTCFullYear(), 0, 1));
+  return Math.ceil(((date.getTime() - yearStart.getTime()) / DAY_MS3 + 1) / 7);
+}
+function weekStart(serial2) {
+  const date = excelSerialToDate(Math.floor(serial2));
+  const day = date.getUTCDay() || 7;
+  return Math.floor(serial2) - day + 1;
+}
+function deliveryActuals(seed, start, end, snapshot) {
+  const dailyDemand = seed.dailyCustomerDemand ?? seed.monthlyCustomerDemand;
+  const cutoff = isoDateToSerial(seed.customerDemand?.snapshotDate ?? "");
+  const seenDeliveries = /* @__PURE__ */ new Set();
+  const saved = (seed.productionHistory ?? []).flatMap((entry) => {
+    if (entry.inventoryStatus !== "delivered" || entry.completedQuantity <= 0) return [];
+    if (seenDeliveries.has(entry.id)) return [];
+    seenDeliveries.add(entry.id);
+    const timestamp = effectiveDeliveryTimestamp(entry);
+    const deliveredAt = timestamp ? isoDateToSerial(factoryDateInput(timestamp)) : Number.NaN;
+    if (!Number.isFinite(deliveredAt) || deliveredAt < start || deliveredAt >= end + 1) return [];
+    return [{ id: entry.id, product: entry.product.trim().toUpperCase(), quantity: Math.max(0, Math.trunc(entry.completedQuantity)), deliveredAt, beforeSnapshot: dailyDemand ? deliveryAtOrBeforeCutoff(timestamp, seed.orderImport?.shipmentsThrough ?? "") : deliveredAt < cutoff }];
+  });
+  const unposted = unpostedShipmentLines(seed, snapshot).flatMap((item) => {
+    if (item.quantity <= 0 || seenDeliveries.has(item.id)) return [];
+    seenDeliveries.add(item.id);
+    const dayOnly = /^\d{4}-\d{2}-\d{2}$/.test(item.documentAt);
+    const timestamp = dayOnly ? item.documentAt : Number.isFinite(Date.parse(item.documentAt)) ? new Date(item.documentAt).toISOString() : "";
+    const deliveredAt = dayOnly ? isoDateToSerial(item.documentAt) : timestamp ? isoDateToSerial(factoryDateInput(timestamp)) : Number.NaN;
+    if (!Number.isFinite(deliveredAt) || deliveredAt < start || deliveredAt >= end + 1) return [];
+    return [{
+      id: item.id,
+      product: item.product,
+      quantity: Math.max(0, Math.trunc(item.quantity)),
+      deliveredAt,
+      beforeSnapshot: dailyDemand ? deliveryAtOrBeforeCutoff(timestamp, seed.orderImport?.shipmentsThrough ?? "") : deliveredAt < cutoff
+    }];
+  });
+  return [...saved, ...unposted];
+}
+
+// lib/delivery-tracking.ts
+var MAX_RETAINED_BASELINES = 52;
+function serialToIsoDate2(serial2) {
+  return excelSerialToDate(Math.floor(serial2)).toISOString().slice(0, 10);
+}
+function weekKeyFromMonday(mondaySerial) {
+  const monday = serialToIsoDate2(mondaySerial);
+  const date = excelSerialToDate(Math.floor(mondaySerial));
+  const day = date.getUTCDay() || 7;
+  date.setUTCDate(date.getUTCDate() + 4 - day);
+  const isoYear = date.getUTCFullYear();
+  const weekNum = isoWeek(mondaySerial);
+  const padded = String(weekNum).padStart(2, "0");
+  return {
+    weekId: `${isoYear}-W${padded}`,
+    monday,
+    label: `W${padded}`
+  };
+}
+function capturePublishedWeeklyBaselines(seed, result, today, publishedAt, cpmSnapshot) {
+  const current = weekStart(isoDateToSerial(today));
+  const currentIso = serialToIsoDate2(current);
+  const existing = new Map((seed.weeklyDeliveryBaselines ?? []).map((item) => [item.monday, item]));
+  const events = buildDeliveryReadinessEvents(seed, result, void 0, cpmSnapshot);
+  if (!events.length) return [...existing.values()].sort((a, b) => a.monday.localeCompare(b.monday)).slice(-MAX_RETAINED_BASELINES);
+  const plannedByWeek = /* @__PURE__ */ new Map();
+  for (const event of events) {
+    if (!Number.isFinite(event.readyAt) || event.readyAt < current) continue;
+    const pieces = Math.max(0, Math.trunc(event.quantity));
+    if (pieces <= 0) continue;
+    const mondaySerial = weekStart(Math.floor(event.readyAt));
+    const perProduct = plannedByWeek.get(mondaySerial) ?? /* @__PURE__ */ new Map();
+    const code3 = event.product.trim().toUpperCase();
+    perProduct.set(code3, (perProduct.get(code3) ?? 0) + pieces);
+    plannedByWeek.set(mondaySerial, perProduct);
+  }
+  const currentWeekActuals = /* @__PURE__ */ new Map();
+  for (const entry of deliveryActuals(seed, current, current + 6, cpmSnapshot)) {
+    const code3 = entry.product.trim().toUpperCase();
+    currentWeekActuals.set(code3, (currentWeekActuals.get(code3) ?? 0) + entry.quantity);
+  }
+  for (const [mondaySerial, perProduct] of plannedByWeek.entries()) {
+    const key2 = weekKeyFromMonday(mondaySerial);
+    if (key2.monday <= currentIso && existing.has(key2.monday)) continue;
+    const byProduct = {};
+    let totalPlanned = 0;
+    const products = /* @__PURE__ */ new Set([
+      ...perProduct.keys(),
+      ...key2.monday === currentIso ? currentWeekActuals.keys() : []
+    ]);
+    for (const product of [...products].sort()) {
+      const qty = (perProduct.get(product) ?? 0) + (key2.monday === currentIso ? currentWeekActuals.get(product) ?? 0 : 0);
+      if (qty > 0) {
+        byProduct[product] = qty;
+        totalPlanned += qty;
+      }
+    }
+    if (totalPlanned <= 0) continue;
+    existing.set(key2.monday, {
+      weekId: key2.weekId,
+      monday: key2.monday,
+      label: key2.label,
+      publishedAt,
+      totalPlanned,
+      byProduct
+    });
+  }
+  return [...existing.values()].sort((a, b) => a.monday.localeCompare(b.monday)).slice(-MAX_RETAINED_BASELINES);
+}
+
 // lib/cpm-filter-orders.ts
 var key = (s) => (s ?? "").trim().toUpperCase();
 var assignment = (b) => b.sharedCharge ? "shared:" + b.sharedCharge.id : "row:" + b.id;
@@ -23447,6 +23575,8 @@ try {
     }
     published.planNeedsRecalculation = false;
     delete published.planningResetVersion;
+    const baselines = capturePublishedWeeklyBaselines(published, rebased.result, factoryDateInput(), (/* @__PURE__ */ new Date()).toISOString());
+    if (baselines.length) published.weeklyDeliveryBaselines = baselines;
     assertTurningIdentityTransition(seed, published);
     response = { seed: published, result: rebased.result };
   } else if (request.action === "command") {

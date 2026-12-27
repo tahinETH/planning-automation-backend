@@ -601,6 +601,10 @@ def test_live_cpm_145h_snapshot_feeds_delivery_preview_and_export_without_saved_
     serial = (today - date(1899, 12, 30)).days
     snapshot_day = (today - timedelta(days=2)).isoformat()
     delivery_day = today.isoformat()
+    # Include the next workday when the test runs on Sunday (non-working day for GKM).
+    end_day = (today + timedelta(days=1)).isoformat() if today.weekday() == 6 else delivery_day
+    w1_start = today - timedelta(days=today.weekday())
+    w2_start = w1_start + timedelta(days=7)
     state["seed"].update(schemaVersion=22, holidays=[], calendarEvents=[], restrictions=[], savedBatches=[])
     state["seed"]["orders"] = []
     state["seed"]["orderImportGrossOrders"] = []
@@ -613,10 +617,15 @@ def test_live_cpm_145h_snapshot_feeds_delivery_preview_and_export_without_saved_
         "sourceFile": "Selsa_live.xlsx",
         "snapshotDate": snapshot_day,
         "importedAt": f"{snapshot_day}T08:00:00Z",
-        "activeScope": {"startWeekId": "W1", "endWeekId": "W1"},
-        "weeks": [{"id": "W1", "weekStart": (today - timedelta(days=today.weekday())).isoformat(),
-                   "weekEnd": (today + timedelta(days=5 - today.weekday())).isoformat()}],
-        "products": [{"product": "R902745116", "family": "PISTON", "weeklyDemands": [{"weekId": "W1", "balance": -1500, "cumulativeQuantity": 1500}]}],
+        "activeScope": {"startWeekId": "W1", "endWeekId": "W2"},
+        "weeks": [
+            {"id": "W1", "weekStart": w1_start.isoformat(), "weekEnd": (w1_start + timedelta(days=5)).isoformat()},
+            {"id": "W2", "weekStart": w2_start.isoformat(), "weekEnd": (w2_start + timedelta(days=5)).isoformat()},
+        ],
+        "products": [{"product": "R902745116", "family": "PISTON", "weeklyDemands": [
+            {"weekId": "W1", "balance": -1500, "cumulativeQuantity": 1500},
+            {"weekId": "W2", "balance": -1500, "cumulativeQuantity": 1500},
+        ]}],
     }
     state["seed"]["productionHistory"] = [
         {"id": "h-open-wash", "workOrder": "320-OPEN", "product": "R902745116", "originalQuantity": 520, "completedQuantity": 520,
@@ -656,7 +665,7 @@ def test_live_cpm_145h_snapshot_feeds_delivery_preview_and_export_without_saved_
     monkeypatch.setattr(reports, "is_environment_allowed", lambda config: True)
     monkeypatch.setattr(reports, "get_latest_snapshot", lambda config, area: {"snapshot": snapshot})
 
-    wide_scope = {"startDate": snapshot_day, "endDate": delivery_day}
+    wide_scope = {"startDate": snapshot_day, "endDate": end_day}
     shared_req = {"expectedRevision": state["updatedAt"], **wide_scope}
     initial_preview = client.post("/api/delivery-plan/preview", json=shared_req)
     assert initial_preview.status_code == 200, initial_preview.text
