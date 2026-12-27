@@ -30,6 +30,31 @@ def normalize(value: str) -> str:
     return "".join(char for char in unicodedata.normalize("NFKD", value.lower().replace("ı", "i")) if not unicodedata.combining(char))
 
 
+@lru_cache(maxsize=1)
+def _indexed_topics() -> tuple[tuple[dict, str, str], ...]:
+    """Pre-normalize topic headings and bodies once instead of per query."""
+    return tuple(
+        (
+            topic,
+            normalize(" ".join([topic["id"], topic["title"], *topic["aliases"]])),
+            normalize(topic["body"]),
+        )
+        for topic in catalog()["topics"]
+    )
+
+
+@lru_cache(maxsize=1)
+def _indexed_source_modules() -> tuple[tuple[str, dict, str, tuple[tuple[dict, str], ...], str], ...]:
+    """Pre-normalize module paths, symbol names, and full source for fast lookup."""
+    entries = []
+    for path, module in source_map()["modules"].items():
+        norm_path = normalize(path)
+        norm_symbols = tuple((symbol, normalize(symbol["name"])) for symbol in module["symbols"])
+        norm_source = normalize(module["source"])
+        entries.append((path, module, norm_path, norm_symbols, norm_source))
+    return tuple(entries)
+
+
 _NAV_EXACT_TOKENS = {
     "ac", "acar", "acarim", "acayim", "acmak", "acilir", "aciyorum", "acabilir", "acabilirim",
     "yer", "yeri", "yerde", "yere", "nerde",
@@ -59,9 +84,7 @@ def search_topics(query: str, limit: int = 5) -> list[dict]:
     nav_stems = _nav_cue_stems(tokens)
     words = {token for token in tokens if len(token) >= 3} | {stem for stem in nav_stems if len(stem) >= 3}
     ranked = []
-    for topic in catalog()["topics"]:
-        heading = normalize(" ".join([topic["id"], topic["title"], *topic["aliases"]]))
-        body = normalize(topic["body"])
+    for topic, heading, body in _indexed_topics():
         score = sum(4 * (word in heading) + (word in body) for word in words)
         if topic["id"] == "app-navigation" and nav_stems:
             score += 4 + min(len(nav_stems), 3) * 2
@@ -113,17 +136,20 @@ def navigation_targets(is_admin: bool) -> list[dict]:
 
 
 def search_source(query: str) -> list[dict]:
-    words = set(re.findall(r"[\w-]{3,}", normalize(query)))
+    norm_query = normalize(query)
+    words = set(re.findall(r"[\w-]{3,}", norm_query))
+    can_scan_body = len(query.strip()) >= 4
     matches = []
-    for path, module in source_map()["modules"].items():
-        symbols = [symbol for symbol in module["symbols"] if any(word in normalize(symbol["name"]) for word in words)][:12]
-        score = sum(word in normalize(path) for word in words) * 8 + len(symbols) * 5
-        if any(normalize(symbol["name"]) == normalize(query) for symbol in symbols):
+    for path, module, norm_path, norm_symbols, norm_source in _indexed_source_modules():
+        matched_pairs = [(symbol, norm_name) for symbol, norm_name in norm_symbols if any(word in norm_name for word in words)][:12]
+        symbols = [symbol for symbol, _ in matched_pairs]
+        score = sum(word in norm_path for word in words) * 8 + len(symbols) * 5
+        if any(norm_name == norm_query for _, norm_name in matched_pairs):
             score += 20
         snippets = []
-        if not score and len(query.strip()) >= 4:
+        if not score and can_scan_body and norm_query in norm_source:
             for index, line in enumerate(module["source"].splitlines()):
-                if normalize(query) in normalize(line):
+                if norm_query in normalize(line):
                     snippets.append({"line": index + 1, "text": line[:250]})
                     if len(snippets) >= 3:
                         break
