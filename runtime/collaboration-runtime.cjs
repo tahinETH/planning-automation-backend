@@ -2,16 +2,44 @@
 
 // lib/factory-time.ts
 var FACTORY_TIME_ZONE = "Europe/Istanbul";
+var ISTANBUL_FIXED_UTC_PLUS_3_MS = Date.UTC(2017, 0, 1);
+var ISTANBUL_OFFSET_MS = 3 * 36e5;
+var EXCEL_EPOCH_UTC_MS = Date.UTC(1899, 11, 30);
+var factoryDateFormatter = new Intl.DateTimeFormat("en-US", {
+  timeZone: FACTORY_TIME_ZONE,
+  year: "numeric",
+  month: "2-digit",
+  day: "2-digit"
+});
+var factoryDateTimeFormatter = new Intl.DateTimeFormat("en-US", {
+  timeZone: FACTORY_TIME_ZONE,
+  year: "numeric",
+  month: "2-digit",
+  day: "2-digit",
+  hour: "2-digit",
+  minute: "2-digit",
+  hourCycle: "h23"
+});
 function factoryNowSerial(value = /* @__PURE__ */ new Date()) {
-  return (Date.parse(`${factoryDateTimeInput(value)}:00Z`) - Date.UTC(1899, 11, 30)) / 864e5;
+  const date = value instanceof Date ? value : new Date(value);
+  const ms = date.getTime();
+  if (ms >= ISTANBUL_FIXED_UTC_PLUS_3_MS) {
+    const shiftedMinutes = Math.floor((ms + ISTANBUL_OFFSET_MS) / 6e4);
+    return (shiftedMinutes * 6e4 - EXCEL_EPOCH_UTC_MS) / 864e5;
+  }
+  return (Date.parse(`${factoryDateTimeInput(date)}:00Z`) - EXCEL_EPOCH_UTC_MS) / 864e5;
 }
 function factoryDateParts(value) {
-  const parts = new Intl.DateTimeFormat("en-US", {
-    timeZone: FACTORY_TIME_ZONE,
-    year: "numeric",
-    month: "2-digit",
-    day: "2-digit"
-  }).formatToParts(value);
+  const ms = value.getTime();
+  if (ms >= ISTANBUL_FIXED_UTC_PLUS_3_MS) {
+    const shifted = new Date(ms + ISTANBUL_OFFSET_MS);
+    return {
+      year: shifted.getUTCFullYear(),
+      month: shifted.getUTCMonth() + 1,
+      day: shifted.getUTCDate()
+    };
+  }
+  const parts = factoryDateFormatter.formatToParts(value);
   const part = (type) => Number(parts.find((item) => item.type === type)?.value ?? 0);
   return { year: part("year"), month: part("month"), day: part("day") };
 }
@@ -22,15 +50,12 @@ function factoryDateInput(value = /* @__PURE__ */ new Date()) {
 }
 function factoryDateTimeInput(value = /* @__PURE__ */ new Date()) {
   const date = value instanceof Date ? value : new Date(value);
-  const parts = new Intl.DateTimeFormat("en-US", {
-    timeZone: FACTORY_TIME_ZONE,
-    year: "numeric",
-    month: "2-digit",
-    day: "2-digit",
-    hour: "2-digit",
-    minute: "2-digit",
-    hourCycle: "h23"
-  }).formatToParts(date);
+  const ms = date.getTime();
+  if (ms >= ISTANBUL_FIXED_UTC_PLUS_3_MS) {
+    const shifted = new Date(ms + ISTANBUL_OFFSET_MS);
+    return `${String(shifted.getUTCFullYear()).padStart(4, "0")}-${String(shifted.getUTCMonth() + 1).padStart(2, "0")}-${String(shifted.getUTCDate()).padStart(2, "0")}T${String(shifted.getUTCHours()).padStart(2, "0")}:${String(shifted.getUTCMinutes()).padStart(2, "0")}`;
+  }
+  const parts = factoryDateTimeFormatter.formatToParts(date);
   const part = (type) => parts.find((item) => item.type === type)?.value ?? "00";
   return `${part("year")}-${part("month")}-${part("day")}T${part("hour")}:${part("minute")}`;
 }
@@ -9507,8 +9532,7 @@ function addWorkdays(startSerial, daysValue, holidays, offset) {
   let remaining = Math.max(0, Math.trunc(daysValue));
   while (remaining > 0) {
     serial2 += 1;
-    const day = excelSerialToDate(serial2).getUTCDay();
-    if (day !== 0 && !holidays.has(serial2)) remaining -= 1;
+    if ((serial2 % 7 + 7) % 7 !== 1 && !holidays.has(serial2)) remaining -= 1;
   }
   return serial2 + offset;
 }
@@ -9518,18 +9542,28 @@ function shiftCount(value) {
 }
 function machineDayCapacity(seed, machine, serialValue) {
   const serial2 = Math.floor(serialValue);
-  const events = (seed.calendarEvents ?? []).filter((event) => event.machineId === machine.id && serial2 >= Math.floor(event.start) && serial2 <= Math.floor(event.end));
-  const maintenance = events.find((event) => event.kind === "maintenance");
-  if (maintenance) return { shifts: 0, kind: "maintenance", label: maintenance.name || "Planl\u0131 bak\u0131m" };
-  const shiftOverride = [...events].reverse().find((event) => event.kind === "shift");
-  if (shiftOverride) return { shifts: shiftCount(shiftOverride.shiftCount), kind: "shift", label: shiftOverride.name || "Vardiya de\u011Fi\u015Fikli\u011Fi" };
-  const holiday = seed.holidays.find((item) => Math.floor(item.serial) === serial2);
-  if (holiday) {
-    const shifts = shiftCount(holiday.workingShifts);
-    return { shifts, kind: "holiday", label: shifts ? `${holiday.name} \xB7 ${shifts} vardiya` : holiday.name };
+  const calendarEvents = seed.calendarEvents;
+  if (calendarEvents && calendarEvents.length > 0) {
+    let shiftOverride;
+    for (let index = 0; index < calendarEvents.length; index += 1) {
+      const event = calendarEvents[index];
+      if (event.machineId !== machine.id || serial2 < Math.floor(event.start) || serial2 > Math.floor(event.end)) continue;
+      if (event.kind === "maintenance") return { shifts: 0, kind: "maintenance", label: event.name || "Planl\u0131 bak\u0131m" };
+      if (event.kind === "shift") shiftOverride = event;
+    }
+    if (shiftOverride) return { shifts: shiftCount(shiftOverride.shiftCount), kind: "shift", label: shiftOverride.name || "Vardiya de\u011Fi\u015Fikli\u011Fi" };
   }
-  if (excelSerialToDate(serial2).getUTCDay() === 0) return { shifts: 0, kind: "sunday", label: "Pazar \xB7 \xFCretim yok" };
-  return { shifts: shiftCount(machine.shiftFactor), kind: "normal", label: `${shiftCount(machine.shiftFactor)} vardiya` };
+  const holidays = seed.holidays;
+  for (let index = 0; index < holidays.length; index += 1) {
+    const item = holidays[index];
+    if (Math.floor(item.serial) === serial2) {
+      const shifts = shiftCount(item.workingShifts);
+      return { shifts, kind: "holiday", label: shifts ? `${item.name} \xB7 ${shifts} vardiya` : item.name };
+    }
+  }
+  if ((serial2 % 7 + 7) % 7 === 1) return { shifts: 0, kind: "sunday", label: "Pazar \xB7 \xFCretim yok" };
+  const normalShifts = shiftCount(machine.shiftFactor);
+  return { shifts: normalShifts, kind: "normal", label: `${normalShifts} vardiya` };
 }
 function addMachineWorkdays(seed, machine, startSerial, daysValue, offset) {
   const defaultShifts = shiftCount(machine.shiftFactor);
@@ -9565,17 +9599,19 @@ var DEFAULT_SETUP_SETTINGS = {
   sameFamilyDifferentDiameterHours: 2,
   crossFamilyHours: 5
 };
+function nonNegativeSetupValue(value, fallback) {
+  return Number.isFinite(value) ? Math.max(0, Number(value)) : fallback;
+}
 function getSetupSettings(seed) {
   const source = seed.setupSettings ?? DEFAULT_SETUP_SETTINGS;
   const model = source.model === "diameter-only" ? "diameter-only" : "product-family";
-  const nonNegative = (value, fallback) => Number.isFinite(value) ? Math.max(0, Number(value)) : fallback;
   return {
     model,
-    shiftHours: Math.max(1, Math.min(24, nonNegative(source.shiftHours, DEFAULT_SETUP_SETTINGS.shiftHours))),
-    sameDiameterHours: nonNegative(source.sameDiameterHours, DEFAULT_SETUP_SETTINGS.sameDiameterHours),
-    differentDiameterHours: nonNegative(source.differentDiameterHours, DEFAULT_SETUP_SETTINGS.differentDiameterHours),
-    sameFamilyDifferentDiameterHours: nonNegative(source.sameFamilyDifferentDiameterHours, DEFAULT_SETUP_SETTINGS.sameFamilyDifferentDiameterHours),
-    crossFamilyHours: nonNegative(source.crossFamilyHours, DEFAULT_SETUP_SETTINGS.crossFamilyHours)
+    shiftHours: Math.max(1, Math.min(24, nonNegativeSetupValue(source.shiftHours, DEFAULT_SETUP_SETTINGS.shiftHours))),
+    sameDiameterHours: nonNegativeSetupValue(source.sameDiameterHours, DEFAULT_SETUP_SETTINGS.sameDiameterHours),
+    differentDiameterHours: nonNegativeSetupValue(source.differentDiameterHours, DEFAULT_SETUP_SETTINGS.differentDiameterHours),
+    sameFamilyDifferentDiameterHours: nonNegativeSetupValue(source.sameFamilyDifferentDiameterHours, DEFAULT_SETUP_SETTINGS.sameFamilyDifferentDiameterHours),
+    crossFamilyHours: nonNegativeSetupValue(source.crossFamilyHours, DEFAULT_SETUP_SETTINGS.crossFamilyHours)
   };
 }
 function productSetupFamily(seed, productCode) {

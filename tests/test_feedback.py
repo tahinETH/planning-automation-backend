@@ -252,10 +252,14 @@ def test_database_role_can_promote_an_authenticated_user():
                 "INSERT INTO app_user_roles(email,role,updated_at) VALUES(?,?,datetime('now'))",
                 ("user@example.com", "admin"),
             )
-        assert client.get("/api/me", headers=user_headers).json()["role"] == "admin"
-        published = client.post(
-            "/api/app-updates",
-            headers=user_headers,
-            json={"title": "Yetkili yayın", "bullets": ["Veritabanı rolü uygulandı"]},
-        )
-        assert published.status_code == 201
+        try:
+            assert client.get("/api/me", headers=user_headers).json()["role"] == "admin"
+            published = client.post(
+                "/api/app-updates",
+                headers=user_headers,
+                json={"title": "Yetkili yayın", "bullets": ["Veritabanı rolü uygulandı"]},
+            )
+            assert published.status_code == 201
+        finally:
+            with connection() as db:
+                db.execute("DELETE FROM app_user_roles WHERE email = ?", ("user@example.com",))
