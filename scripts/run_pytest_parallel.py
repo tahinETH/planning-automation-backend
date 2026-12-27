@@ -52,7 +52,7 @@ def shard_test_files(files: list[Path], workers: int) -> list[list[Path]]:
         target = min(range(bucket_count), key=lambda idx: (loads[idx], len(buckets[idx])))
         buckets[target].append(path)
         loads[target] += _estimate_weight(path)
-    return [bucket for bucket in buckets if bucket]
+    return [sorted(bucket) for bucket in buckets if bucket]
 
 
 def discover_test_files(paths: list[str]) -> list[Path]:
