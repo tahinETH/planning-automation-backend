@@ -712,3 +712,34 @@ def test_live_cpm_145h_snapshot_feeds_delivery_preview_and_export_without_saved_
     })
     stale_export = client.post("/api/delivery-plan/export", json={**shared_req, "digest": snap["digest"], "calculationDate": snap["calculationDate"]})
     assert stale_export.status_code == 409
+
+
+def test_weekly_closing_need_includes_backlog_and_matches_verified_workbook(saved, client):
+    from datetime import date, timedelta
+
+    state, scope = saved
+    today = date.fromisoformat(scope["startDate"])
+    monday = today - timedelta(days=today.weekday())
+    seed = state["seed"]
+    seed["productionHistory"][0]["completedQuantity"] = 60
+    seed["customerDemand"] = {
+        "sourceFile": "weekly.xlsx", "snapshotDate": monday.isoformat(),
+        "weeks": [{"id": "w", "weekStart": monday.isoformat(), "weekEnd": (monday + timedelta(days=6)).isoformat()}],
+        "products": [{"product": "PART-A", "family": "PISTON", "baselineBalance": -40,
+                      "weeklyDemands": [{"weekId": "w", "quantity": 60, "balance": -100}]}],
+    }
+    request = {"expectedRevision": state["updatedAt"], **scope}
+    preview = client.post("/api/delivery-plan/preview", json=request)
+    assert preview.status_code == 200, preview.text
+    snapshot = preview.json()
+    week, = snapshot["report"]["weeklySummary"]
+    assert (week["sourceNeed"], week["closingOpen"], week["coverage"]) == (100, 40, 0.6)
+    exported = client.post("/api/delivery-plan/export", json={
+        **request, "digest": snapshot["digest"], "calculationDate": snapshot["calculationDate"],
+    })
+    assert exported.status_code == 200, exported.text
+    book = load_workbook(BytesIO(exported.content))
+    weekly = book["Haftalık takip"]
+    assert [cell.value for cell in weekly[2][2:]] == [60, 0, 100, 40, 40, 40, 0.6]
+    assert weekly["I2"].number_format == "0.00%"
+    assert book["Rapor doğrulaması"]["B5"].value == snapshot["digest"]

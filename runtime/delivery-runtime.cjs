@@ -3639,6 +3639,268 @@ Plan`, kind: "plan" });
   };
 }
 
+// lib/delivery-tracking.ts
+function buildDeliveryTrackingModel(seed, events, today, cpmSnapshot) {
+  const snapshot = seed.customerDemand;
+  if (!snapshot) return null;
+  const baselineLabel = snapshot.baselineLabel || "< CW";
+  const weeks = snapshot.weeks ?? [];
+  if (!weeks.length) {
+    return {
+      baselineLabel,
+      snapshotDate: snapshot.snapshotDate,
+      sourceFile: snapshot.sourceFile,
+      columns: [],
+      rows: [],
+      hasMissingBalance: [],
+      actualShortageTotals: [],
+      sourceNeeds: [],
+      actualOpenDemands: [],
+      actualNegativeCounts: [],
+      projectedShortageTotals: [],
+      projectedOpenDemands: [],
+      projectedNegativeCounts: [],
+      consignmentTotals: [],
+      consignmentCounts: []
+    };
+  }
+  const columns = [
+    {
+      id: "__baseline__",
+      label: baselineLabel || `< ${weeks[0].label}`,
+      shortLabel: baselineLabel || `< W${String(weeks[0].isoWeek).padStart(2, "0")}`,
+      kind: "baseline",
+      endExclusive: isoDateToSerial(weeks[0].weekStart)
+    },
+    ...weeks.map((week) => ({
+      id: week.id,
+      label: week.label,
+      shortLabel: `W${String(week.isoWeek ?? isoWeek(isoDateToSerial(week.weekStart))).padStart(2, "0")}`,
+      kind: "week",
+      weekStart: week.weekStart,
+      endExclusive: isoDateToSerial(week.weekStart) + 7
+    }))
+  ];
+  const colCount = columns.length;
+  const lastEndExclusive = columns[colCount - 1].endExclusive;
+  const cutoff = isoDateToSerial(snapshot.snapshotDate);
+  const current = weekStart(isoDateToSerial(today));
+  const actualByProduct = /* @__PURE__ */ new Map();
+  const plannedByProduct = /* @__PURE__ */ new Map();
+  function addCumulative(target, day, product, quantity2) {
+    if (!Number.isFinite(day) || !Number.isFinite(quantity2) || quantity2 <= 0 || day >= lastEndExclusive) return;
+    const colIdx = columns.findIndex((col) => day < col.endExclusive);
+    if (colIdx < 0) return;
+    const code2 = product.trim().toUpperCase();
+    const buckets = target.get(code2) ?? new Array(colCount).fill(0);
+    for (let i = colIdx; i < colCount; i += 1) {
+      buckets[i] += quantity2;
+    }
+    target.set(code2, buckets);
+  }
+  if (Number.isFinite(cutoff)) {
+    for (const entry of deliveryActuals(seed, cutoff, lastEndExclusive - 1, cpmSnapshot)) {
+      if (!entry.beforeSnapshot && entry.deliveredAt >= cutoff && entry.deliveredAt < current + 7) {
+        addCumulative(actualByProduct, entry.deliveredAt, entry.product, entry.quantity);
+      }
+    }
+  }
+  for (const event of events) {
+    const day = Math.floor(event.readyAt);
+    if (event.readyAt >= current && day < lastEndExclusive) {
+      addCumulative(plannedByProduct, day, event.product, Math.max(0, Math.trunc(event.quantity)));
+    }
+  }
+  const rows = snapshot.products.map((item) => {
+    const product = item.product.trim().toUpperCase();
+    const family = (item.family ?? "").trim().toUpperCase();
+    const rawBaseline = Number.isFinite(item.baselineBalance) ? Math.trunc(item.baselineBalance) : 0;
+    const byWeekId = new Map((item.weeklyDemands ?? []).map((point) => [point.weekId, point]));
+    const actualBuckets = actualByProduct.get(product) ?? new Array(colCount).fill(0);
+    const plannedBuckets = plannedByProduct.get(product) ?? new Array(colCount).fill(0);
+    const sourceBalances = [];
+    const actualBalances = [];
+    const projectedBalances = [];
+    const consignments = [];
+    for (let idx = 0; idx < colCount; idx += 1) {
+      const col = columns[idx];
+      let source;
+      if (col.kind === "baseline") {
+        source = rawBaseline;
+      } else {
+        const point = byWeekId.get(col.id);
+        source = point && Number.isFinite(point.balance) ? Math.trunc(point.balance) : null;
+      }
+      sourceBalances.push(source);
+      if (source === null) {
+        actualBalances.push(null);
+        projectedBalances.push(null);
+        consignments.push(null);
+      } else {
+        const actual = source + actualBuckets[idx];
+        const projected = actual + plannedBuckets[idx];
+        actualBalances.push(actual);
+        projectedBalances.push(projected);
+        consignments.push(Math.max(0, actual));
+      }
+    }
+    return {
+      product,
+      family,
+      availableQuantity: Math.max(0, Math.trunc(item.availableQuantity || 0)),
+      sourceBalances,
+      actualAdded: actualBuckets,
+      plannedAdded: plannedBuckets,
+      actualBalances,
+      projectedBalances,
+      consignments
+    };
+  });
+  const hasMissingBalance = columns.map(
+    (col, idx) => col.kind === "week" && rows.some((row) => row.sourceBalances[idx] === null)
+  );
+  const sourceNeeds = columns.map((_, idx) => hasMissingBalance[idx] ? null : rows.reduce((sum, row) => sum + Math.max(0, -(row.sourceBalances[idx] ?? 0)), 0));
+  const actualShortageTotals = columns.map(
+    (_, idx) => rows.reduce((sum, row) => {
+      const val = row.actualBalances[idx];
+      return val !== null && val < 0 ? sum + val : sum;
+    }, 0)
+  );
+  const actualOpenDemands = columns.map(
+    (_, idx) => hasMissingBalance[idx] ? null : Math.abs(actualShortageTotals[idx])
+  );
+  const actualNegativeCounts = columns.map(
+    (_, idx) => rows.reduce((sum, row) => {
+      const val = row.actualBalances[idx];
+      return val !== null && val < 0 ? sum + 1 : sum;
+    }, 0)
+  );
+  const projectedShortageTotals = columns.map(
+    (_, idx) => rows.reduce((sum, row) => {
+      const val = row.projectedBalances[idx];
+      return val !== null && val < 0 ? sum + val : sum;
+    }, 0)
+  );
+  const projectedOpenDemands = columns.map(
+    (_, idx) => hasMissingBalance[idx] ? null : Math.abs(projectedShortageTotals[idx])
+  );
+  const projectedNegativeCounts = columns.map(
+    (_, idx) => rows.reduce((sum, row) => {
+      const val = row.projectedBalances[idx];
+      return val !== null && val < 0 ? sum + 1 : sum;
+    }, 0)
+  );
+  const consignmentTotals = columns.map(
+    (_, idx) => rows.reduce((sum, row) => {
+      const val = row.consignments[idx];
+      return val !== null && val > 0 ? sum + val : sum;
+    }, 0)
+  );
+  const consignmentCounts = columns.map(
+    (_, idx) => rows.reduce((sum, row) => {
+      const val = row.consignments[idx];
+      return val !== null && val > 0 ? sum + 1 : sum;
+    }, 0)
+  );
+  return {
+    baselineLabel,
+    snapshotDate: snapshot.snapshotDate,
+    sourceFile: snapshot.sourceFile,
+    columns,
+    rows,
+    hasMissingBalance,
+    sourceNeeds,
+    actualShortageTotals,
+    actualOpenDemands,
+    actualNegativeCounts,
+    projectedShortageTotals,
+    projectedOpenDemands,
+    projectedNegativeCounts,
+    consignmentTotals,
+    consignmentCounts
+  };
+}
+
+// lib/delivery-weeks.ts
+function deliveryChartWeeks(seed, range, events, today, cpmSnapshot) {
+  const start = isoDateToSerial(range.startDate), end = isoDateToSerial(range.endDate);
+  const first = weekStart(start), current = weekStart(isoDateToSerial(today));
+  const snapshot = seed.customerDemand;
+  const cutoff = snapshot ? isoDateToSerial(snapshot.snapshotDate) : start;
+  const baselinesByMonday = new Map((seed.weeklyDeliveryBaselines ?? []).map((item) => [item.monday, item]));
+  const historyByMonday = new Map((seed.weeklyDeliveryHistory ?? []).map((item) => [item.monday, item]));
+  const weeks = Array.from({ length: deliveryPlanRangeWeekCount(range) }, (_, index) => {
+    const mondaySerial = first + index * 7;
+    const monday = excelSerialToDate(mondaySerial).toISOString().slice(0, 10);
+    return {
+      label: "W" + String(isoWeek(mondaySerial)).padStart(2, "0"),
+      monday,
+      period: mondaySerial < current ? "past" : mondaySerial === current ? "current" : "future",
+      actual: 0,
+      planned: 0,
+      initialPlanned: baselinesByMonday.get(monday)?.totalPlanned ?? null,
+      actualOpenDemand: null,
+      projectedOpenDemand: null,
+      demand: null,
+      consignment: null
+    };
+  });
+  for (const entry of deliveryActuals(seed, Math.min(start, cutoff), end, cpmSnapshot)) {
+    if (entry.deliveredAt >= start) {
+      const idx = Math.floor((entry.deliveredAt - first) / 7);
+      if (idx >= 0 && idx < weeks.length) weeks[idx].actual += entry.quantity;
+    }
+  }
+  for (const { readyAt, quantity: quantity2 } of events) {
+    if (!(readyAt >= current && readyAt < end + 1)) continue;
+    const pieces = Math.max(0, Math.trunc(quantity2));
+    if (readyAt >= start) {
+      const idx = Math.floor((readyAt - first) / 7);
+      if (idx >= 0 && idx < weeks.length) weeks[idx].planned += pieces;
+    }
+  }
+  const model = buildDeliveryTrackingModel(seed, events, today, cpmSnapshot);
+  const colIndexByMonday = /* @__PURE__ */ new Map();
+  if (model) {
+    model.columns.forEach((col, idx) => {
+      if (col.kind === "week" && col.weekStart) colIndexByMonday.set(col.weekStart, idx);
+    });
+  }
+  for (const week of weeks) {
+    const colIdx = colIndexByMonday.get(week.monday);
+    if (model && colIdx !== void 0) {
+      const actualOpen = model.actualOpenDemands[colIdx];
+      const projectedOpen = model.projectedOpenDemands[colIdx];
+      const consignment = model.hasMissingBalance[colIdx] ? null : model.consignmentTotals[colIdx];
+      week.sourceNeed = model.sourceNeeds[colIdx];
+      week.actualOpenDemand = actualOpen;
+      week.demand = actualOpen;
+      week.projectedOpenDemand = week.period === "past" ? null : projectedOpen;
+      week.consignment = consignment;
+      continue;
+    }
+    const frozen = historyByMonday.get(week.monday);
+    if (frozen && week.period === "past") {
+      week.sourceNeed = frozen.sourceNeed ?? null;
+      week.actualOpenDemand = frozen.actualOpenDemand;
+      week.demand = frozen.actualOpenDemand;
+      week.projectedOpenDemand = null;
+      week.consignment = frozen.consignmentTotal;
+      week.historyFrozen = true;
+      if (week.initialPlanned == null && frozen.initialPlanned != null) {
+        week.initialPlanned = frozen.initialPlanned;
+      }
+    }
+  }
+  for (const week of weeks) {
+    const open = week.period === "past" ? week.actualOpenDemand : week.projectedOpenDemand;
+    week.closingOpen = open ?? null;
+    const need = week.sourceNeed;
+    week.coverage = need != null && need > 0 && open != null ? (need - open) / need : null;
+  }
+  return weeks;
+}
+
 // lib/plan-integrity.ts
 var code = (value) => value.trim().toUpperCase();
 function fail(message) {
@@ -3825,7 +4087,9 @@ function buildDeliveryReport(inputSeed, result, range, today = factoryDateInput(
       payload = buildDeliveryPlanPayload(seed, projected, range, today, sources, "weekly", snapshot);
       weeklyFallback = true;
     }
+    const weeklySummary = seed.customerDemand ? deliveryChartWeeks(seed, payload, sources.events, today, snapshot) : void 0;
     return {
+      ...weeklySummary ? { weeklySummary } : {},
       ...weeklyFallback ? { weeklyFallback } : {},
       ...summarizeDeliveryPlan(payload),
       ...readiness,

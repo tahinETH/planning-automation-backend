@@ -1057,7 +1057,9 @@ def test_reports_context_keeps_overview_selections():
 
 def test_user_acceptance_reports_and_draft_rules_have_visible_sources():
     for topic_id, labels in {
-        "production-reports": ("Haftalık teslimat", "Gerçek açık ihtiyaç", "Tahmini açık ihtiyaç", "Teslimat adetleri", "Tip bazlı takip", "Konsinye", "İlk plan", "Değişim geçmişi", "bir tipin fazlası", "Üretim günü", "Rapor tarihi", "Üretim ve teslimat", "Günlük üretilen (Arşiv)", "Prosese göre üretim", "23.00", "250 sağlam", "−17", "ara sayım", "Excel indir"),
+        "orders-screen": ("Sipariş ayrıntıları", "Tip bazlı takip", "Excel’e dön"),
+        "delivery-export": ("Haftalık takip", "Karşılama oranı"),
+        "production-reports": ("Hafta sonu açığı", "Karşılama %60", "Haftalık teslimat", "Gerçek açık ihtiyaç", "Tahmini açık ihtiyaç", "Teslimat adetleri", "Tip bazlı takip", "Konsinye", "İlk plan", "Değişim geçmişi", "bir tipin fazlası", "Üretim günü", "Rapor tarihi", "Üretim ve teslimat", "Günlük üretilen (Arşiv)", "Prosese göre üretim", "23.00", "250 sağlam", "−17", "ara sayım", "Excel indir"),
         "overview-analytics": ("Teslimat takibi", "Tezgah planları", "Sevke hazır", "Plan açığı"),
         "processes-wip": ("Şarjda kalan", "Sevke ayrılan", "Kayıtlı teslim"),
         "machines": ("Hedefi incele", "Onayla ve taslağa uygula", "Kilit"),

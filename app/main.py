@@ -306,7 +306,11 @@ def export_delivery_plan(payload: DeliveryReportExportRequest, user: CurrentUser
             basis_parts.append(f"{len(excluded)} blokeli iş plan dışında")
         if basis_parts:
             verification["basis"] = " · ".join(basis_parts)
-        content = build_delivery_plan(template_path, {**snapshot["report"]["payload"], "verification": verification})
+        content = build_delivery_plan(template_path, {
+            **snapshot["report"]["payload"],
+            "weeklySummary": snapshot["report"].get("weeklySummary"),
+            "verification": verification,
+        })
         # A file is certified against this accepted revision, never claimed live forever.
         current = planning_state()
         if not current or current["updatedAt"] != payload.expectedRevision:

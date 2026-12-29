@@ -288,6 +288,47 @@ def build_delivery_plan(template_path: Path, payload: dict) -> bytes:
             _text(detail.cell(index, 7), item["id"])
             detail.row_dimensions[index].height = 36
         detail.auto_filter.ref = f"A1:G{len(items) + 1}"
+    if weekly := payload.get("weeklySummary"):
+        _write_weekly_summary(workbook, weekly)
     output = BytesIO()
     workbook.save(output)
     return output.getvalue()
+
+
+def _write_weekly_summary(workbook, weeks: list[dict]) -> None:
+    """Write the same weekly values as the verified report, without recalculating balances."""
+    sheet = workbook.create_sheet("Haftalık takip")
+    sheet.freeze_panes = "C2"
+    columns = (
+        ("Hafta", 14), ("Pazartesi", 16), ("Gerçekleşen", 18), ("Kalan planlanan", 21),
+        ("Devir dahil ihtiyaç", 24), ("Gerçek açık ihtiyaç", 25), ("Tahmini açık ihtiyaç", 25),
+        ("Hafta sonu açığı", 23), ("Karşılama oranı", 22),
+    )
+    for col, (title, width) in enumerate(columns, 1):
+        sheet.column_dimensions[get_column_letter(col)].width = width
+        head = sheet.cell(1, col, title)
+        head.fill = PatternFill("solid", fgColor="224663")
+        head.font = Font(bold=True, color="FFFFFF")
+    sheet.row_dimensions[1].height = 24
+    for idx, week in enumerate(weeks, 2):
+        _text(sheet.cell(idx, 1), week["label"])
+        sheet.cell(idx, 2, _parse_date(week["monday"], "Hafta başlangıcı")).number_format = "dd.mm.yyyy"
+        for col, value in enumerate((
+            None if week["period"] == "future" else week["actual"],
+            None if week["period"] == "past" else week["planned"],
+            week.get("sourceNeed"), week.get("actualOpenDemand"), week.get("projectedOpenDemand"),
+            week.get("closingOpen"), week.get("coverage"),
+        ), 3):
+            cell = sheet.cell(idx, col, value)
+            cell.number_format = "0.00%" if col == 9 else "#,##0"
+            if col >= 8:
+                cell.fill = PatternFill("solid", fgColor="EAF2F8")
+                cell.font = Font(bold=True, color="224663")
+    sheet.auto_filter.ref = f"A1:I{len(weeks) + 1}"
+    for offset, note in enumerate((
+        "Gerçekleşen ve kalan planlanan adetler seçilen günleri kapsar. Açık ve karşılama, hafta sonuna kadardır.",
+        "Kapanan haftalarda gerçekleşenler, diğer haftalarda gerçekleşenler ve kalan plan dikkate alınır.",
+        "Boş hücre sıfır değildir. İhtiyaç yoksa veya veri eksikse oran gösterilmez.",
+    ), len(weeks) + 3):
+        sheet.merge_cells(start_row=offset, end_row=offset, start_column=1, end_column=9)
+        _text(sheet.cell(offset, 1), note)
