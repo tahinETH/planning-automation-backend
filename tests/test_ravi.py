@@ -1059,7 +1059,7 @@ def test_user_acceptance_reports_and_draft_rules_have_visible_sources():
     for topic_id, labels in {
         "orders-screen": ("Toplam teslimat", "Hafta sonu kalan ihtiyaç", "Sipariş ayrıntıları", "Tip bazlı takip", "Excel’e dön"),
         "delivery-export": ("Haftalık takip", "Karşılama oranı"),
-        "production-reports": ("aynı aktif plan kapsamını", "Gerçekleşen teslimat", "Planlanan teslimat", "Hafta sonu kalan ihtiyaç", "Hafta sonu açığı", "Karşılama %60", "Haftalık teslimat", "Gerçek açık ihtiyaç", "Tahmini açık ihtiyaç", "Teslimat adetleri", "Tip bazlı takip", "Konsinye", "İlk plan", "Değişim geçmişi", "bir tipin fazlası", "Üretim günü", "Rapor tarihi", "Üretim ve teslimat", "Günlük üretilen (Arşiv)", "Prosese göre üretim", "23.00", "250 sağlam", "−17", "ara sayım", "Excel indir"),
+        "production-reports": ("Proses geçmişi", "En kısa ile fark", "sn/çevrim", "Son okuma", "aynı aktif plan kapsamını", "Gerçekleşen teslimat", "Planlanan teslimat", "Hafta sonu kalan ihtiyaç", "Hafta sonu açığı", "Karşılama %60", "Haftalık teslimat", "Gerçek açık ihtiyaç", "Tahmini açık ihtiyaç", "Teslimat adetleri", "Tip bazlı takip", "Konsinye", "İlk plan", "Değişim geçmişi", "bir tipin fazlası", "Üretim günü", "Rapor tarihi", "Üretim ve teslimat", "Günlük üretilen (Arşiv)", "Prosese göre üretim", "23.00", "250 sağlam", "−17", "ara sayım", "Excel indir"),
         "overview-analytics": ("Teslimat takibi", "Tezgah planları", "Sevke hazır", "Plan açığı"),
         "processes-wip": ("Şarjda kalan", "Sevke ayrılan", "Kayıtlı teslim"),
         "machines": ("Hedefi incele", "Onayla ve taslağa uygula", "Kilit"),
