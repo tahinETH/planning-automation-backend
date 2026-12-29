@@ -743,3 +743,53 @@ def test_weekly_closing_need_includes_backlog_and_matches_verified_workbook(save
     assert [cell.value for cell in weekly[2][2:]] == [60, 0, 100, 40, 40, 40, 0.6]
     assert weekly["I2"].number_format == "0.00%"
     assert book["Rapor doğrulaması"]["B5"].value == snapshot["digest"]
+
+
+def test_active_plan_window_applies_to_shared_preview_and_verified_export(saved, client):
+    from datetime import date, timedelta
+
+    state, scope = saved
+    today = date.fromisoformat(scope["startDate"])
+    serial = (today - date(1899, 12, 30)).days
+    state["seed"].update(schemaVersion=22, holidays=[], calendarEvents=[], restrictions=[], savedBatches=[])
+    state["seed"]["products"] = [{"product": "R902745116", "diameter": "20", "batchSize": 100, "generalMachine": "C-01", "eligibleMachines": ["C-01"], "dailyRate": 300}]
+    # A real route now requires a turning resource as well as the product code.
+    state["seed"]["machines"] = [{"id": "C-01", "name": "C-01", "active": True, "shiftFactor": 3, "finishOffset": 0,
+                                  "availableStart": serial, "planEnd": serial + 30, "rates": {"R902745116": 100},
+                                  "note": "", "capacityFactor": 1, "currentJob": {"diameter": "", "workOrder": "", "quantity": 0, "remainingQuantity": 0, "product": "", "start": 0, "end": 0}}]
+    seed = state["seed"]
+    seed["manualBatches"] = [{
+        "id": "pending", "sequence": 1, "product": "R902745116", "machineId": "C-01", "quantity": 100,
+        "orderQuantity": 100, "start": serial, "end": serial + 0.5, "status": "planned", "diameter": "20",
+        "batchSize": 100, "dailyRate": 100, "availableStart": serial, "planEnd": serial + 7, "setupHours": 0, "runHours": 12,
+    }]
+    seed["productionHistory"] = []
+    seed["planNeedsRecalculation"] = True
+    seed["orders"] = [{"id": "a", "product": "R902745116", "quantity": 100,
+                       "dueDate": (today + timedelta(days=30)).isoformat()}]
+    request = {"expectedRevision": state["updatedAt"], **scope, "endDate": (today + timedelta(days=10)).isoformat()}
+    # Without an active run this machine can complete all 100 pieces in the period.
+    assert client.post("/api/delivery-plan/preview", json={**request, "composedDraft": True}).status_code == 422
+    before = client.post("/api/delivery-plan/preview", json=request).json()
+    assert before["report"]["remaining"] == 100
+    seed["activePlanRun"] = {
+        "optimizationGoal": "earliest-finish", "createdAt": today.isoformat() + "T08:00:00Z",
+        "scope": {"kind": "production-dates", "startDate": (today + timedelta(days=20)).isoformat(),
+                  "endDate": (today + timedelta(days=30)).isoformat()},
+    }
+    original = json.dumps(state, sort_keys=True)
+    preview = client.post("/api/delivery-plan/preview", json=request)
+    assert preview.status_code == 200, preview.text
+    snapshot = preview.json()
+    assert snapshot["report"]["remaining"] == 0
+    assert snapshot["report"]["total"] == 0
+    event, = snapshot["report"]["events"]
+    assert event["readyAt"] >= serial + 20
+    assert event["quantity"] == 100
+    exported = client.post("/api/delivery-plan/export", json={
+        **request, "digest": snapshot["digest"], "calculationDate": snapshot["calculationDate"],
+    })
+    assert exported.status_code == 200, exported.text
+    book = load_workbook(BytesIO(exported.content))
+    assert book["Rapor doğrulaması"]["B5"].value == snapshot["digest"]
+    assert json.dumps(state, sort_keys=True) == original

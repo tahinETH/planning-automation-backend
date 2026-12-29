@@ -3,6 +3,4093 @@
 // scripts/delivery-runtime.ts
 var import_node_fs = require("node:fs");
 
+// data/process-master-data.json
+var process_master_data_default = {
+  version: 2,
+  transferBatchQuantities: {
+    drilling: 100
+  },
+  source: {
+    kind: "one-time-foundation",
+    files: [
+      "Makine Kodlama Standart\u0131 (1).xlsx",
+      "Delme ve \xC7apak alma Parametre bilgileri (1).xlsx"
+    ],
+    calculatedOnce: "GKM vardiyal\u0131k kapasiteleri kaynak \xE7al\u0131\u015Fma kitab\u0131ndan bir kez hesapland\u0131 ve yaln\u0131zca sonu\xE7 adetleri sakland\u0131."
+  },
+  machineCodeStandard: [
+    {
+      processGroup: "AZDIRMA",
+      prefix: "HB",
+      meaning: "Hobbing",
+      example: "HB-01"
+    },
+    {
+      processGroup: "BASIN\xC7LI YIKAMA",
+      prefix: "W",
+      meaning: "Washing",
+      example: "W-01"
+    },
+    {
+      processGroup: "CNC D\u0130K \u0130\u015ELEM",
+      prefix: "MC",
+      meaning: "Machining Center",
+      example: "MC-01"
+    },
+    {
+      processGroup: "CNC TORNA",
+      prefix: "C",
+      meaning: "CNC Turning Center",
+      example: "C-01"
+    },
+    {
+      processGroup: "\xC7AP TA\u015ELAMA",
+      prefix: "CG",
+      meaning: "Cylindrical Grinding",
+      example: "CG-01"
+    },
+    {
+      processGroup: "\xC7APAK ALMA",
+      prefix: "B",
+      meaning: "Deburring / Burr Removal",
+      example: "B-01"
+    },
+    {
+      processGroup: "DELME",
+      prefix: "D",
+      meaning: "Drilling",
+      example: "D-01"
+    },
+    {
+      processGroup: "DO\u011ERULTMA",
+      prefix: "ST",
+      meaning: "Straightening",
+      example: "ST-01"
+    },
+    {
+      processGroup: "EDDY CURRENT",
+      prefix: "EC",
+      meaning: "Eddy Current",
+      example: "EC-01"
+    },
+    {
+      processGroup: "EZME",
+      prefix: "BR",
+      meaning: "Burnishing",
+      example: "BR-01"
+    },
+    {
+      processGroup: "F\u0130LTRE \xC7AKMA",
+      prefix: "FP",
+      meaning: "Filter Press / Fitting",
+      example: "FP-01"
+    },
+    {
+      processGroup: "F\u0130NAL KONTROL",
+      prefix: "FI",
+      meaning: "Final Inspection",
+      example: "FI-01"
+    },
+    {
+      processGroup: "FORM TA\u015ELAMA",
+      prefix: "FG",
+      meaning: "Form Grinding",
+      example: "FG-01"
+    },
+    {
+      processGroup: "FREZE",
+      prefix: "M",
+      meaning: "Milling",
+      example: "M-01"
+    },
+    {
+      processGroup: "G\xD6Z KONTROL",
+      prefix: "V",
+      meaning: "Visual Inspection",
+      example: "V-01"
+    },
+    {
+      processGroup: "GTM",
+      prefix: "GTM",
+      meaning: "Mevcut \xF6zel proses / makine grubu kodu",
+      example: "GTM-01"
+    },
+    {
+      processGroup: "HONLAMA",
+      prefix: "H",
+      meaning: "Honing",
+      example: "H-01"
+    },
+    {
+      processGroup: "\xD6L\xC7ME",
+      prefix: "ME",
+      meaning: "Measurement",
+      example: "ME-01"
+    },
+    {
+      processGroup: "TA\u015ELAMA",
+      prefix: "G",
+      meaning: "Grinding",
+      example: "G-01"
+    },
+    {
+      processGroup: "TESTERE-KESME",
+      prefix: "SC",
+      meaning: "Saw Cutting",
+      example: "SC-01"
+    },
+    {
+      processGroup: "TORNA",
+      prefix: "L",
+      meaning: "Lathe",
+      example: "L-01"
+    },
+    {
+      processGroup: "TORNA-SERT",
+      prefix: "HT",
+      meaning: "Hard Turning",
+      example: "HT-01"
+    }
+  ],
+  resources: [
+    {
+      id: "C-01",
+      sourceProgramId: "C-01",
+      erpWorkCenterCode: "01-16-02-002",
+      name: "1-CITIZEN (Cincom)",
+      operationCode: "010",
+      operationName: "CNC TORNA",
+      process: "turning",
+      active: true,
+      defaultShifts: 3
+    },
+    {
+      id: "C-02",
+      sourceProgramId: "C-02",
+      erpWorkCenterCode: "01-16-02-003",
+      name: "2-CITIZEN (Cincom)",
+      operationCode: "010",
+      operationName: "CNC TORNA",
+      process: "turning",
+      active: true,
+      defaultShifts: 3
+    },
+    {
+      id: "C-03",
+      sourceProgramId: "C-03",
+      erpWorkCenterCode: "01-16-02-004",
+      name: "3-CITIZEN (Cincom)",
+      operationCode: "010",
+      operationName: "CNC TORNA",
+      process: "turning",
+      active: true,
+      defaultShifts: 3
+    },
+    {
+      id: "C-04",
+      sourceProgramId: "C-04",
+      erpWorkCenterCode: "01-16-02-005",
+      name: "4-CITIZEN (Cincom)",
+      operationCode: "010",
+      operationName: "CNC TORNA",
+      process: "turning",
+      active: true,
+      defaultShifts: 3
+    },
+    {
+      id: "C-05",
+      sourceProgramId: "C-05",
+      erpWorkCenterCode: "01-16-02-006",
+      name: "5-CITIZEN (Cincom)",
+      operationCode: "010",
+      operationName: "CNC TORNA",
+      process: "turning",
+      active: true,
+      defaultShifts: 3
+    },
+    {
+      id: "C-06",
+      sourceProgramId: "C-06",
+      erpWorkCenterCode: "01-16-02-007",
+      name: "6-CITIZEN (Cincom)",
+      operationCode: "010",
+      operationName: "CNC TORNA",
+      process: "turning",
+      active: true,
+      defaultShifts: 3
+    },
+    {
+      id: "C-07",
+      sourceProgramId: "C-07",
+      erpWorkCenterCode: "01-16-02-008",
+      name: "7-CITIZEN (Cincom)",
+      operationCode: "010",
+      operationName: "CNC TORNA",
+      process: "turning",
+      active: true,
+      defaultShifts: 3
+    },
+    {
+      id: "C-08",
+      sourceProgramId: "C-08",
+      erpWorkCenterCode: "01-16-02-010",
+      name: "DOOSAN PUMA",
+      operationCode: "010",
+      operationName: "CNC TORNA",
+      process: "turning",
+      active: true,
+      defaultShifts: 3
+    },
+    {
+      id: "C-09",
+      sourceProgramId: "C-09",
+      erpWorkCenterCode: "01-10-02-005",
+      name: "INDEX MS 32-1",
+      operationCode: "010",
+      operationName: "CNC TORNA",
+      process: "turning",
+      active: true,
+      defaultShifts: 3
+    },
+    {
+      id: "C-10",
+      sourceProgramId: "C-10",
+      erpWorkCenterCode: "01-16-02-009",
+      name: "NOMURADS",
+      operationCode: "010",
+      operationName: "CNC TORNA",
+      process: "turning",
+      active: true,
+      defaultShifts: 3
+    },
+    {
+      id: "C-11",
+      sourceProgramId: "C-11",
+      erpWorkCenterCode: "01-13-02-006",
+      name: "1-MIYANO ABX-64TH2",
+      operationCode: "010",
+      operationName: "CNC TORNA",
+      process: "turning",
+      active: true,
+      defaultShifts: 3
+    },
+    {
+      id: "C-12",
+      sourceProgramId: "C-12",
+      erpWorkCenterCode: "01-13-02-007",
+      name: "2-MIYANO ABX-64TH2",
+      operationCode: "010",
+      operationName: "CNC TORNA",
+      process: "turning",
+      active: true,
+      defaultShifts: 3
+    },
+    {
+      id: "C-13",
+      sourceProgramId: "C-13",
+      erpWorkCenterCode: "01-20-02-002",
+      name: "CITIZEN M32-2",
+      operationCode: "010",
+      operationName: "CNC TORNA",
+      process: "turning",
+      active: true,
+      defaultShifts: 3
+    },
+    {
+      id: "C-14",
+      sourceProgramId: "C-14",
+      erpWorkCenterCode: "01-20-02-001",
+      name: "CITIZEN M32-1",
+      operationCode: "010",
+      operationName: "CNC TORNA",
+      process: "turning",
+      active: true,
+      defaultShifts: 3
+    },
+    {
+      id: "C-15",
+      sourceProgramId: "C-15",
+      erpWorkCenterCode: "01-20-02-003",
+      name: "CITIZEN M32-3",
+      operationCode: "010",
+      operationName: "CNC TORNA",
+      process: "turning",
+      active: true,
+      defaultShifts: 3
+    },
+    {
+      id: "C-16",
+      sourceProgramId: "C-16",
+      erpWorkCenterCode: "Fason-1",
+      name: "BENTRO",
+      operationCode: "010",
+      operationName: "CNC TORNA",
+      process: "turning",
+      active: true,
+      defaultShifts: 3
+    },
+    {
+      id: "C-17",
+      sourceProgramId: "C-17",
+      erpWorkCenterCode: "Fason-2",
+      name: "YALIN OTO",
+      operationCode: "010",
+      operationName: "CNC TORNA",
+      process: "turning",
+      active: true,
+      defaultShifts: 3
+    },
+    {
+      id: "D-01",
+      sourceProgramId: "D-01",
+      erpWorkCenterCode: "01-16-09-003",
+      name: "TBT SL250-4 SELSA",
+      operationCode: "040",
+      operationName: "DELME",
+      process: "drilling",
+      active: true,
+      defaultShifts: 3
+    },
+    {
+      id: "D-02",
+      sourceProgramId: "D-02",
+      erpWorkCenterCode: "01-16-09-002",
+      name: "TBT SL200-2 SELSA",
+      operationCode: "040",
+      operationName: "DELME",
+      process: "drilling",
+      active: true,
+      defaultShifts: 3
+    },
+    {
+      id: "B-01-S1",
+      sourceProgramId: "B-01 / S1",
+      erpWorkCenterCode: "01-16-10-002",
+      name: "1.\u0130stasyon/\xC7APAK ALMA MAK\u0130NES\u0130 SELSA - 2",
+      operationCode: "060",
+      operationName: "\xC7APAK ALMA",
+      process: "deburring",
+      active: true,
+      defaultShifts: 3
+    },
+    {
+      id: "B-01-S2",
+      sourceProgramId: "B-01 / S2",
+      erpWorkCenterCode: "01-16-10-002",
+      name: "2.\u0130stasyon/\xC7APAK ALMA MAK\u0130NES\u0130 SELSA - 2",
+      operationCode: "060",
+      operationName: "\xC7APAK ALMA",
+      process: "deburring",
+      active: true,
+      defaultShifts: 3
+    },
+    {
+      id: "V-01",
+      sourceProgramId: "V-01",
+      erpWorkCenterCode: "01-21-16-001",
+      name: "GKM-1 TEKNOSKOP",
+      operationCode: "290",
+      operationName: "G\xD6Z KONTROL",
+      process: "gkm",
+      active: true,
+      defaultShifts: 3
+    },
+    {
+      id: "V-02",
+      sourceProgramId: "V-02",
+      erpWorkCenterCode: "01-21-16-002",
+      name: "GKM-2 TEKNOSKOP",
+      operationCode: "290",
+      operationName: "G\xD6Z KONTROL",
+      process: "gkm",
+      active: true,
+      defaultShifts: 3
+    },
+    {
+      id: "V-03",
+      sourceProgramId: "V-03",
+      erpWorkCenterCode: "01-21-16-003",
+      name: "GKM-3 TEKNOSKOP",
+      operationCode: "290",
+      operationName: "G\xD6Z KONTROL",
+      process: "gkm",
+      active: true,
+      defaultShifts: 3
+    },
+    {
+      id: "V-04",
+      sourceProgramId: "V-04",
+      erpWorkCenterCode: "01-21-16-004",
+      name: "GKM-4 TEKNOSKOP",
+      operationCode: "290",
+      operationName: "G\xD6Z KONTROL",
+      process: "gkm",
+      active: true,
+      defaultShifts: 3
+    },
+    {
+      id: "V-05",
+      sourceProgramId: "V-05",
+      erpWorkCenterCode: "01-21-16-005",
+      name: "GKM-5 TEKNOSKOP",
+      operationCode: "290",
+      operationName: "G\xD6Z KONTROL",
+      process: "gkm",
+      active: true,
+      defaultShifts: 3
+    },
+    {
+      id: "V-06",
+      sourceProgramId: "V-06",
+      erpWorkCenterCode: "01-21-16-006",
+      name: "GKM-6 TEKNOSKOP",
+      operationCode: "290",
+      operationName: "G\xD6Z KONTROL",
+      process: "gkm",
+      active: true,
+      defaultShifts: 3
+    },
+    {
+      id: "V-07",
+      sourceProgramId: "V-07",
+      erpWorkCenterCode: "01-21-16-007",
+      name: "GKM-7 TEKNOSKOP",
+      operationCode: "290",
+      operationName: "G\xD6Z KONTROL",
+      process: "gkm",
+      active: true,
+      defaultShifts: 3
+    },
+    {
+      id: "V-08",
+      sourceProgramId: "V-08",
+      erpWorkCenterCode: "01-21-16-008",
+      name: "GKM-8 TEKNOSKOP",
+      operationCode: "290",
+      operationName: "G\xD6Z KONTROL",
+      process: "gkm",
+      active: true,
+      defaultShifts: 3
+    },
+    {
+      id: "V-09",
+      sourceProgramId: "V-09",
+      erpWorkCenterCode: "01-21-16-011",
+      name: "VISION TEKNOSKOP",
+      operationCode: "290",
+      operationName: "G\xD6Z KONTROL",
+      process: "gkm",
+      active: true,
+      defaultShifts: 3
+    }
+  ],
+  products: [
+    {
+      product: "R902200287",
+      family: "center-pin",
+      processes: [
+        {
+          process: "drilling",
+          sequence: 1,
+          waitWorkdaysBefore: 0,
+          setupKey: "\xD83,0",
+          resourcePriority: [
+            "D-02"
+          ],
+          unitsPerShift: {
+            "D-02": 793
+          }
+        },
+        {
+          process: "gkm",
+          sequence: 2,
+          waitWorkdaysBefore: 1,
+          setupKey: "GKM",
+          resourcePriority: [
+            "V-01",
+            "V-02",
+            "V-03",
+            "V-04",
+            "V-05",
+            "V-06",
+            "V-07",
+            "V-08",
+            "V-09"
+          ],
+          unitsPerShift: {
+            "V-01": 1428,
+            "V-02": 1428,
+            "V-03": 1428,
+            "V-04": 1428,
+            "V-05": 1428,
+            "V-06": 1428,
+            "V-07": 1428,
+            "V-08": 1428,
+            "V-09": 1428
+          }
+        }
+      ]
+    },
+    {
+      product: "R902375400",
+      family: "center-pin",
+      processes: [
+        {
+          process: "drilling",
+          sequence: 1,
+          waitWorkdaysBefore: 0,
+          setupKey: "\xD83,2",
+          resourcePriority: [
+            "D-02"
+          ],
+          unitsPerShift: {
+            "D-02": 659
+          }
+        },
+        {
+          process: "gkm",
+          sequence: 2,
+          waitWorkdaysBefore: 1,
+          setupKey: "GKM",
+          resourcePriority: [
+            "V-01",
+            "V-02",
+            "V-03",
+            "V-04",
+            "V-05",
+            "V-06",
+            "V-07",
+            "V-08",
+            "V-09"
+          ],
+          unitsPerShift: {
+            "V-01": 1071,
+            "V-02": 1071,
+            "V-03": 1071,
+            "V-04": 1071,
+            "V-05": 1071,
+            "V-06": 1071,
+            "V-07": 1071,
+            "V-08": 1071,
+            "V-09": 1071
+          }
+        }
+      ]
+    },
+    {
+      product: "R902719052",
+      family: "center-pin",
+      processes: [
+        {
+          process: "drilling",
+          sequence: 1,
+          waitWorkdaysBefore: 0,
+          setupKey: "\xD83,0",
+          resourcePriority: [
+            "D-02"
+          ],
+          unitsPerShift: {
+            "D-02": 793
+          }
+        },
+        {
+          process: "gkm",
+          sequence: 2,
+          waitWorkdaysBefore: 1,
+          setupKey: "GKM",
+          resourcePriority: [
+            "V-01",
+            "V-02",
+            "V-03",
+            "V-04",
+            "V-05",
+            "V-06",
+            "V-07",
+            "V-08",
+            "V-09"
+          ],
+          unitsPerShift: {
+            "V-01": 1428,
+            "V-02": 1428,
+            "V-03": 1428,
+            "V-04": 1428,
+            "V-05": 1428,
+            "V-06": 1428,
+            "V-07": 1428,
+            "V-08": 1428,
+            "V-09": 1428
+          }
+        }
+      ]
+    },
+    {
+      product: "R902719076",
+      family: "center-pin",
+      processes: [
+        {
+          process: "drilling",
+          sequence: 1,
+          waitWorkdaysBefore: 0,
+          setupKey: "\xD82,5",
+          resourcePriority: [
+            "D-02"
+          ],
+          unitsPerShift: {
+            "D-02": 1586
+          }
+        },
+        {
+          process: "gkm",
+          sequence: 2,
+          waitWorkdaysBefore: 1,
+          setupKey: "GKM",
+          resourcePriority: [
+            "V-01",
+            "V-02",
+            "V-03",
+            "V-04",
+            "V-05",
+            "V-06",
+            "V-07",
+            "V-08",
+            "V-09"
+          ],
+          unitsPerShift: {
+            "V-01": 1428,
+            "V-02": 1428,
+            "V-03": 1428,
+            "V-04": 1428,
+            "V-05": 1428,
+            "V-06": 1428,
+            "V-07": 1428,
+            "V-08": 1428,
+            "V-09": 1428
+          }
+        }
+      ]
+    },
+    {
+      product: "R902719738",
+      family: "center-pin",
+      processes: [
+        {
+          process: "drilling",
+          sequence: 1,
+          waitWorkdaysBefore: 0,
+          setupKey: "\xD83,0",
+          resourcePriority: [
+            "D-02"
+          ],
+          unitsPerShift: {
+            "D-02": 1557
+          }
+        },
+        {
+          process: "gkm",
+          sequence: 2,
+          waitWorkdaysBefore: 1,
+          setupKey: "GKM",
+          resourcePriority: [
+            "V-01",
+            "V-02",
+            "V-03",
+            "V-04",
+            "V-05",
+            "V-06",
+            "V-07",
+            "V-08",
+            "V-09"
+          ],
+          unitsPerShift: {
+            "V-01": 1127,
+            "V-02": 1127,
+            "V-03": 1127,
+            "V-04": 1127,
+            "V-05": 1127,
+            "V-06": 1127,
+            "V-07": 1127,
+            "V-08": 1127,
+            "V-09": 1127
+          }
+        }
+      ]
+    },
+    {
+      product: "R902719739",
+      family: "center-pin",
+      processes: [
+        {
+          process: "drilling",
+          sequence: 1,
+          waitWorkdaysBefore: 0,
+          setupKey: "\xD83,2",
+          resourcePriority: [
+            "D-02"
+          ],
+          unitsPerShift: {
+            "D-02": 1190
+          }
+        },
+        {
+          process: "gkm",
+          sequence: 2,
+          waitWorkdaysBefore: 1,
+          setupKey: "GKM",
+          resourcePriority: [
+            "V-01",
+            "V-02",
+            "V-03",
+            "V-04",
+            "V-05",
+            "V-06",
+            "V-07",
+            "V-08",
+            "V-09"
+          ],
+          unitsPerShift: {
+            "V-01": 1127,
+            "V-02": 1127,
+            "V-03": 1127,
+            "V-04": 1127,
+            "V-05": 1127,
+            "V-06": 1127,
+            "V-07": 1127,
+            "V-08": 1127,
+            "V-09": 1127
+          }
+        }
+      ]
+    },
+    {
+      product: "R902719740",
+      family: "center-pin",
+      processes: [
+        {
+          process: "drilling",
+          sequence: 1,
+          waitWorkdaysBefore: 0,
+          setupKey: "\xD83,5",
+          resourcePriority: [
+            "D-02"
+          ],
+          unitsPerShift: {
+            "D-02": 680
+          }
+        },
+        {
+          process: "gkm",
+          sequence: 2,
+          waitWorkdaysBefore: 1,
+          setupKey: "GKM",
+          resourcePriority: [
+            "V-01",
+            "V-02",
+            "V-03",
+            "V-04",
+            "V-05",
+            "V-06",
+            "V-07",
+            "V-08",
+            "V-09"
+          ],
+          unitsPerShift: {
+            "V-01": 714,
+            "V-02": 714,
+            "V-03": 714,
+            "V-04": 714,
+            "V-05": 714,
+            "V-06": 714,
+            "V-07": 714,
+            "V-08": 714,
+            "V-09": 714
+          }
+        }
+      ]
+    },
+    {
+      product: "R902719741",
+      family: "center-pin",
+      processes: [
+        {
+          process: "drilling",
+          sequence: 1,
+          waitWorkdaysBefore: 0,
+          setupKey: "\xD84,0",
+          resourcePriority: [
+            "D-02"
+          ],
+          unitsPerShift: {
+            "D-02": 1224
+          }
+        },
+        {
+          process: "gkm",
+          sequence: 2,
+          waitWorkdaysBefore: 1,
+          setupKey: "GKM",
+          resourcePriority: [
+            "V-01",
+            "V-02",
+            "V-03",
+            "V-04",
+            "V-05",
+            "V-06",
+            "V-07",
+            "V-08",
+            "V-09"
+          ],
+          unitsPerShift: {
+            "V-01": 1071,
+            "V-02": 1071,
+            "V-03": 1071,
+            "V-04": 1071,
+            "V-05": 1071,
+            "V-06": 1071,
+            "V-07": 1071,
+            "V-08": 1071,
+            "V-09": 1071
+          }
+        }
+      ]
+    },
+    {
+      product: "R902719742",
+      family: "center-pin",
+      processes: [
+        {
+          process: "drilling",
+          sequence: 1,
+          waitWorkdaysBefore: 0,
+          setupKey: "\xD84,5",
+          resourcePriority: [
+            "D-02"
+          ],
+          unitsPerShift: {
+            "D-02": 1098
+          }
+        },
+        {
+          process: "gkm",
+          sequence: 2,
+          waitWorkdaysBefore: 1,
+          setupKey: "GKM",
+          resourcePriority: [
+            "V-01",
+            "V-02",
+            "V-03",
+            "V-04",
+            "V-05",
+            "V-06",
+            "V-07",
+            "V-08",
+            "V-09"
+          ],
+          unitsPerShift: {
+            "V-01": 856,
+            "V-02": 856,
+            "V-03": 856,
+            "V-04": 856,
+            "V-05": 856,
+            "V-06": 856,
+            "V-07": 856,
+            "V-08": 856,
+            "V-09": 856
+          }
+        }
+      ]
+    },
+    {
+      product: "R902719743",
+      family: "center-pin",
+      processes: [
+        {
+          process: "drilling",
+          sequence: 1,
+          waitWorkdaysBefore: 0,
+          setupKey: "\xD82,5",
+          resourcePriority: [
+            "D-02"
+          ],
+          unitsPerShift: {
+            "D-02": 1586
+          }
+        },
+        {
+          process: "gkm",
+          sequence: 2,
+          waitWorkdaysBefore: 1,
+          setupKey: "GKM",
+          resourcePriority: [
+            "V-01",
+            "V-02",
+            "V-03",
+            "V-04",
+            "V-05",
+            "V-06",
+            "V-07",
+            "V-08",
+            "V-09"
+          ],
+          unitsPerShift: {
+            "V-01": 1428,
+            "V-02": 1428,
+            "V-03": 1428,
+            "V-04": 1428,
+            "V-05": 1428,
+            "V-06": 1428,
+            "V-07": 1428,
+            "V-08": 1428,
+            "V-09": 1428
+          }
+        }
+      ]
+    },
+    {
+      product: "R902719762",
+      family: "center-pin",
+      processes: [
+        {
+          process: "drilling",
+          sequence: 1,
+          waitWorkdaysBefore: 0,
+          setupKey: "\xD82,5",
+          resourcePriority: [
+            "D-02"
+          ],
+          unitsPerShift: {
+            "D-02": 1586
+          }
+        },
+        {
+          process: "gkm",
+          sequence: 2,
+          waitWorkdaysBefore: 1,
+          setupKey: "GKM",
+          resourcePriority: [
+            "V-01",
+            "V-02",
+            "V-03",
+            "V-04",
+            "V-05",
+            "V-06",
+            "V-07",
+            "V-08",
+            "V-09"
+          ],
+          unitsPerShift: {
+            "V-01": 1428,
+            "V-02": 1428,
+            "V-03": 1428,
+            "V-04": 1428,
+            "V-05": 1428,
+            "V-06": 1428,
+            "V-07": 1428,
+            "V-08": 1428,
+            "V-09": 1428
+          }
+        }
+      ]
+    },
+    {
+      product: "R902719763",
+      family: "center-pin",
+      processes: [
+        {
+          process: "drilling",
+          sequence: 1,
+          waitWorkdaysBefore: 0,
+          setupKey: "\xD82,5",
+          resourcePriority: [
+            "D-02"
+          ],
+          unitsPerShift: {
+            "D-02": 680
+          }
+        },
+        {
+          process: "gkm",
+          sequence: 2,
+          waitWorkdaysBefore: 1,
+          setupKey: "GKM",
+          resourcePriority: [
+            "V-01",
+            "V-02",
+            "V-03",
+            "V-04",
+            "V-05",
+            "V-06",
+            "V-07",
+            "V-08",
+            "V-09"
+          ],
+          unitsPerShift: {
+            "V-01": 1428,
+            "V-02": 1428,
+            "V-03": 1428,
+            "V-04": 1428,
+            "V-05": 1428,
+            "V-06": 1428,
+            "V-07": 1428,
+            "V-08": 1428,
+            "V-09": 1428
+          }
+        }
+      ]
+    },
+    {
+      product: "R902719764",
+      family: "center-pin",
+      processes: [
+        {
+          process: "drilling",
+          sequence: 1,
+          waitWorkdaysBefore: 0,
+          setupKey: "\xD82,5",
+          resourcePriority: [
+            "D-02"
+          ],
+          unitsPerShift: {
+            "D-02": 612
+          }
+        },
+        {
+          process: "gkm",
+          sequence: 2,
+          waitWorkdaysBefore: 1,
+          setupKey: "GKM",
+          resourcePriority: [
+            "V-01",
+            "V-02",
+            "V-03",
+            "V-04",
+            "V-05",
+            "V-06",
+            "V-07",
+            "V-08",
+            "V-09"
+          ],
+          unitsPerShift: {
+            "V-01": 1127,
+            "V-02": 1127,
+            "V-03": 1127,
+            "V-04": 1127,
+            "V-05": 1127,
+            "V-06": 1127,
+            "V-07": 1127,
+            "V-08": 1127,
+            "V-09": 1127
+          }
+        }
+      ]
+    },
+    {
+      product: "R902719765",
+      family: "center-pin",
+      processes: [
+        {
+          process: "drilling",
+          sequence: 1,
+          waitWorkdaysBefore: 0,
+          setupKey: "\xD83,5",
+          resourcePriority: [
+            "D-02"
+          ],
+          unitsPerShift: {
+            "D-02": 612
+          }
+        },
+        {
+          process: "gkm",
+          sequence: 2,
+          waitWorkdaysBefore: 1,
+          setupKey: "GKM",
+          resourcePriority: [
+            "V-01",
+            "V-02",
+            "V-03",
+            "V-04",
+            "V-05",
+            "V-06",
+            "V-07",
+            "V-08",
+            "V-09"
+          ],
+          unitsPerShift: {
+            "V-01": 1127,
+            "V-02": 1127,
+            "V-03": 1127,
+            "V-04": 1127,
+            "V-05": 1127,
+            "V-06": 1127,
+            "V-07": 1127,
+            "V-08": 1127,
+            "V-09": 1127
+          }
+        }
+      ]
+    },
+    {
+      product: "R902719766",
+      family: "center-pin",
+      processes: [
+        {
+          process: "drilling",
+          sequence: 1,
+          waitWorkdaysBefore: 0,
+          setupKey: "\xD83,5",
+          resourcePriority: [
+            "D-02"
+          ],
+          unitsPerShift: {
+            "D-02": 669
+          }
+        },
+        {
+          process: "gkm",
+          sequence: 2,
+          waitWorkdaysBefore: 1,
+          setupKey: "GKM",
+          resourcePriority: [
+            "V-01",
+            "V-02",
+            "V-03",
+            "V-04",
+            "V-05",
+            "V-06",
+            "V-07",
+            "V-08",
+            "V-09"
+          ],
+          unitsPerShift: {
+            "V-01": 1071,
+            "V-02": 1071,
+            "V-03": 1071,
+            "V-04": 1071,
+            "V-05": 1071,
+            "V-06": 1071,
+            "V-07": 1071,
+            "V-08": 1071,
+            "V-09": 1071
+          }
+        }
+      ]
+    },
+    {
+      product: "R902719767",
+      family: "center-pin",
+      processes: [
+        {
+          process: "drilling",
+          sequence: 1,
+          waitWorkdaysBefore: 0,
+          setupKey: "\xD83,5",
+          resourcePriority: [
+            "D-02"
+          ],
+          unitsPerShift: {
+            "D-02": 522
+          }
+        },
+        {
+          process: "gkm",
+          sequence: 2,
+          waitWorkdaysBefore: 1,
+          setupKey: "GKM",
+          resourcePriority: [
+            "V-01",
+            "V-02",
+            "V-03",
+            "V-04",
+            "V-05",
+            "V-06",
+            "V-07",
+            "V-08",
+            "V-09"
+          ],
+          unitsPerShift: {
+            "V-01": 856,
+            "V-02": 856,
+            "V-03": 856,
+            "V-04": 856,
+            "V-05": 856,
+            "V-06": 856,
+            "V-07": 856,
+            "V-08": 856,
+            "V-09": 856
+          }
+        }
+      ]
+    },
+    {
+      product: "R902719768",
+      family: "center-pin",
+      processes: [
+        {
+          process: "drilling",
+          sequence: 1,
+          waitWorkdaysBefore: 0,
+          setupKey: "\xD84,5",
+          resourcePriority: [
+            "D-02"
+          ],
+          unitsPerShift: {
+            "D-02": 1098
+          }
+        },
+        {
+          process: "gkm",
+          sequence: 2,
+          waitWorkdaysBefore: 1,
+          setupKey: "GKM",
+          resourcePriority: [
+            "V-01",
+            "V-02",
+            "V-03",
+            "V-04",
+            "V-05",
+            "V-06",
+            "V-07",
+            "V-08",
+            "V-09"
+          ],
+          unitsPerShift: {
+            "V-01": 856,
+            "V-02": 856,
+            "V-03": 856,
+            "V-04": 856,
+            "V-05": 856,
+            "V-06": 856,
+            "V-07": 856,
+            "V-08": 856,
+            "V-09": 856
+          }
+        }
+      ]
+    },
+    {
+      product: "R902719812",
+      family: "piston",
+      route: [
+        "turning",
+        "gkm"
+      ],
+      processes: [
+        {
+          process: "gkm",
+          sequence: 1,
+          waitWorkdaysBefore: 0,
+          setupKey: "GKM",
+          resourcePriority: [
+            "V-01",
+            "V-02",
+            "V-03",
+            "V-04",
+            "V-05",
+            "V-06",
+            "V-07",
+            "V-08",
+            "V-09"
+          ],
+          unitsPerShift: {
+            "V-01": 1428,
+            "V-02": 1428,
+            "V-03": 1428,
+            "V-04": 1428,
+            "V-05": 1428,
+            "V-06": 1428,
+            "V-07": 1428,
+            "V-08": 1428,
+            "V-09": 1428
+          }
+        }
+      ]
+    },
+    {
+      product: "R902725682",
+      family: "center-pin",
+      processes: [
+        {
+          process: "drilling",
+          sequence: 1,
+          waitWorkdaysBefore: 0,
+          setupKey: "\xD82,3",
+          resourcePriority: [
+            "D-02"
+          ],
+          unitsPerShift: {
+            "D-02": 1586
+          }
+        },
+        {
+          process: "gkm",
+          sequence: 2,
+          waitWorkdaysBefore: 1,
+          setupKey: "GKM",
+          resourcePriority: [
+            "V-01",
+            "V-02",
+            "V-03",
+            "V-04",
+            "V-05",
+            "V-06",
+            "V-07",
+            "V-08",
+            "V-09"
+          ],
+          unitsPerShift: {
+            "V-01": 1428,
+            "V-02": 1428,
+            "V-03": 1428,
+            "V-04": 1428,
+            "V-05": 1428,
+            "V-06": 1428,
+            "V-07": 1428,
+            "V-08": 1428,
+            "V-09": 1428
+          }
+        }
+      ]
+    },
+    {
+      product: "R902729695",
+      family: "center-pin",
+      processes: [
+        {
+          process: "drilling",
+          sequence: 1,
+          waitWorkdaysBefore: 0,
+          setupKey: "\xD83,5",
+          resourcePriority: [
+            "D-02"
+          ],
+          unitsPerShift: {
+            "D-02": 659
+          }
+        },
+        {
+          process: "gkm",
+          sequence: 2,
+          waitWorkdaysBefore: 1,
+          setupKey: "GKM",
+          resourcePriority: [
+            "V-01",
+            "V-02",
+            "V-03",
+            "V-04",
+            "V-05",
+            "V-06",
+            "V-07",
+            "V-08",
+            "V-09"
+          ],
+          unitsPerShift: {
+            "V-01": 1071,
+            "V-02": 1071,
+            "V-03": 1071,
+            "V-04": 1071,
+            "V-05": 1071,
+            "V-06": 1071,
+            "V-07": 1071,
+            "V-08": 1071,
+            "V-09": 1071
+          }
+        }
+      ]
+    },
+    {
+      product: "R902729941",
+      family: "center-pin",
+      processes: [
+        {
+          process: "drilling",
+          sequence: 1,
+          waitWorkdaysBefore: 0,
+          setupKey: "\xD84,0",
+          resourcePriority: [
+            "D-02"
+          ],
+          unitsPerShift: {
+            "D-02": 1224
+          }
+        },
+        {
+          process: "gkm",
+          sequence: 2,
+          waitWorkdaysBefore: 1,
+          setupKey: "GKM",
+          resourcePriority: [
+            "V-01",
+            "V-02",
+            "V-03",
+            "V-04",
+            "V-05",
+            "V-06",
+            "V-07",
+            "V-08",
+            "V-09"
+          ],
+          unitsPerShift: {
+            "V-01": 856,
+            "V-02": 856,
+            "V-03": 856,
+            "V-04": 856,
+            "V-05": 856,
+            "V-06": 856,
+            "V-07": 856,
+            "V-08": 856,
+            "V-09": 856
+          }
+        }
+      ]
+    },
+    {
+      product: "R902744004",
+      family: "center-pin",
+      processes: [
+        {
+          process: "drilling",
+          sequence: 1,
+          waitWorkdaysBefore: 0,
+          setupKey: "\xD84,5",
+          resourcePriority: [
+            "D-02"
+          ],
+          unitsPerShift: {
+            "D-02": 1098
+          }
+        },
+        {
+          process: "gkm",
+          sequence: 2,
+          waitWorkdaysBefore: 1,
+          setupKey: "GKM",
+          resourcePriority: [
+            "V-01",
+            "V-02",
+            "V-03",
+            "V-04",
+            "V-05",
+            "V-06",
+            "V-07",
+            "V-08",
+            "V-09"
+          ],
+          unitsPerShift: {
+            "V-01": 856,
+            "V-02": 856,
+            "V-03": 856,
+            "V-04": 856,
+            "V-05": 856,
+            "V-06": 856,
+            "V-07": 856,
+            "V-08": 856,
+            "V-09": 856
+          }
+        }
+      ]
+    },
+    {
+      product: "R902745116",
+      family: "piston",
+      processes: [
+        {
+          process: "drilling",
+          sequence: 1,
+          waitWorkdaysBefore: 0,
+          setupKey: "\xD83,0",
+          resourcePriority: [
+            "D-01",
+            "D-02"
+          ],
+          unitsPerShift: {
+            "D-01": 1557,
+            "D-02": 778
+          }
+        },
+        {
+          process: "deburring",
+          sequence: 2,
+          waitWorkdaysBefore: 0,
+          setupKey: "--",
+          resourcePriority: [
+            "B-01-S1",
+            "B-01-S2"
+          ],
+          unitsPerShift: {
+            "B-01-S1": 1298,
+            "B-01-S2": 1298
+          }
+        },
+        {
+          process: "gkm",
+          sequence: 3,
+          waitWorkdaysBefore: 1,
+          setupKey: "GKM",
+          resourcePriority: [
+            "V-01",
+            "V-02",
+            "V-03",
+            "V-04",
+            "V-05",
+            "V-06",
+            "V-07",
+            "V-08",
+            "V-09"
+          ],
+          unitsPerShift: {
+            "V-01": 1127,
+            "V-02": 1127,
+            "V-03": 1127,
+            "V-04": 1127,
+            "V-05": 1127,
+            "V-06": 1127,
+            "V-07": 1127,
+            "V-08": 1127,
+            "V-09": 1127
+          }
+        }
+      ]
+    },
+    {
+      product: "R902745117",
+      family: "piston",
+      processes: [
+        {
+          process: "drilling",
+          sequence: 1,
+          waitWorkdaysBefore: 0,
+          setupKey: "\xD83,5",
+          resourcePriority: [
+            "D-01",
+            "D-02"
+          ],
+          unitsPerShift: {
+            "D-01": 1318,
+            "D-02": 659
+          }
+        },
+        {
+          process: "deburring",
+          sequence: 2,
+          waitWorkdaysBefore: 0,
+          setupKey: "--",
+          resourcePriority: [
+            "B-01-S1",
+            "B-01-S2"
+          ],
+          unitsPerShift: {
+            "B-01-S1": 1224,
+            "B-01-S2": 1224
+          }
+        },
+        {
+          process: "gkm",
+          sequence: 3,
+          waitWorkdaysBefore: 1,
+          setupKey: "GKM",
+          resourcePriority: [
+            "V-01",
+            "V-02",
+            "V-03",
+            "V-04",
+            "V-05",
+            "V-06",
+            "V-07",
+            "V-08",
+            "V-09"
+          ],
+          unitsPerShift: {
+            "V-01": 1071,
+            "V-02": 1071,
+            "V-03": 1071,
+            "V-04": 1071,
+            "V-05": 1071,
+            "V-06": 1071,
+            "V-07": 1071,
+            "V-08": 1071,
+            "V-09": 1071
+          }
+        }
+      ]
+    },
+    {
+      product: "R902745119",
+      family: "piston",
+      processes: [
+        {
+          process: "drilling",
+          sequence: 1,
+          waitWorkdaysBefore: 0,
+          setupKey: "\xD83,0",
+          resourcePriority: [
+            "D-01",
+            "D-02"
+          ],
+          unitsPerShift: {
+            "D-01": 1428,
+            "D-02": 714
+          }
+        },
+        {
+          process: "deburring",
+          sequence: 2,
+          waitWorkdaysBefore: 0,
+          setupKey: "--",
+          resourcePriority: [
+            "B-01-S1",
+            "B-01-S2"
+          ],
+          unitsPerShift: {
+            "B-01-S1": 1298,
+            "B-01-S2": 1298
+          }
+        },
+        {
+          process: "gkm",
+          sequence: 3,
+          waitWorkdaysBefore: 1,
+          setupKey: "GKM",
+          resourcePriority: [
+            "V-01",
+            "V-02",
+            "V-03",
+            "V-04",
+            "V-05",
+            "V-06",
+            "V-07",
+            "V-08",
+            "V-09"
+          ],
+          unitsPerShift: {
+            "V-01": 1127,
+            "V-02": 1127,
+            "V-03": 1127,
+            "V-04": 1127,
+            "V-05": 1127,
+            "V-06": 1127,
+            "V-07": 1127,
+            "V-08": 1127,
+            "V-09": 1127
+          }
+        }
+      ]
+    },
+    {
+      product: "R902745121",
+      family: "piston",
+      processes: [
+        {
+          process: "drilling",
+          sequence: 1,
+          waitWorkdaysBefore: 0,
+          setupKey: "\xD83,0",
+          resourcePriority: [
+            "D-01",
+            "D-02"
+          ],
+          unitsPerShift: {
+            "D-01": 1404,
+            "D-02": 702
+          }
+        },
+        {
+          process: "deburring",
+          sequence: 2,
+          waitWorkdaysBefore: 0,
+          setupKey: "--",
+          resourcePriority: [
+            "B-01-S1",
+            "B-01-S2"
+          ],
+          unitsPerShift: {
+            "B-01-S1": 1298,
+            "B-01-S2": 1298
+          }
+        },
+        {
+          process: "gkm",
+          sequence: 3,
+          waitWorkdaysBefore: 1,
+          setupKey: "GKM",
+          resourcePriority: [
+            "V-01",
+            "V-02",
+            "V-03",
+            "V-04",
+            "V-05",
+            "V-06",
+            "V-07",
+            "V-08",
+            "V-09"
+          ],
+          unitsPerShift: {
+            "V-01": 1127,
+            "V-02": 1127,
+            "V-03": 1127,
+            "V-04": 1127,
+            "V-05": 1127,
+            "V-06": 1127,
+            "V-07": 1127,
+            "V-08": 1127,
+            "V-09": 1127
+          }
+        }
+      ]
+    },
+    {
+      product: "R902745123",
+      family: "piston",
+      processes: [
+        {
+          process: "drilling",
+          sequence: 1,
+          waitWorkdaysBefore: 0,
+          setupKey: "\xD83,5",
+          resourcePriority: [
+            "D-01",
+            "D-02"
+          ],
+          unitsPerShift: {
+            "D-01": 1477,
+            "D-02": 738
+          }
+        },
+        {
+          process: "deburring",
+          sequence: 2,
+          waitWorkdaysBefore: 0,
+          setupKey: "--",
+          resourcePriority: [
+            "B-01-S1",
+            "B-01-S2"
+          ],
+          unitsPerShift: {
+            "B-01-S1": 1338,
+            "B-01-S2": 1338
+          }
+        },
+        {
+          process: "gkm",
+          sequence: 3,
+          waitWorkdaysBefore: 1,
+          setupKey: "GKM",
+          resourcePriority: [
+            "V-01",
+            "V-02",
+            "V-03",
+            "V-04",
+            "V-05",
+            "V-06",
+            "V-07",
+            "V-08",
+            "V-09"
+          ],
+          unitsPerShift: {
+            "V-01": 1071,
+            "V-02": 1071,
+            "V-03": 1071,
+            "V-04": 1071,
+            "V-05": 1071,
+            "V-06": 1071,
+            "V-07": 1071,
+            "V-08": 1071,
+            "V-09": 1071
+          }
+        }
+      ]
+    },
+    {
+      product: "R902745127",
+      family: "piston",
+      processes: [
+        {
+          process: "drilling",
+          sequence: 1,
+          waitWorkdaysBefore: 0,
+          setupKey: "\xD82,3",
+          resourcePriority: [
+            "D-01",
+            "D-02"
+          ],
+          unitsPerShift: {
+            "D-01": 1822,
+            "D-02": 911
+          }
+        },
+        {
+          process: "deburring",
+          sequence: 2,
+          waitWorkdaysBefore: 0,
+          setupKey: "--",
+          resourcePriority: [
+            "B-01-S1",
+            "B-01-S2"
+          ],
+          unitsPerShift: {
+            "B-01-S1": 1338,
+            "B-01-S2": 1338
+          }
+        },
+        {
+          process: "gkm",
+          sequence: 3,
+          waitWorkdaysBefore: 1,
+          setupKey: "GKM",
+          resourcePriority: [
+            "V-01",
+            "V-02",
+            "V-03",
+            "V-04",
+            "V-05",
+            "V-06",
+            "V-07",
+            "V-08",
+            "V-09"
+          ],
+          unitsPerShift: {
+            "V-01": 1428,
+            "V-02": 1428,
+            "V-03": 1428,
+            "V-04": 1428,
+            "V-05": 1428,
+            "V-06": 1428,
+            "V-07": 1428,
+            "V-08": 1428,
+            "V-09": 1428
+          }
+        }
+      ]
+    },
+    {
+      product: "R902745129",
+      family: "piston",
+      processes: [
+        {
+          process: "drilling",
+          sequence: 1,
+          waitWorkdaysBefore: 0,
+          setupKey: "\xD82,3",
+          resourcePriority: [
+            "D-01",
+            "D-02"
+          ],
+          unitsPerShift: {
+            "D-01": 1730,
+            "D-02": 865
+          }
+        },
+        {
+          process: "deburring",
+          sequence: 2,
+          waitWorkdaysBefore: 0,
+          setupKey: "--",
+          resourcePriority: [
+            "B-01-S1",
+            "B-01-S2"
+          ],
+          unitsPerShift: {
+            "B-01-S1": 1338,
+            "B-01-S2": 1338
+          }
+        },
+        {
+          process: "gkm",
+          sequence: 3,
+          waitWorkdaysBefore: 1,
+          setupKey: "GKM",
+          resourcePriority: [
+            "V-01",
+            "V-02",
+            "V-03",
+            "V-04",
+            "V-05",
+            "V-06",
+            "V-07",
+            "V-08",
+            "V-09"
+          ],
+          unitsPerShift: {
+            "V-01": 1428,
+            "V-02": 1428,
+            "V-03": 1428,
+            "V-04": 1428,
+            "V-05": 1428,
+            "V-06": 1428,
+            "V-07": 1428,
+            "V-08": 1428,
+            "V-09": 1428
+          }
+        }
+      ]
+    },
+    {
+      product: "R902745131",
+      family: "piston",
+      processes: [
+        {
+          process: "drilling",
+          sequence: 1,
+          waitWorkdaysBefore: 0,
+          setupKey: "\xD82,3",
+          resourcePriority: [
+            "D-01",
+            "D-02"
+          ],
+          unitsPerShift: {
+            "D-01": 1713,
+            "D-02": 856
+          }
+        },
+        {
+          process: "deburring",
+          sequence: 2,
+          waitWorkdaysBefore: 0,
+          setupKey: "--",
+          resourcePriority: [
+            "B-01-S1",
+            "B-01-S2"
+          ],
+          unitsPerShift: {
+            "B-01-S1": 1190,
+            "B-01-S2": 1190
+          }
+        },
+        {
+          process: "gkm",
+          sequence: 3,
+          waitWorkdaysBefore: 1,
+          setupKey: "GKM",
+          resourcePriority: [
+            "V-01",
+            "V-02",
+            "V-03",
+            "V-04",
+            "V-05",
+            "V-06",
+            "V-07",
+            "V-08",
+            "V-09"
+          ],
+          unitsPerShift: {
+            "V-01": 1428,
+            "V-02": 1428,
+            "V-03": 1428,
+            "V-04": 1428,
+            "V-05": 1428,
+            "V-06": 1428,
+            "V-07": 1428,
+            "V-08": 1428,
+            "V-09": 1428
+          }
+        }
+      ]
+    },
+    {
+      product: "R902745133",
+      family: "piston",
+      processes: [
+        {
+          process: "drilling",
+          sequence: 1,
+          waitWorkdaysBefore: 0,
+          setupKey: "\xD82,8",
+          resourcePriority: [
+            "D-01",
+            "D-02"
+          ],
+          unitsPerShift: {
+            "D-01": 1713,
+            "D-02": 856
+          }
+        },
+        {
+          process: "deburring",
+          sequence: 2,
+          waitWorkdaysBefore: 0,
+          setupKey: "--",
+          resourcePriority: [
+            "B-01-S1",
+            "B-01-S2"
+          ],
+          unitsPerShift: {
+            "B-01-S1": 1530,
+            "B-01-S2": 1530
+          }
+        },
+        {
+          process: "gkm",
+          sequence: 3,
+          waitWorkdaysBefore: 1,
+          setupKey: "GKM",
+          resourcePriority: [
+            "V-01",
+            "V-02",
+            "V-03",
+            "V-04",
+            "V-05",
+            "V-06",
+            "V-07",
+            "V-08",
+            "V-09"
+          ],
+          unitsPerShift: {
+            "V-01": 1260,
+            "V-02": 1260,
+            "V-03": 1260,
+            "V-04": 1260,
+            "V-05": 1260,
+            "V-06": 1260,
+            "V-07": 1260,
+            "V-08": 1260,
+            "V-09": 1260
+          }
+        }
+      ]
+    },
+    {
+      product: "R902745135",
+      family: "piston",
+      processes: [
+        {
+          process: "drilling",
+          sequence: 1,
+          waitWorkdaysBefore: 0,
+          setupKey: "\xD82,8",
+          resourcePriority: [
+            "D-01",
+            "D-02"
+          ],
+          unitsPerShift: {
+            "D-01": 1616,
+            "D-02": 808
+          }
+        },
+        {
+          process: "deburring",
+          sequence: 2,
+          waitWorkdaysBefore: 0,
+          setupKey: "--",
+          resourcePriority: [
+            "B-01-S1",
+            "B-01-S2"
+          ],
+          unitsPerShift: {
+            "B-01-S1": 1298,
+            "B-01-S2": 1298
+          }
+        },
+        {
+          process: "gkm",
+          sequence: 3,
+          waitWorkdaysBefore: 1,
+          setupKey: "GKM",
+          resourcePriority: [
+            "V-01",
+            "V-02",
+            "V-03",
+            "V-04",
+            "V-05",
+            "V-06",
+            "V-07",
+            "V-08",
+            "V-09"
+          ],
+          unitsPerShift: {
+            "V-01": 1260,
+            "V-02": 1260,
+            "V-03": 1260,
+            "V-04": 1260,
+            "V-05": 1260,
+            "V-06": 1260,
+            "V-07": 1260,
+            "V-08": 1260,
+            "V-09": 1260
+          }
+        }
+      ]
+    },
+    {
+      product: "R902745138",
+      family: "piston",
+      processes: [
+        {
+          process: "drilling",
+          sequence: 1,
+          waitWorkdaysBefore: 0,
+          setupKey: "\xD82,8",
+          resourcePriority: [
+            "D-01",
+            "D-02"
+          ],
+          unitsPerShift: {
+            "D-01": 1700,
+            "D-02": 850
+          }
+        },
+        {
+          process: "deburring",
+          sequence: 2,
+          waitWorkdaysBefore: 0,
+          setupKey: "--",
+          resourcePriority: [
+            "B-01-S1",
+            "B-01-S2"
+          ],
+          unitsPerShift: {
+            "B-01-S1": 1477,
+            "B-01-S2": 1477
+          }
+        },
+        {
+          process: "gkm",
+          sequence: 3,
+          waitWorkdaysBefore: 1,
+          setupKey: "GKM",
+          resourcePriority: [
+            "V-01",
+            "V-02",
+            "V-03",
+            "V-04",
+            "V-05",
+            "V-06",
+            "V-07",
+            "V-08",
+            "V-09"
+          ],
+          unitsPerShift: {
+            "V-01": 1260,
+            "V-02": 1260,
+            "V-03": 1260,
+            "V-04": 1260,
+            "V-05": 1260,
+            "V-06": 1260,
+            "V-07": 1260,
+            "V-08": 1260,
+            "V-09": 1260
+          }
+        }
+      ]
+    },
+    {
+      product: "R902745143",
+      family: "piston",
+      processes: [
+        {
+          process: "drilling",
+          sequence: 1,
+          waitWorkdaysBefore: 0,
+          setupKey: "\xD83,5",
+          resourcePriority: [
+            "D-01",
+            "D-02"
+          ],
+          unitsPerShift: {
+            "D-01": 1245,
+            "D-02": 622
+          }
+        },
+        {
+          process: "deburring",
+          sequence: 2,
+          waitWorkdaysBefore: 0,
+          setupKey: "--",
+          resourcePriority: [
+            "B-01-S1",
+            "B-01-S2"
+          ],
+          unitsPerShift: {
+            "B-01-S1": 1260,
+            "B-01-S2": 1260
+          }
+        },
+        {
+          process: "gkm",
+          sequence: 3,
+          waitWorkdaysBefore: 1,
+          setupKey: "GKM",
+          resourcePriority: [
+            "V-01",
+            "V-02",
+            "V-03",
+            "V-04",
+            "V-05",
+            "V-06",
+            "V-07",
+            "V-08",
+            "V-09"
+          ],
+          unitsPerShift: {
+            "V-01": 856,
+            "V-02": 856,
+            "V-03": 856,
+            "V-04": 856,
+            "V-05": 856,
+            "V-06": 856,
+            "V-07": 856,
+            "V-08": 856,
+            "V-09": 856
+          }
+        }
+      ]
+    },
+    {
+      product: "R902745145",
+      family: "piston",
+      processes: [
+        {
+          process: "drilling",
+          sequence: 1,
+          waitWorkdaysBefore: 0,
+          setupKey: "\xD83,5",
+          resourcePriority: [
+            "D-01",
+            "D-02"
+          ],
+          unitsPerShift: {
+            "D-01": 1224,
+            "D-02": 612
+          }
+        },
+        {
+          process: "deburring",
+          sequence: 2,
+          waitWorkdaysBefore: 0,
+          setupKey: "--",
+          resourcePriority: [
+            "B-01-S1",
+            "B-01-S2"
+          ],
+          unitsPerShift: {
+            "B-01-S1": 1381,
+            "B-01-S2": 1381
+          }
+        },
+        {
+          process: "gkm",
+          sequence: 3,
+          waitWorkdaysBefore: 1,
+          setupKey: "GKM",
+          resourcePriority: [
+            "V-01",
+            "V-02",
+            "V-03",
+            "V-04",
+            "V-05",
+            "V-06",
+            "V-07",
+            "V-08",
+            "V-09"
+          ],
+          unitsPerShift: {
+            "V-01": 856,
+            "V-02": 856,
+            "V-03": 856,
+            "V-04": 856,
+            "V-05": 856,
+            "V-06": 856,
+            "V-07": 856,
+            "V-08": 856,
+            "V-09": 856
+          }
+        }
+      ]
+    },
+    {
+      product: "R902745147",
+      family: "piston",
+      processes: [
+        {
+          process: "drilling",
+          sequence: 1,
+          waitWorkdaysBefore: 0,
+          setupKey: "\xD84,0",
+          resourcePriority: [
+            "D-01",
+            "D-02"
+          ],
+          unitsPerShift: {
+            "D-01": 1071,
+            "D-02": 535
+          }
+        },
+        {
+          process: "deburring",
+          sequence: 2,
+          waitWorkdaysBefore: 0,
+          setupKey: "--",
+          resourcePriority: [
+            "B-01-S1",
+            "B-01-S2"
+          ],
+          unitsPerShift: {
+            "B-01-S1": 1428,
+            "B-01-S2": 1428
+          }
+        },
+        {
+          process: "gkm",
+          sequence: 3,
+          waitWorkdaysBefore: 1,
+          setupKey: "GKM",
+          resourcePriority: [
+            "V-01",
+            "V-02",
+            "V-03",
+            "V-04",
+            "V-05",
+            "V-06",
+            "V-07",
+            "V-08",
+            "V-09"
+          ],
+          unitsPerShift: {
+            "V-01": 856,
+            "V-02": 856,
+            "V-03": 856,
+            "V-04": 856,
+            "V-05": 856,
+            "V-06": 856,
+            "V-07": 856,
+            "V-08": 856,
+            "V-09": 856
+          }
+        }
+      ]
+    },
+    {
+      product: "R902745149",
+      family: "piston",
+      processes: [
+        {
+          process: "drilling",
+          sequence: 1,
+          waitWorkdaysBefore: 0,
+          setupKey: "\xD84,0",
+          resourcePriority: [
+            "D-01",
+            "D-02"
+          ],
+          unitsPerShift: {
+            "D-01": 1109,
+            "D-02": 554
+          }
+        },
+        {
+          process: "deburring",
+          sequence: 2,
+          waitWorkdaysBefore: 0,
+          setupKey: "--",
+          resourcePriority: [
+            "B-01-S1",
+            "B-01-S2"
+          ],
+          unitsPerShift: {
+            "B-01-S1": 1530,
+            "B-01-S2": 1530
+          }
+        },
+        {
+          process: "gkm",
+          sequence: 3,
+          waitWorkdaysBefore: 1,
+          setupKey: "GKM",
+          resourcePriority: [
+            "V-01",
+            "V-02",
+            "V-03",
+            "V-04",
+            "V-05",
+            "V-06",
+            "V-07",
+            "V-08",
+            "V-09"
+          ],
+          unitsPerShift: {
+            "V-01": 856,
+            "V-02": 856,
+            "V-03": 856,
+            "V-04": 856,
+            "V-05": 856,
+            "V-06": 856,
+            "V-07": 856,
+            "V-08": 856,
+            "V-09": 856
+          }
+        }
+      ]
+    },
+    {
+      product: "R902745161",
+      family: "piston",
+      processes: [
+        {
+          process: "drilling",
+          sequence: 1,
+          waitWorkdaysBefore: 0,
+          setupKey: "\xD83,0",
+          resourcePriority: [
+            "D-01",
+            "D-02"
+          ],
+          unitsPerShift: {
+            "D-01": 1400,
+            "D-02": 700
+          }
+        },
+        {
+          process: "deburring",
+          sequence: 2,
+          waitWorkdaysBefore: 0,
+          setupKey: "--",
+          resourcePriority: [
+            "B-01-S1",
+            "B-01-S2"
+          ],
+          unitsPerShift: {
+            "B-01-S1": 1338,
+            "B-01-S2": 1338
+          }
+        },
+        {
+          process: "gkm",
+          sequence: 3,
+          waitWorkdaysBefore: 1,
+          setupKey: "GKM",
+          resourcePriority: [
+            "V-01",
+            "V-02",
+            "V-03",
+            "V-04",
+            "V-05",
+            "V-06",
+            "V-07",
+            "V-08",
+            "V-09"
+          ],
+          unitsPerShift: {
+            "V-01": 1071,
+            "V-02": 1071,
+            "V-03": 1071,
+            "V-04": 1071,
+            "V-05": 1071,
+            "V-06": 1071,
+            "V-07": 1071,
+            "V-08": 1071,
+            "V-09": 1071
+          }
+        }
+      ]
+    },
+    {
+      product: "R902745163",
+      family: "piston",
+      processes: [
+        {
+          process: "drilling",
+          sequence: 1,
+          waitWorkdaysBefore: 0,
+          setupKey: "\xD83,5",
+          resourcePriority: [
+            "D-01",
+            "D-02"
+          ],
+          unitsPerShift: {
+            "D-01": 1334,
+            "D-02": 667
+          }
+        },
+        {
+          process: "deburring",
+          sequence: 2,
+          waitWorkdaysBefore: 0,
+          setupKey: "--",
+          resourcePriority: [
+            "B-01-S1",
+            "B-01-S2"
+          ],
+          unitsPerShift: {
+            "B-01-S1": 1260,
+            "B-01-S2": 1260
+          }
+        },
+        {
+          process: "gkm",
+          sequence: 3,
+          waitWorkdaysBefore: 1,
+          setupKey: "GKM",
+          resourcePriority: [
+            "V-01",
+            "V-02",
+            "V-03",
+            "V-04",
+            "V-05",
+            "V-06",
+            "V-07",
+            "V-08",
+            "V-09"
+          ],
+          unitsPerShift: {
+            "V-01": 1071,
+            "V-02": 1071,
+            "V-03": 1071,
+            "V-04": 1071,
+            "V-05": 1071,
+            "V-06": 1071,
+            "V-07": 1071,
+            "V-08": 1071,
+            "V-09": 1071
+          }
+        }
+      ]
+    },
+    {
+      product: "R902745165",
+      family: "piston",
+      processes: [
+        {
+          process: "drilling",
+          sequence: 1,
+          waitWorkdaysBefore: 0,
+          setupKey: "\xD83,5",
+          resourcePriority: [
+            "D-01",
+            "D-02"
+          ],
+          unitsPerShift: {
+            "D-01": 1338,
+            "D-02": 669
+          }
+        },
+        {
+          process: "deburring",
+          sequence: 2,
+          waitWorkdaysBefore: 0,
+          setupKey: "--",
+          resourcePriority: [
+            "B-01-S1",
+            "B-01-S2"
+          ],
+          unitsPerShift: {
+            "B-01-S1": 1381,
+            "B-01-S2": 1381
+          }
+        },
+        {
+          process: "gkm",
+          sequence: 3,
+          waitWorkdaysBefore: 1,
+          setupKey: "GKM",
+          resourcePriority: [
+            "V-01",
+            "V-02",
+            "V-03",
+            "V-04",
+            "V-05",
+            "V-06",
+            "V-07",
+            "V-08",
+            "V-09"
+          ],
+          unitsPerShift: {
+            "V-01": 1071,
+            "V-02": 1071,
+            "V-03": 1071,
+            "V-04": 1071,
+            "V-05": 1071,
+            "V-06": 1071,
+            "V-07": 1071,
+            "V-08": 1071,
+            "V-09": 1071
+          }
+        }
+      ]
+    },
+    {
+      product: "R902745167",
+      family: "piston",
+      processes: [
+        {
+          process: "drilling",
+          sequence: 1,
+          waitWorkdaysBefore: 0,
+          setupKey: "\xD83,5",
+          resourcePriority: [
+            "D-01",
+            "D-02"
+          ],
+          unitsPerShift: {
+            "D-01": 1190,
+            "D-02": 595
+          }
+        },
+        {
+          process: "deburring",
+          sequence: 2,
+          waitWorkdaysBefore: 0,
+          setupKey: "--",
+          resourcePriority: [
+            "B-01-S1",
+            "B-01-S2"
+          ],
+          unitsPerShift: {
+            "B-01-S1": 1381,
+            "B-01-S2": 1381
+          }
+        },
+        {
+          process: "gkm",
+          sequence: 3,
+          waitWorkdaysBefore: 1,
+          setupKey: "GKM",
+          resourcePriority: [
+            "V-01",
+            "V-02",
+            "V-03",
+            "V-04",
+            "V-05",
+            "V-06",
+            "V-07",
+            "V-08",
+            "V-09"
+          ],
+          unitsPerShift: {
+            "V-01": 856,
+            "V-02": 856,
+            "V-03": 856,
+            "V-04": 856,
+            "V-05": 856,
+            "V-06": 856,
+            "V-07": 856,
+            "V-08": 856,
+            "V-09": 856
+          }
+        }
+      ]
+    },
+    {
+      product: "R902745169",
+      family: "piston",
+      processes: [
+        {
+          process: "drilling",
+          sequence: 1,
+          waitWorkdaysBefore: 0,
+          setupKey: "\xD83,0",
+          resourcePriority: [
+            "D-01",
+            "D-02"
+          ],
+          unitsPerShift: {
+            "D-01": 1452,
+            "D-02": 726
+          }
+        },
+        {
+          process: "deburring",
+          sequence: 2,
+          waitWorkdaysBefore: 0,
+          setupKey: "--",
+          resourcePriority: [
+            "B-01-S1",
+            "B-01-S2"
+          ],
+          unitsPerShift: {
+            "B-01-S1": 1381,
+            "B-01-S2": 1381
+          }
+        },
+        {
+          process: "gkm",
+          sequence: 3,
+          waitWorkdaysBefore: 1,
+          setupKey: "GKM",
+          resourcePriority: [
+            "V-01",
+            "V-02",
+            "V-03",
+            "V-04",
+            "V-05",
+            "V-06",
+            "V-07",
+            "V-08",
+            "V-09"
+          ],
+          unitsPerShift: {
+            "V-01": 856,
+            "V-02": 856,
+            "V-03": 856,
+            "V-04": 856,
+            "V-05": 856,
+            "V-06": 856,
+            "V-07": 856,
+            "V-08": 856,
+            "V-09": 856
+          }
+        }
+      ]
+    },
+    {
+      product: "R902747620",
+      family: "piston",
+      processes: [
+        {
+          process: "drilling",
+          sequence: 1,
+          waitWorkdaysBefore: 0,
+          setupKey: "\xD83,0",
+          resourcePriority: [
+            "D-01",
+            "D-02"
+          ],
+          unitsPerShift: {
+            "D-01": 1381,
+            "D-02": 690
+          }
+        },
+        {
+          process: "deburring",
+          sequence: 2,
+          waitWorkdaysBefore: 0,
+          setupKey: "--",
+          resourcePriority: [
+            "B-01-S1",
+            "B-01-S2"
+          ],
+          unitsPerShift: {
+            "B-01-S1": 1338,
+            "B-01-S2": 1338
+          }
+        },
+        {
+          process: "gkm",
+          sequence: 3,
+          waitWorkdaysBefore: 1,
+          setupKey: "GKM",
+          resourcePriority: [
+            "V-01",
+            "V-02",
+            "V-03",
+            "V-04",
+            "V-05",
+            "V-06",
+            "V-07",
+            "V-08",
+            "V-09"
+          ],
+          unitsPerShift: {
+            "V-01": 856,
+            "V-02": 856,
+            "V-03": 856,
+            "V-04": 856,
+            "V-05": 856,
+            "V-06": 856,
+            "V-07": 856,
+            "V-08": 856,
+            "V-09": 856
+          }
+        }
+      ]
+    },
+    {
+      product: "R902747621",
+      family: "piston",
+      processes: [
+        {
+          process: "drilling",
+          sequence: 1,
+          waitWorkdaysBefore: 0,
+          setupKey: "\xD83,5",
+          resourcePriority: [
+            "D-01",
+            "D-02"
+          ],
+          unitsPerShift: {
+            "D-01": 1947,
+            "D-02": 973
+          }
+        },
+        {
+          process: "deburring",
+          sequence: 2,
+          waitWorkdaysBefore: 0,
+          setupKey: "--",
+          resourcePriority: [
+            "B-01-S1",
+            "B-01-S2"
+          ],
+          unitsPerShift: {
+            "B-01-S1": 1298,
+            "B-01-S2": 1298
+          }
+        },
+        {
+          process: "gkm",
+          sequence: 3,
+          waitWorkdaysBefore: 1,
+          setupKey: "GKM",
+          resourcePriority: [
+            "V-01",
+            "V-02",
+            "V-03",
+            "V-04",
+            "V-05",
+            "V-06",
+            "V-07",
+            "V-08",
+            "V-09"
+          ],
+          unitsPerShift: {
+            "V-01": 1071,
+            "V-02": 1071,
+            "V-03": 1071,
+            "V-04": 1071,
+            "V-05": 1071,
+            "V-06": 1071,
+            "V-07": 1071,
+            "V-08": 1071,
+            "V-09": 1071
+          }
+        }
+      ]
+    },
+    {
+      product: "R902747824",
+      family: "center-pin",
+      processes: [
+        {
+          process: "drilling",
+          sequence: 1,
+          waitWorkdaysBefore: 0,
+          setupKey: "\xD84,0",
+          resourcePriority: [
+            "D-02"
+          ],
+          unitsPerShift: {
+            "D-02": 612
+          }
+        },
+        {
+          process: "gkm",
+          sequence: 2,
+          waitWorkdaysBefore: 1,
+          setupKey: "GKM",
+          resourcePriority: [
+            "V-01",
+            "V-02",
+            "V-03",
+            "V-04",
+            "V-05",
+            "V-06",
+            "V-07",
+            "V-08",
+            "V-09"
+          ],
+          unitsPerShift: {
+            "V-01": 856,
+            "V-02": 856,
+            "V-03": 856,
+            "V-04": 856,
+            "V-05": 856,
+            "V-06": 856,
+            "V-07": 856,
+            "V-08": 856,
+            "V-09": 856
+          }
+        }
+      ]
+    },
+    {
+      product: "R902748350",
+      family: "center-pin",
+      processes: [
+        {
+          process: "drilling",
+          sequence: 1,
+          waitWorkdaysBefore: 0,
+          setupKey: "\xD83,2",
+          resourcePriority: [
+            "D-02"
+          ],
+          unitsPerShift: {
+            "D-02": 659
+          }
+        },
+        {
+          process: "gkm",
+          sequence: 2,
+          waitWorkdaysBefore: 1,
+          setupKey: "GKM",
+          resourcePriority: [
+            "V-01",
+            "V-02",
+            "V-03",
+            "V-04",
+            "V-05",
+            "V-06",
+            "V-07",
+            "V-08",
+            "V-09"
+          ],
+          unitsPerShift: {
+            "V-01": 1071,
+            "V-02": 1071,
+            "V-03": 1071,
+            "V-04": 1071,
+            "V-05": 1071,
+            "V-06": 1071,
+            "V-07": 1071,
+            "V-08": 1071,
+            "V-09": 1071
+          }
+        }
+      ]
+    },
+    {
+      product: "R902970039",
+      family: "center-pin",
+      processes: [
+        {
+          process: "drilling",
+          sequence: 1,
+          waitWorkdaysBefore: 0,
+          setupKey: "\xD84,0",
+          resourcePriority: [
+            "D-02"
+          ],
+          unitsPerShift: {
+            "D-02": 630
+          }
+        },
+        {
+          process: "gkm",
+          sequence: 2,
+          waitWorkdaysBefore: 1,
+          setupKey: "GKM",
+          resourcePriority: [
+            "V-01",
+            "V-02",
+            "V-03",
+            "V-04",
+            "V-05",
+            "V-06",
+            "V-07",
+            "V-08",
+            "V-09"
+          ],
+          unitsPerShift: {
+            "V-01": 856,
+            "V-02": 856,
+            "V-03": 856,
+            "V-04": 856,
+            "V-05": 856,
+            "V-06": 856,
+            "V-07": 856,
+            "V-08": 856,
+            "V-09": 856
+          }
+        }
+      ]
+    },
+    {
+      product: "R902970233",
+      family: "piston",
+      processes: [
+        {
+          process: "drilling",
+          sequence: 1,
+          waitWorkdaysBefore: 0,
+          setupKey: "\xD83,5",
+          resourcePriority: [
+            "D-01",
+            "D-02"
+          ],
+          unitsPerShift: {
+            "D-01": 1328,
+            "D-02": 664
+          }
+        },
+        {
+          process: "deburring",
+          sequence: 2,
+          waitWorkdaysBefore: 0,
+          setupKey: "--",
+          resourcePriority: [
+            "B-01-S1",
+            "B-01-S2"
+          ],
+          unitsPerShift: {
+            "B-01-S1": 1477,
+            "B-01-S2": 1477
+          }
+        },
+        {
+          process: "gkm",
+          sequence: 3,
+          waitWorkdaysBefore: 1,
+          setupKey: "GKM",
+          resourcePriority: [
+            "V-01",
+            "V-02",
+            "V-03",
+            "V-04",
+            "V-05",
+            "V-06",
+            "V-07",
+            "V-08",
+            "V-09"
+          ],
+          unitsPerShift: {
+            "V-01": 1020,
+            "V-02": 1020,
+            "V-03": 1020,
+            "V-04": 1020,
+            "V-05": 1020,
+            "V-06": 1020,
+            "V-07": 1020,
+            "V-08": 1020,
+            "V-09": 1020
+          }
+        }
+      ]
+    },
+    {
+      product: "R902970275",
+      family: "piston",
+      processes: [
+        {
+          process: "drilling",
+          sequence: 1,
+          waitWorkdaysBefore: 0,
+          setupKey: "\xD83,5",
+          resourcePriority: [
+            "D-01",
+            "D-02"
+          ],
+          unitsPerShift: {
+            "D-01": 1260,
+            "D-02": 630
+          }
+        },
+        {
+          process: "deburring",
+          sequence: 2,
+          waitWorkdaysBefore: 0,
+          setupKey: "--",
+          resourcePriority: [
+            "B-01-S1",
+            "B-01-S2"
+          ],
+          unitsPerShift: {
+            "B-01-S1": 1477,
+            "B-01-S2": 1477
+          }
+        },
+        {
+          process: "gkm",
+          sequence: 3,
+          waitWorkdaysBefore: 1,
+          setupKey: "GKM",
+          resourcePriority: [
+            "V-01",
+            "V-02",
+            "V-03",
+            "V-04",
+            "V-05",
+            "V-06",
+            "V-07",
+            "V-08",
+            "V-09"
+          ],
+          unitsPerShift: {
+            "V-01": 856,
+            "V-02": 856,
+            "V-03": 856,
+            "V-04": 856,
+            "V-05": 856,
+            "V-06": 856,
+            "V-07": 856,
+            "V-08": 856,
+            "V-09": 856
+          }
+        }
+      ]
+    },
+    {
+      product: "R902970276",
+      family: "piston",
+      processes: [
+        {
+          process: "drilling",
+          sequence: 1,
+          waitWorkdaysBefore: 0,
+          setupKey: "\xD83,5",
+          resourcePriority: [
+            "D-01",
+            "D-02"
+          ],
+          unitsPerShift: {
+            "D-01": 1224,
+            "D-02": 612
+          }
+        },
+        {
+          process: "deburring",
+          sequence: 2,
+          waitWorkdaysBefore: 0,
+          setupKey: "--",
+          resourcePriority: [
+            "B-01-S1",
+            "B-01-S2"
+          ],
+          unitsPerShift: {
+            "B-01-S1": 1298,
+            "B-01-S2": 1298
+          }
+        },
+        {
+          process: "gkm",
+          sequence: 3,
+          waitWorkdaysBefore: 1,
+          setupKey: "GKM",
+          resourcePriority: [
+            "V-01",
+            "V-02",
+            "V-03",
+            "V-04",
+            "V-05",
+            "V-06",
+            "V-07",
+            "V-08",
+            "V-09"
+          ],
+          unitsPerShift: {
+            "V-01": 856,
+            "V-02": 856,
+            "V-03": 856,
+            "V-04": 856,
+            "V-05": 856,
+            "V-06": 856,
+            "V-07": 856,
+            "V-08": 856,
+            "V-09": 856
+          }
+        }
+      ]
+    },
+    {
+      product: "R902970277",
+      family: "center-pin",
+      processes: [
+        {
+          process: "drilling",
+          sequence: 1,
+          waitWorkdaysBefore: 0,
+          setupKey: "\xD84,5",
+          resourcePriority: [
+            "D-02"
+          ],
+          unitsPerShift: {
+            "D-02": 1098
+          }
+        },
+        {
+          process: "gkm",
+          sequence: 2,
+          waitWorkdaysBefore: 1,
+          setupKey: "GKM",
+          resourcePriority: [
+            "V-01",
+            "V-02",
+            "V-03",
+            "V-04",
+            "V-05",
+            "V-06",
+            "V-07",
+            "V-08",
+            "V-09"
+          ],
+          unitsPerShift: {
+            "V-01": 856,
+            "V-02": 856,
+            "V-03": 856,
+            "V-04": 856,
+            "V-05": 856,
+            "V-06": 856,
+            "V-07": 856,
+            "V-08": 856,
+            "V-09": 856
+          }
+        }
+      ]
+    },
+    {
+      product: "R902970513",
+      family: "piston",
+      processes: [
+        {
+          process: "drilling",
+          sequence: 1,
+          waitWorkdaysBefore: 0,
+          setupKey: "\xD82,8",
+          resourcePriority: [
+            "D-01",
+            "D-02"
+          ],
+          unitsPerShift: {
+            "D-01": 1477,
+            "D-02": 738
+          }
+        },
+        {
+          process: "deburring",
+          sequence: 2,
+          waitWorkdaysBefore: 0,
+          setupKey: "--",
+          resourcePriority: [
+            "B-01-S1",
+            "B-01-S2"
+          ],
+          unitsPerShift: {
+            "B-01-S1": 1190,
+            "B-01-S2": 1190
+          }
+        },
+        {
+          process: "gkm",
+          sequence: 3,
+          waitWorkdaysBefore: 1,
+          setupKey: "GKM",
+          resourcePriority: [
+            "V-01",
+            "V-02",
+            "V-03",
+            "V-04",
+            "V-05",
+            "V-06",
+            "V-07",
+            "V-08",
+            "V-09"
+          ],
+          unitsPerShift: {
+            "V-01": 1260,
+            "V-02": 1260,
+            "V-03": 1260,
+            "V-04": 1260,
+            "V-05": 1260,
+            "V-06": 1260,
+            "V-07": 1260,
+            "V-08": 1260,
+            "V-09": 1260
+          }
+        }
+      ]
+    },
+    {
+      product: "R902970514",
+      family: "piston",
+      processes: [
+        {
+          process: "drilling",
+          sequence: 1,
+          waitWorkdaysBefore: 0,
+          setupKey: "\xD82,8",
+          resourcePriority: [
+            "D-01",
+            "D-02"
+          ],
+          unitsPerShift: {
+            "D-01": 1428,
+            "D-02": 714
+          }
+        },
+        {
+          process: "deburring",
+          sequence: 2,
+          waitWorkdaysBefore: 0,
+          setupKey: "--",
+          resourcePriority: [
+            "B-01-S1",
+            "B-01-S2"
+          ],
+          unitsPerShift: {
+            "B-01-S1": 1428,
+            "B-01-S2": 1428
+          }
+        },
+        {
+          process: "gkm",
+          sequence: 3,
+          waitWorkdaysBefore: 1,
+          setupKey: "GKM",
+          resourcePriority: [
+            "V-01",
+            "V-02",
+            "V-03",
+            "V-04",
+            "V-05",
+            "V-06",
+            "V-07",
+            "V-08",
+            "V-09"
+          ],
+          unitsPerShift: {
+            "V-01": 1260,
+            "V-02": 1260,
+            "V-03": 1260,
+            "V-04": 1260,
+            "V-05": 1260,
+            "V-06": 1260,
+            "V-07": 1260,
+            "V-08": 1260,
+            "V-09": 1260
+          }
+        }
+      ]
+    },
+    {
+      product: "R902970515",
+      family: "piston",
+      processes: [
+        {
+          process: "drilling",
+          sequence: 1,
+          waitWorkdaysBefore: 0,
+          setupKey: "\xD82,8",
+          resourcePriority: [
+            "D-01",
+            "D-02"
+          ],
+          unitsPerShift: {
+            "D-01": 1428,
+            "D-02": 714
+          }
+        },
+        {
+          process: "deburring",
+          sequence: 2,
+          waitWorkdaysBefore: 0,
+          setupKey: "--",
+          resourcePriority: [
+            "B-01-S1",
+            "B-01-S2"
+          ],
+          unitsPerShift: {
+            "B-01-S1": 1338,
+            "B-01-S2": 1338
+          }
+        },
+        {
+          process: "gkm",
+          sequence: 3,
+          waitWorkdaysBefore: 1,
+          setupKey: "GKM",
+          resourcePriority: [
+            "V-01",
+            "V-02",
+            "V-03",
+            "V-04",
+            "V-05",
+            "V-06",
+            "V-07",
+            "V-08",
+            "V-09"
+          ],
+          unitsPerShift: {
+            "V-01": 1260,
+            "V-02": 1260,
+            "V-03": 1260,
+            "V-04": 1260,
+            "V-05": 1260,
+            "V-06": 1260,
+            "V-07": 1260,
+            "V-08": 1260,
+            "V-09": 1260
+          }
+        }
+      ]
+    },
+    {
+      product: "R902970516",
+      family: "piston",
+      processes: [
+        {
+          process: "drilling",
+          sequence: 1,
+          waitWorkdaysBefore: 0,
+          setupKey: "\xD83,0",
+          resourcePriority: [
+            "D-01",
+            "D-02"
+          ],
+          unitsPerShift: {
+            "D-01": 1616,
+            "D-02": 808
+          }
+        },
+        {
+          process: "deburring",
+          sequence: 2,
+          waitWorkdaysBefore: 0,
+          setupKey: "--",
+          resourcePriority: [
+            "B-01-S1",
+            "B-01-S2"
+          ],
+          unitsPerShift: {
+            "B-01-S1": 1224,
+            "B-01-S2": 1224
+          }
+        },
+        {
+          process: "gkm",
+          sequence: 3,
+          waitWorkdaysBefore: 1,
+          setupKey: "GKM",
+          resourcePriority: [
+            "V-01",
+            "V-02",
+            "V-03",
+            "V-04",
+            "V-05",
+            "V-06",
+            "V-07",
+            "V-08",
+            "V-09"
+          ],
+          unitsPerShift: {
+            "V-01": 1260,
+            "V-02": 1260,
+            "V-03": 1260,
+            "V-04": 1260,
+            "V-05": 1260,
+            "V-06": 1260,
+            "V-07": 1260,
+            "V-08": 1260,
+            "V-09": 1260
+          }
+        }
+      ]
+    },
+    {
+      product: "R902970517",
+      family: "piston",
+      processes: [
+        {
+          process: "drilling",
+          sequence: 1,
+          waitWorkdaysBefore: 0,
+          setupKey: "\xD83,0",
+          resourcePriority: [
+            "D-01",
+            "D-02"
+          ],
+          unitsPerShift: {
+            "D-01": 1647,
+            "D-02": 823
+          }
+        },
+        {
+          process: "deburring",
+          sequence: 2,
+          waitWorkdaysBefore: 0,
+          setupKey: "--",
+          resourcePriority: [
+            "B-01-S1",
+            "B-01-S2"
+          ],
+          unitsPerShift: {
+            "B-01-S1": 1224,
+            "B-01-S2": 1224
+          }
+        },
+        {
+          process: "gkm",
+          sequence: 3,
+          waitWorkdaysBefore: 1,
+          setupKey: "GKM",
+          resourcePriority: [
+            "V-01",
+            "V-02",
+            "V-03",
+            "V-04",
+            "V-05",
+            "V-06",
+            "V-07",
+            "V-08",
+            "V-09"
+          ],
+          unitsPerShift: {
+            "V-01": 1260,
+            "V-02": 1260,
+            "V-03": 1260,
+            "V-04": 1260,
+            "V-05": 1260,
+            "V-06": 1260,
+            "V-07": 1260,
+            "V-08": 1260,
+            "V-09": 1260
+          }
+        }
+      ]
+    },
+    {
+      product: "R902970729",
+      family: "center-pin",
+      processes: [
+        {
+          process: "drilling",
+          sequence: 1,
+          waitWorkdaysBefore: 0,
+          setupKey: "\xD83,2",
+          resourcePriority: [
+            "D-02"
+          ],
+          unitsPerShift: {
+            "D-02": 793
+          }
+        },
+        {
+          process: "gkm",
+          sequence: 2,
+          waitWorkdaysBefore: 1,
+          setupKey: "GKM",
+          resourcePriority: [
+            "V-01",
+            "V-02",
+            "V-03",
+            "V-04",
+            "V-05",
+            "V-06",
+            "V-07",
+            "V-08",
+            "V-09"
+          ],
+          unitsPerShift: {
+            "V-01": 1127,
+            "V-02": 1127,
+            "V-03": 1127,
+            "V-04": 1127,
+            "V-05": 1127,
+            "V-06": 1127,
+            "V-07": 1127,
+            "V-08": 1127,
+            "V-09": 1127
+          }
+        }
+      ]
+    },
+    {
+      product: "R902970862",
+      family: "piston",
+      processes: [
+        {
+          process: "drilling",
+          sequence: 1,
+          waitWorkdaysBefore: 0,
+          setupKey: "\xD84,0",
+          resourcePriority: [
+            "D-01",
+            "D-02"
+          ],
+          unitsPerShift: {
+            "D-01": 1118,
+            "D-02": 559
+          }
+        },
+        {
+          process: "deburring",
+          sequence: 2,
+          waitWorkdaysBefore: 0,
+          setupKey: "--",
+          resourcePriority: [
+            "B-01-S1",
+            "B-01-S2"
+          ],
+          unitsPerShift: {
+            "B-01-S1": 1428,
+            "B-01-S2": 1428
+          }
+        },
+        {
+          process: "gkm",
+          sequence: 3,
+          waitWorkdaysBefore: 1,
+          setupKey: "GKM",
+          resourcePriority: [
+            "V-01",
+            "V-02",
+            "V-03",
+            "V-04",
+            "V-05",
+            "V-06",
+            "V-07",
+            "V-08",
+            "V-09"
+          ],
+          unitsPerShift: {
+            "V-01": 856,
+            "V-02": 856,
+            "V-03": 856,
+            "V-04": 856,
+            "V-05": 856,
+            "V-06": 856,
+            "V-07": 856,
+            "V-08": 856,
+            "V-09": 856
+          }
+        }
+      ]
+    },
+    {
+      product: "R902970863",
+      family: "piston",
+      processes: [
+        {
+          process: "drilling",
+          sequence: 1,
+          waitWorkdaysBefore: 0,
+          setupKey: "\xD84,0",
+          resourcePriority: [
+            "D-01",
+            "D-02"
+          ],
+          unitsPerShift: {
+            "D-01": 1118,
+            "D-02": 559
+          }
+        },
+        {
+          process: "deburring",
+          sequence: 2,
+          waitWorkdaysBefore: 0,
+          setupKey: "--",
+          resourcePriority: [
+            "B-01-S1",
+            "B-01-S2"
+          ],
+          unitsPerShift: {
+            "B-01-S1": 1260,
+            "B-01-S2": 1260
+          }
+        },
+        {
+          process: "gkm",
+          sequence: 3,
+          waitWorkdaysBefore: 1,
+          setupKey: "GKM",
+          resourcePriority: [
+            "V-01",
+            "V-02",
+            "V-03",
+            "V-04",
+            "V-05",
+            "V-06",
+            "V-07",
+            "V-08",
+            "V-09"
+          ],
+          unitsPerShift: {
+            "V-01": 856,
+            "V-02": 856,
+            "V-03": 856,
+            "V-04": 856,
+            "V-05": 856,
+            "V-06": 856,
+            "V-07": 856,
+            "V-08": 856,
+            "V-09": 856
+          }
+        }
+      ]
+    },
+    {
+      product: "R902970964",
+      family: "center-pin",
+      processes: [
+        {
+          process: "drilling",
+          sequence: 1,
+          waitWorkdaysBefore: 0,
+          setupKey: "\xD84,5",
+          resourcePriority: [
+            "D-02"
+          ],
+          unitsPerShift: {
+            "D-02": 1071
+          }
+        },
+        {
+          process: "gkm",
+          sequence: 2,
+          waitWorkdaysBefore: 1,
+          setupKey: "GKM",
+          resourcePriority: [
+            "V-01",
+            "V-02",
+            "V-03",
+            "V-04",
+            "V-05",
+            "V-06",
+            "V-07",
+            "V-08",
+            "V-09"
+          ],
+          unitsPerShift: {
+            "V-01": 856,
+            "V-02": 856,
+            "V-03": 856,
+            "V-04": 856,
+            "V-05": 856,
+            "V-06": 856,
+            "V-07": 856,
+            "V-08": 856,
+            "V-09": 856
+          }
+        }
+      ]
+    },
+    {
+      product: "R902972555",
+      family: "piston",
+      processes: [
+        {
+          process: "drilling",
+          sequence: 1,
+          waitWorkdaysBefore: 0,
+          setupKey: "\xD82,3",
+          resourcePriority: [
+            "D-01",
+            "D-02"
+          ],
+          unitsPerShift: {
+            "D-01": 1586,
+            "D-02": 793
+          }
+        },
+        {
+          process: "deburring",
+          sequence: 2,
+          waitWorkdaysBefore: 0,
+          setupKey: "--",
+          resourcePriority: [
+            "B-01-S1",
+            "B-01-S2"
+          ],
+          unitsPerShift: {
+            "B-01-S1": 1338,
+            "B-01-S2": 1338
+          }
+        },
+        {
+          process: "gkm",
+          sequence: 3,
+          waitWorkdaysBefore: 1,
+          setupKey: "GKM",
+          resourcePriority: [
+            "V-01",
+            "V-02",
+            "V-03",
+            "V-04",
+            "V-05",
+            "V-06",
+            "V-07",
+            "V-08",
+            "V-09"
+          ],
+          unitsPerShift: {
+            "V-01": 1428,
+            "V-02": 1428,
+            "V-03": 1428,
+            "V-04": 1428,
+            "V-05": 1428,
+            "V-06": 1428,
+            "V-07": 1428,
+            "V-08": 1428,
+            "V-09": 1428
+          }
+        }
+      ]
+    },
+    {
+      product: "R902972556",
+      family: "piston",
+      processes: [
+        {
+          process: "drilling",
+          sequence: 1,
+          waitWorkdaysBefore: 0,
+          setupKey: "\xD82,3",
+          resourcePriority: [
+            "D-01",
+            "D-02"
+          ],
+          unitsPerShift: {
+            "D-01": 1586,
+            "D-02": 793
+          }
+        },
+        {
+          process: "deburring",
+          sequence: 2,
+          waitWorkdaysBefore: 0,
+          setupKey: "--",
+          resourcePriority: [
+            "B-01-S1",
+            "B-01-S2"
+          ],
+          unitsPerShift: {
+            "B-01-S1": 1338,
+            "B-01-S2": 1338
+          }
+        },
+        {
+          process: "gkm",
+          sequence: 3,
+          waitWorkdaysBefore: 1,
+          setupKey: "GKM",
+          resourcePriority: [
+            "V-01",
+            "V-02",
+            "V-03",
+            "V-04",
+            "V-05",
+            "V-06",
+            "V-07",
+            "V-08",
+            "V-09"
+          ],
+          unitsPerShift: {
+            "V-01": 1428,
+            "V-02": 1428,
+            "V-03": 1428,
+            "V-04": 1428,
+            "V-05": 1428,
+            "V-06": 1428,
+            "V-07": 1428,
+            "V-08": 1428,
+            "V-09": 1428
+          }
+        }
+      ]
+    },
+    {
+      product: "R902972557",
+      family: "piston",
+      processes: [
+        {
+          process: "drilling",
+          sequence: 1,
+          waitWorkdaysBefore: 0,
+          setupKey: "\xD83,0",
+          resourcePriority: [
+            "D-01",
+            "D-02"
+          ],
+          unitsPerShift: {
+            "D-01": 1586,
+            "D-02": 793
+          }
+        },
+        {
+          process: "deburring",
+          sequence: 2,
+          waitWorkdaysBefore: 0,
+          setupKey: "--",
+          resourcePriority: [
+            "B-01-S1",
+            "B-01-S2"
+          ],
+          unitsPerShift: {
+            "B-01-S1": 1338,
+            "B-01-S2": 1338
+          }
+        },
+        {
+          process: "gkm",
+          sequence: 3,
+          waitWorkdaysBefore: 1,
+          setupKey: "GKM",
+          resourcePriority: [
+            "V-01",
+            "V-02",
+            "V-03",
+            "V-04",
+            "V-05",
+            "V-06",
+            "V-07",
+            "V-08",
+            "V-09"
+          ],
+          unitsPerShift: {
+            "V-01": 1428,
+            "V-02": 1428,
+            "V-03": 1428,
+            "V-04": 1428,
+            "V-05": 1428,
+            "V-06": 1428,
+            "V-07": 1428,
+            "V-08": 1428,
+            "V-09": 1428
+          }
+        }
+      ]
+    },
+    {
+      product: "R902974041",
+      family: "piston",
+      processes: [
+        {
+          process: "drilling",
+          sequence: 1,
+          waitWorkdaysBefore: 0,
+          setupKey: "\xD82,8",
+          resourcePriority: [
+            "D-01",
+            "D-02"
+          ],
+          unitsPerShift: {
+            "D-01": 1586,
+            "D-02": 793
+          }
+        },
+        {
+          process: "deburring",
+          sequence: 2,
+          waitWorkdaysBefore: 0,
+          setupKey: "--",
+          resourcePriority: [
+            "B-01-S1",
+            "B-01-S2"
+          ],
+          unitsPerShift: {
+            "B-01-S1": 1260,
+            "B-01-S2": 1260
+          }
+        },
+        {
+          process: "gkm",
+          sequence: 3,
+          waitWorkdaysBefore: 1,
+          setupKey: "GKM",
+          resourcePriority: [
+            "V-01",
+            "V-02",
+            "V-03",
+            "V-04",
+            "V-05",
+            "V-06",
+            "V-07",
+            "V-08",
+            "V-09"
+          ],
+          unitsPerShift: {
+            "V-01": 1428,
+            "V-02": 1428,
+            "V-03": 1428,
+            "V-04": 1428,
+            "V-05": 1428,
+            "V-06": 1428,
+            "V-07": 1428,
+            "V-08": 1428,
+            "V-09": 1428
+          }
+        }
+      ]
+    },
+    {
+      product: "R902974042",
+      family: "center-pin",
+      processes: [
+        {
+          process: "drilling",
+          sequence: 1,
+          waitWorkdaysBefore: 0,
+          setupKey: "\xD83,5",
+          resourcePriority: [
+            "D-02"
+          ],
+          unitsPerShift: {
+            "D-02": 1586
+          }
+        },
+        {
+          process: "gkm",
+          sequence: 2,
+          waitWorkdaysBefore: 1,
+          setupKey: "GKM",
+          resourcePriority: [
+            "V-01",
+            "V-02",
+            "V-03",
+            "V-04",
+            "V-05",
+            "V-06",
+            "V-07",
+            "V-08",
+            "V-09"
+          ],
+          unitsPerShift: {
+            "V-01": 1428,
+            "V-02": 1428,
+            "V-03": 1428,
+            "V-04": 1428,
+            "V-05": 1428,
+            "V-06": 1428,
+            "V-07": 1428,
+            "V-08": 1428,
+            "V-09": 1428
+          }
+        }
+      ]
+    }
+  ]
+};
+
+// lib/process-master-data.ts
+function activeProcessResourceIds(parameter) {
+  return parameter.resourcePriority.filter((id) => !parameter.inactiveResourceIds?.includes(id));
+}
+var FILTER_PROCESS_ORDER = ["turning", "gtm", "diameter-grinding", "form-grinding", "measuring", "milling", "final-inspection", "filter-visual"];
+function productionProcessOrder(seed) {
+  return seed.productionArea === "cubuk-filtre" ? FILTER_PROCESS_ORDER : PRODUCT_PROCESS_ORDER;
+}
+function effectiveProductRoute(product, turningResourceId) {
+  const route = productProcessRoute(product);
+  if (product.family !== "cubuk-filtre") return route;
+  if (["L-01", "L-02"].includes(turningResourceId ?? "")) return route.filter((p) => p !== "gtm");
+  if (["L-03", "L-04", "L-05", "L-06"].includes(turningResourceId ?? "") && route.includes("turning"))
+    return FILTER_PROCESS_ORDER.filter((process2) => process2 === "gtm" || route.includes(process2));
+  return route;
+}
+var PRODUCT_PROCESS_ORDER = ["turning", "drilling", "deburring", "gkm"];
+function productProcessRoute(product) {
+  return product.route ?? ["turning", ...product.processes.slice().sort((a, b) => a.sequence - b.sequence).map((item) => item.process)];
+}
+function turningEnabled(master, product) {
+  return processMasterDataForProduct(master, product)?.route?.includes("turning") ?? true;
+}
+var FOUNDATIONAL_PROCESS_MASTER_DATA = process_master_data_default;
+function cloneFoundationalProcessMasterData() {
+  return JSON.parse(JSON.stringify(FOUNDATIONAL_PROCESS_MASTER_DATA));
+}
+function processMasterDataForProduct(master, productCode) {
+  const code2 = productCode.trim().toUpperCase();
+  return master?.products.find((product) => product.product.toUpperCase() === code2);
+}
+function processProductGroup(product) {
+  return product.productGroup?.trim() || product.family;
+}
+function resourceSupportsProcessProduct(resource, product) {
+  if (resource.eligibleProductGroups === void 0) return true;
+  const rawGroup = processProductGroup(product);
+  if (rawGroup === rawGroup.trim() && resource.eligibleProductGroups[0] === rawGroup) return true;
+  const group = rawGroup.toLocaleLowerCase("tr-TR");
+  return resource.eligibleProductGroups.some((item) => item.trim().toLocaleLowerCase("tr-TR") === group);
+}
+function processLabel(process2) {
+  return { turning: "Torna", drilling: "Delme", deburring: "\xC7apak alma", gkm: "GKM", gtm: "GTM", "diameter-grinding": "\xC7ap Ta\u015Flama", "form-grinding": "Form Ta\u015Flama", measuring: "\xD6l\xE7me", milling: "Freze", "final-inspection": "Final Kontrol", "filter-visual": "G\xF6z Kontrol" }[process2];
+}
+
 // lib/process-waits.ts
 function processWaitWorkdays(seed, process2) {
   const item = seed.processWaitSettings?.[process2];
@@ -10,6 +4097,10 @@ function processWaitWorkdays(seed, process2) {
 }
 
 // lib/shared-charge.ts
+function chargeIdNamespace() {
+  const value = BigInt(`0x${crypto.randomUUID().replace(/-/g, "")}`);
+  return String(BigInt(1e7) + value % BigInt(9e7));
+}
 function splitByMaxBatchSize(quantity2, maxBatchSize) {
   if (!Number.isSafeInteger(quantity2) || quantity2 <= 0) return [];
   if (!Number.isSafeInteger(maxBatchSize) || maxBatchSize <= 0 || quantity2 <= maxBatchSize) return [quantity2];
@@ -603,6 +4694,35 @@ function filterQualityReadyAt(seed, completed) {
 }
 
 // lib/flow-settings.ts
+function validateFlowSettings(value) {
+  const fail2 = () => {
+    throw new Error("Ak\u0131\u015F ayarlar\u0131 ge\xE7ersiz. S\xFCreler 0\u201310080 dakika, vardiyalar 0\u20133 olmal\u0131; ayn\u0131 ge\xE7i\u015F i\xE7in yaln\u0131zca bir etkin kural kullan\u0131labilir.");
+  };
+  if (!value || typeof value !== "object") return fail2();
+  const v = value;
+  const shifts = (n) => Number.isInteger(n) && n >= 0 && n <= 3;
+  const minutes = (n) => typeof n === "number" && Number.isFinite(n) && n >= 0 && n <= 10080;
+  if (v.version !== 1 || v.department !== "piston" || typeof v.enabled !== "boolean" || !shifts(v.defaultShifts) || !Array.isArray(v.rules) || v.rules.length > 100 || !Array.isArray(v.shiftOverrides) || v.shiftOverrides.length > 3660) return fail2();
+  const dates = /* @__PURE__ */ new Set();
+  for (const item of v.shiftOverrides) {
+    if (!item || !Number.isInteger(item.date) || item.date <= 0 || item.date > 2958465 || !shifts(item.shifts) || dates.has(item.date)) return fail2();
+    dates.add(item.date);
+  }
+  const ids = /* @__PURE__ */ new Set(), transitions = /* @__PURE__ */ new Set();
+  const order = ["turning", "drilling", "deburring", "gkm", "delivery"];
+  for (const rule of v.rules) {
+    if (!rule || typeof rule.id !== "string" || !rule.id.trim() || ids.has(rule.id) || !["piston", "center-pin"].includes(rule.family) || !["dynamic", "static"].includes(rule.mode) || typeof rule.active !== "boolean" || typeof rule.description !== "string" || rule.description.length > 500 || !minutes(rule.minutes) || order.indexOf(rule.from) < 0 || order.indexOf(rule.from) >= 4 || order.indexOf(rule.to) <= order.indexOf(rule.from) || rule.to === "delivery" && rule.mode !== "static") return fail2();
+    ids.add(rule.id);
+    const key = `${rule.family}:${rule.from}:${rule.to}`;
+    if (rule.active && transitions.has(key)) return fail2();
+    if (rule.active) transitions.add(key);
+  }
+  for (const process2 of ["drilling", "deburring", "gkm"]) {
+    const setup = v.setupMinutes?.[process2];
+    if (!setup || !["first", "sameProduct", "sameKey", "differentKey", "differentFamily"].every((key) => minutes(setup[key]))) return fail2();
+  }
+  return structuredClone(v);
+}
 function flowRule(seed, family, from, to) {
   return seed.productionArea !== "cubuk-filtre" && seed.flowSettings?.enabled ? seed.flowSettings.rules.find((rule) => rule.active && rule.family === family && rule.from === from && rule.to === to) : void 0;
 }
@@ -630,41 +4750,41 @@ function addDepartmentWorkMinutes(seed, start, minutes) {
 var EXCEL_EPOCH = Date.UTC(1899, 11, 30);
 var DAY_MS = 864e5;
 var TURNING_DELIVERY_LEAD_WORKDAYS = 4;
-function dayOfWeek(serial) {
-  return new Date(EXCEL_EPOCH + Math.floor(serial) * DAY_MS).getUTCDay();
+function dayOfWeek(serial2) {
+  return new Date(EXCEL_EPOCH + Math.floor(serial2) * DAY_MS).getUTCDay();
 }
 function addDeliveryWorkdays(completionSerial, workdays) {
   if (!Number.isFinite(completionSerial) || completionSerial <= 0) return completionSerial;
   const fraction = completionSerial - Math.floor(completionSerial);
-  let serial = Math.floor(completionSerial);
+  let serial2 = Math.floor(completionSerial);
   let remaining = Math.max(0, Math.trunc(workdays));
   while (remaining > 0) {
-    serial += 1;
-    if (dayOfWeek(serial) !== 0) remaining -= 1;
+    serial2 += 1;
+    if (dayOfWeek(serial2) !== 0) remaining -= 1;
   }
-  return serial + fraction;
+  return serial2 + fraction;
 }
 function isFactoryWorkday(seed, serialValue) {
-  const serial = Math.floor(serialValue);
+  const serial2 = Math.floor(serialValue);
   const addedShift = (seed.calendarEvents ?? []).some(
-    (event) => event.kind === "shift" && event.shiftCount > 0 && serial >= Math.floor(event.start) && serial <= Math.floor(event.end)
+    (event) => event.kind === "shift" && event.shiftCount > 0 && serial2 >= Math.floor(event.start) && serial2 <= Math.floor(event.end)
   );
   if (addedShift) return true;
-  const holiday = seed.holidays.find((item) => Math.floor(item.serial) === serial);
+  const holiday = seed.holidays.find((item) => Math.floor(item.serial) === serial2);
   if (holiday) return (holiday.workingShifts ?? 0) > 0;
-  return dayOfWeek(serial) !== 0;
+  return dayOfWeek(serial2) !== 0;
 }
 function addFactoryWorkdays(seed, startValue, workdaysValue) {
   if (!Number.isFinite(startValue) || startValue <= 0) return startValue;
   const workdays = Math.max(0, Math.trunc(workdaysValue));
   if (!workdays) return startValue;
-  let serial = Math.floor(startValue);
+  let serial2 = Math.floor(startValue);
   let remaining = workdays;
   while (remaining > 0) {
-    serial += 1;
-    if (isFactoryWorkday(seed, serial)) remaining -= 1;
+    serial2 += 1;
+    if (isFactoryWorkday(seed, serial2)) remaining -= 1;
   }
-  return serial;
+  return serial2;
 }
 function turningDeliveryReadyAt(completionSerial) {
   return addDeliveryWorkdays(completionSerial, TURNING_DELIVERY_LEAD_WORKDAYS);
@@ -673,47 +4793,6 @@ function routedDeliveryReadyAt(seed, routeCompletionSerial, family, lastProcess 
   const rule = family ? flowRule(seed, family, lastProcess, "delivery") : void 0;
   if (rule?.mode === "static") return addDepartmentWorkMinutes(seed, routeCompletionSerial, rule.minutes);
   return seed.productionArea === "cubuk-filtre" ? seed.monthlyCustomerDemand ? filterQualityReadyAt(seed, routeCompletionSerial) : routeCompletionSerial + 0.5 : addFactoryWorkdays(seed, routeCompletionSerial, processWaitWorkdays(seed, lastProcess));
-}
-
-// lib/process-master-data.ts
-function activeProcessResourceIds(parameter) {
-  return parameter.resourcePriority.filter((id) => !parameter.inactiveResourceIds?.includes(id));
-}
-var FILTER_PROCESS_ORDER = ["turning", "gtm", "diameter-grinding", "form-grinding", "measuring", "milling", "final-inspection", "filter-visual"];
-function productionProcessOrder(seed) {
-  return seed.productionArea === "cubuk-filtre" ? FILTER_PROCESS_ORDER : PRODUCT_PROCESS_ORDER;
-}
-function effectiveProductRoute(product, turningResourceId) {
-  const route = productProcessRoute(product);
-  if (product.family !== "cubuk-filtre") return route;
-  if (["L-01", "L-02"].includes(turningResourceId ?? "")) return route.filter((p) => p !== "gtm");
-  if (["L-03", "L-04", "L-05", "L-06"].includes(turningResourceId ?? "") && route.includes("turning"))
-    return FILTER_PROCESS_ORDER.filter((process2) => process2 === "gtm" || route.includes(process2));
-  return route;
-}
-var PRODUCT_PROCESS_ORDER = ["turning", "drilling", "deburring", "gkm"];
-function productProcessRoute(product) {
-  return product.route ?? ["turning", ...product.processes.slice().sort((a, b) => a.sequence - b.sequence).map((item) => item.process)];
-}
-function turningEnabled(master, product) {
-  return processMasterDataForProduct(master, product)?.route?.includes("turning") ?? true;
-}
-function processMasterDataForProduct(master, productCode) {
-  const code2 = productCode.trim().toUpperCase();
-  return master?.products.find((product) => product.product.toUpperCase() === code2);
-}
-function processProductGroup(product) {
-  return product.productGroup?.trim() || product.family;
-}
-function resourceSupportsProcessProduct(resource, product) {
-  if (resource.eligibleProductGroups === void 0) return true;
-  const rawGroup = processProductGroup(product);
-  if (rawGroup === rawGroup.trim() && resource.eligibleProductGroups[0] === rawGroup) return true;
-  const group = rawGroup.toLocaleLowerCase("tr-TR");
-  return resource.eligibleProductGroups.some((item) => item.trim().toLocaleLowerCase("tr-TR") === group);
-}
-function processLabel(process2) {
-  return { turning: "Torna", drilling: "Delme", deburring: "\xC7apak alma", gkm: "GKM", gtm: "GTM", "diameter-grinding": "\xC7ap Ta\u015Flama", "form-grinding": "Form Ta\u015Flama", measuring: "\xD6l\xE7me", milling: "Freze", "final-inspection": "Final Kontrol", "filter-visual": "G\xF6z Kontrol" }[process2];
 }
 
 // lib/delivery-readiness.ts
@@ -814,12 +4893,12 @@ function buildDeliveryReadinessProjection(seed, result, snapshot, planned = resu
   });
   return { events, undated, undatedQuantity: undated.reduce((sum, row) => sum + row.quantity, 0) };
 }
-function deliveryReadyQuantityByDate(seed, result, product, serial) {
-  return deliveryReadyQuantityFromEvents(seed, buildDeliveryReadinessEvents(seed, result), product, serial);
+function deliveryReadyQuantityByDate(seed, result, product, serial2) {
+  return deliveryReadyQuantityFromEvents(seed, buildDeliveryReadinessEvents(seed, result), product, serial2);
 }
-function deliveryReadyQuantityFromEvents(seed, events, product, serial) {
+function deliveryReadyQuantityFromEvents(seed, events, product, serial2) {
   const code2 = product.trim().toUpperCase();
-  const dueDay = Math.floor(serial);
+  const dueDay = Math.floor(serial2);
   const openingStock = seed.customerDemand ? 0 : Math.max(0, seed.openingStock?.[code2] ?? 0);
   return openingStock + events.filter((event) => event.product === code2 && Math.floor(event.readyAt) <= dueDay).reduce((sum, event) => sum + event.quantity, 0);
 }
@@ -985,13 +5064,13 @@ function diameterNumeric(value) {
   const match = value.replace(",", ".").match(/\d+(?:\.\d+)?/);
   return match ? Number(match[0]) : 0;
 }
-function excelSerialToDate(serial) {
-  return new Date(Date.UTC(1899, 11, 30) + serial * 864e5);
+function excelSerialToDate(serial2) {
+  return new Date(Date.UTC(1899, 11, 30) + serial2 * 864e5);
 }
 var excelDateFormatters = /* @__PURE__ */ new Map();
 var MAX_EXCEL_DATE_FORMATTERS = 32;
-function formatExcelDate(serial, options) {
-  if (!serial || !Number.isFinite(serial)) return "\u2014";
+function formatExcelDate(serial2, options) {
+  if (!serial2 || !Number.isFinite(serial2)) return "\u2014";
   const formatOptions = { ...options ?? { day: "2-digit", month: "short", year: "numeric" }, timeZone: "UTC" };
   const key = JSON.stringify(Object.entries(formatOptions).sort(([left], [right]) => left.localeCompare(right)));
   let formatter = excelDateFormatters.get(key);
@@ -999,20 +5078,20 @@ function formatExcelDate(serial, options) {
   else excelDateFormatters.delete(key);
   excelDateFormatters.set(key, formatter);
   if (excelDateFormatters.size > MAX_EXCEL_DATE_FORMATTERS) excelDateFormatters.delete(excelDateFormatters.keys().next().value);
-  return formatter.format(excelSerialToDate(serial));
+  return formatter.format(excelSerialToDate(serial2));
 }
 function shiftCount(value) {
   if (!Number.isFinite(value)) return 0;
   return Math.max(0, Math.min(3, Math.trunc(value)));
 }
 function machineDayCapacity(seed, machine, serialValue) {
-  const serial = Math.floor(serialValue);
+  const serial2 = Math.floor(serialValue);
   const calendarEvents = seed.calendarEvents;
   if (calendarEvents && calendarEvents.length > 0) {
     let shiftOverride;
     for (let index = 0; index < calendarEvents.length; index += 1) {
       const event = calendarEvents[index];
-      if (event.machineId !== machine.id || serial < Math.floor(event.start) || serial > Math.floor(event.end)) continue;
+      if (event.machineId !== machine.id || serial2 < Math.floor(event.start) || serial2 > Math.floor(event.end)) continue;
       if (event.kind === "maintenance") return { shifts: 0, kind: "maintenance", label: event.name || "Planl\u0131 bak\u0131m" };
       if (event.kind === "shift") shiftOverride = event;
     }
@@ -1021,12 +5100,12 @@ function machineDayCapacity(seed, machine, serialValue) {
   const holidays = seed.holidays;
   for (let index = 0; index < holidays.length; index += 1) {
     const item = holidays[index];
-    if (Math.floor(item.serial) === serial) {
+    if (Math.floor(item.serial) === serial2) {
       const shifts = shiftCount(item.workingShifts);
       return { shifts, kind: "holiday", label: shifts ? `${item.name} \xB7 ${shifts} vardiya` : item.name };
     }
   }
-  if ((serial % 7 + 7) % 7 === 1) return { shifts: 0, kind: "sunday", label: "Pazar \xB7 \xFCretim yok" };
+  if ((serial2 % 7 + 7) % 7 === 1) return { shifts: 0, kind: "sunday", label: "Pazar \xB7 \xFCretim yok" };
   const normalShifts = shiftCount(machine.shiftFactor);
   return { shifts: normalShifts, kind: "normal", label: `${normalShifts} vardiya` };
 }
@@ -1195,19 +5274,19 @@ function orderDeliveryMilestones(order) {
     date: milestone.date || ""
   })).sort((left, right) => left.date.localeCompare(right.date) || left.quantity - right.quantity);
 }
-function productionQuantityByDate(seed, batches, product, serial, readinessEvents, history) {
-  if (seed.productionArea === "cubuk-filtre" && seed.monthlyCustomerDemand) return readinessEvents ? deliveryReadyQuantityFromEvents(seed, readinessEvents, product, serial) : deliveryReadyQuantityByDate(seed, { batches }, product, serial);
+function productionQuantityByDate(seed, batches, product, serial2, readinessEvents, history) {
+  if (seed.productionArea === "cubuk-filtre" && seed.monthlyCustomerDemand) return readinessEvents ? deliveryReadyQuantityFromEvents(seed, readinessEvents, product, serial2) : deliveryReadyQuantityByDate(seed, { batches }, product, serial2);
   const code2 = product.toUpperCase();
-  const dueDay = Math.floor(serial);
+  const dueDay = Math.floor(serial2);
   const openingStock = seed.customerDemand ? 0 : Math.max(0, seed.openingStock?.[code2] ?? 0);
   const completed = (history ?? usableProductionHistory(seed)).filter((entry) => entry.product.toUpperCase() === code2 && Math.floor(turningDeliveryReadyAt(entry.completedAt)) <= dueDay).reduce((sum, entry) => sum + entry.completedQuantity, 0);
   const current = seed.machines.filter((machine) => machine.currentJob.product.toUpperCase() === code2 && Math.floor(turningDeliveryReadyAt(machine.currentJob.end)) <= dueDay).reduce((sum, machine) => sum + machine.currentJob.quantity, 0);
   const planned = batches.filter((batch) => batch.status === "planned" && batch.product.toUpperCase() === code2 && Math.floor(turningDeliveryReadyAt(batch.end)) <= dueDay).reduce((sum, batch) => sum + batch.quantity, 0);
   return openingStock + completed + current + planned;
 }
-function productionQuantityByTurningDate(seed, batches, product, serial, history) {
+function productionQuantityByTurningDate(seed, batches, product, serial2, history) {
   const code2 = product.toUpperCase();
-  const dueDay = Math.floor(serial);
+  const dueDay = Math.floor(serial2);
   const openingStock = seed.customerDemand ? 0 : Math.max(0, seed.openingStock?.[code2] ?? 0);
   const completed = (history ?? usableProductionHistory(seed)).filter((entry) => entry.product.toUpperCase() === code2 && Math.floor(entry.completedAt) <= dueDay).reduce((sum, entry) => sum + entry.completedQuantity, 0);
   const current = seed.machines.filter((machine) => machine.currentJob.product.toUpperCase() === code2 && Math.floor(machine.currentJob.end) <= dueDay).reduce((sum, machine) => sum + machine.currentJob.quantity, 0);
@@ -1619,8 +5698,120 @@ function validateCpmFieldProvenance(value) {
 
 // lib/wip-ledger.ts
 var terminalStages = /* @__PURE__ */ new Set(["delivered", "scrapped"]);
+function isoNow(value) {
+  return value ?? (/* @__PURE__ */ new Date()).toISOString();
+}
+function movementId(seed, recordedAt) {
+  return `wip-move-${recordedAt.replace(/\D/g, "").slice(0, 17)}-${(seed.wipMovements ?? []).length + 1}`;
+}
+function lotId(seed, sourceId) {
+  const base = `wip-${sourceId}`;
+  if (!(seed.wipLots ?? []).some((lot) => lot.id === base)) return base;
+  let ordinal = 2;
+  while ((seed.wipLots ?? []).some((lot) => lot.id === `${base}-${ordinal}`)) ordinal += 1;
+  return `${base}-${ordinal}`;
+}
+function appendMovement(seed, movement) {
+  const value = { ...movement, id: movementId(seed, movement.recordedAt) };
+  seed.wipMovements = [...seed.wipMovements ?? [], value].slice(-2e3);
+  return value;
+}
+function addWipWaitWorkdays(seed, startValue, workdaysValue) {
+  return addFactoryWorkdays(seed, startValue, workdaysValue);
+}
+function nextProcessForWipStage(stage) {
+  if (stage === "quality-hold" || stage === "drilling-queue") return "drilling";
+  if (stage === "deburring-queue") return "deburring";
+  if (stage === "washing-buffer" || stage === "gkm-buffer" || stage === "gkm-queue") return "gkm";
+  return void 0;
+}
 function activeWipLots(seed) {
   return (seed.wipLots ?? []).filter((lot) => lot.availableQuantity > 0 && !terminalStages.has(lot.stage));
+}
+function turningReadyAt(seed, completedAt, family, applyCurrentFlow) {
+  if (!applyCurrentFlow) return addWipWaitWorkdays(seed, completedAt, 1);
+  const rule = flowRule(seed, family, "turning", "drilling");
+  if (rule) return rule.mode === "static" ? addDepartmentWorkMinutes(seed, completedAt, rule.minutes) : completedAt;
+  return addWipWaitWorkdays(seed, completedAt, processWaitWorkdays(seed, "turning"));
+}
+function registerTurningCompletion(seed, history, recordedAt = history.archivedAt, applyCurrentFlow = true) {
+  const existing = (seed.wipLots ?? []).find((lot) => lot.sourceHistoryEntryId === history.id && !lot.parentLotId);
+  if (existing) return existing;
+  const product = processMasterDataForProduct(seed.processMasterData, history.product);
+  if (!product || history.process !== "turning" || history.completedQuantity <= 0 || history.inventoryStatus !== "semi-finished") return void 0;
+  const createdAt = isoNow(recordedAt);
+  const created = {
+    ...history.sharedCharge ? { sharedCharge: { ...history.sharedCharge } } : {},
+    id: lotId(seed, history.id),
+    interruptionIds: history.interruptionIds ? [...history.interruptionIds] : void 0,
+    sourceHistoryEntryId: history.id,
+    sourceBatchId: history.sourceBatchId,
+    workOrder: history.workOrder.trim(),
+    product: history.product.trim().toUpperCase(),
+    family: product.family,
+    originalQuantity: history.completedQuantity,
+    availableQuantity: history.completedQuantity,
+    deliveredQuantity: 0,
+    scrappedQuantity: 0,
+    stage: turningReadyAt(seed, history.completedAt, product.family, applyCurrentFlow) > history.completedAt ? "quality-hold" : "drilling-queue",
+    nextProcess: "drilling",
+    readyAt: turningReadyAt(seed, history.completedAt, product.family, applyCurrentFlow),
+    completedSteps: [{
+      process: "turning",
+      resourceId: history.machineId,
+      resourceName: history.machineName,
+      start: history.start,
+      end: history.completedAt,
+      plannedStart: history.start,
+      plannedEnd: history.plannedEnd,
+      quantity: history.completedQuantity,
+      recordedAt: createdAt
+    }],
+    createdAt,
+    updatedAt: createdAt
+  };
+  if (product.route) applyCustomRouteProgress(seed, created, "turning", history.completedAt);
+  if (applyCurrentFlow) applyCompletedFlow(seed, created, "turning", history.completedAt);
+  seed.wipLots = [...seed.wipLots ?? [], created];
+  appendMovement(seed, {
+    lotId: created.id,
+    kind: "created",
+    quantity: created.availableQuantity,
+    toStage: created.stage,
+    occurredAt: history.completedAt,
+    recordedAt: createdAt,
+    note: "Torna tamamlanmas\u0131ndan otomatik yar\u0131 mam\xFCl kayd\u0131"
+  });
+  return created;
+}
+function hydrateWipFromProductionHistory(seed) {
+  seed.wipLots = seed.wipLots ?? [];
+  seed.wipMovements = seed.wipMovements ?? [];
+  for (const entry of seed.productionHistory ?? []) registerTurningCompletion(seed, entry, entry.statusChangedAt || entry.archivedAt, false);
+}
+function applyCustomRouteProgress(seed, lot, process2, completedAt) {
+  const product = processMasterDataForProduct(seed.processMasterData, lot.product);
+  const route = effectiveProductRoute(product, lot.completedSteps.find((s) => s.process === "turning")?.resourceId);
+  const next = route[route.indexOf(process2) + 1];
+  if (next && next !== "turning") {
+    const parameter = product.processes.find((item) => item.process === next);
+    if (!parameter) throw new Error(`${lot.product} i\xE7in ${processLabel(next)} parametreleri tamamlanmal\u0131; mevcut \xFCretim korunuyor.`);
+    const wait = product.family === "cubuk-filtre" ? parameter.waitWorkdaysBefore : processWaitWorkdays(seed, process2);
+    lot.nextProcess = next;
+    lot.stage = product.family === "cubuk-filtre" ? parameter.leadStages?.length ? "process-buffer" : "process-queue" : next === "drilling" ? wait > 0 ? "quality-hold" : "drilling-queue" : next === "deburring" ? "deburring-queue" : wait > 0 ? "gkm-buffer" : "gkm-queue";
+    lot.readyAt = applyProcessLeadStages(seed, addWipWaitWorkdays(seed, completedAt, wait), parameter.leadStages);
+  } else {
+    lot.stage = "delivery-ready";
+    delete lot.nextProcess;
+    lot.readyAt = routedDeliveryReadyAt(seed, completedAt, lot.family, process2);
+  }
+}
+function applyCompletedFlow(seed, lot, process2, completedAt) {
+  const rule = flowRule(seed, lot.family, process2, lot.nextProcess ?? "delivery");
+  if (!rule) return;
+  lot.readyAt = rule.mode === "static" ? addDepartmentWorkMinutes(seed, completedAt, rule.minutes) : completedAt;
+  if (lot.nextProcess === "drilling") lot.stage = lot.readyAt > completedAt ? "quality-hold" : "drilling-queue";
+  if (lot.nextProcess === "gkm") lot.stage = lot.readyAt > completedAt ? "washing-buffer" : "gkm-queue";
 }
 
 // lib/process-route-state.ts
@@ -1697,6 +5888,19 @@ function processQueueEntries(seed, jobs, operations) {
 }
 
 // lib/delivery-deduction.ts
+function stablePart(value) {
+  return value.replace(/[^a-zA-Z0-9_-]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 70);
+}
+function orderImportMetadataForSeed(seed) {
+  if (seed.orderImport?.id && seed.orderImport.sourceFile && seed.orderImport.importedAt) return { ...seed.orderImport };
+  const demand = seed.customerDemand;
+  if (!demand?.sourceFile || !demand.importedAt) return null;
+  return {
+    id: `demand-${stablePart(demand.snapshotDate)}-${stablePart(demand.importedAt)}-${stablePart(demand.sourceFile)}`,
+    sourceFile: demand.sourceFile,
+    importedAt: demand.importedAt
+  };
+}
 function effectiveDeliveryTimestamp(entry) {
   if (entry.deliveredAtPrecision === "day" && entry.deliveredAt) return entry.deliveredAt.slice(0, 10);
   if (entry.deliveredAtTime && Number.isFinite(Date.parse(entry.deliveredAtTime))) return new Date(entry.deliveredAtTime).toISOString();
@@ -1718,6 +5922,208 @@ function deliveryAtOrBeforeCutoff(timestamp, cutoff) {
   if (!Number.isFinite(boundary)) return false;
   if (lower <= boundary && upper > boundary) throw uncertainCutoff();
   return upper <= boundary;
+}
+function observationKey(row) {
+  return JSON.stringify([
+    row.id,
+    row.cpm145hLineId,
+    row.product,
+    row.workOrder,
+    row.completedQuantity,
+    row.deliveredAt,
+    row.cpm145hDocumentAt,
+    row.wipAllocations,
+    row.statusChangedAt
+  ]);
+}
+function deliveryObservations(seed) {
+  const bounds = {};
+  const rows = seed.productionHistory ?? [];
+  const counts = /* @__PURE__ */ new Map();
+  for (const row of rows) {
+    if (row.cpm145hLineId) counts.set(row.cpm145hLineId, (counts.get(row.cpm145hLineId) ?? 0) + 1);
+  }
+  const moves = (seed.wipMovements ?? []).filter((m) => m.kind === "delivered" && m.occurredAtPrecision === "day");
+  for (const row of rows) {
+    const day = row.deliveredAt;
+    const allocation = row.wipAllocations?.[0];
+    const recorded = row.statusChangedAt;
+    if (row.inventoryStatus !== "delivered" || row.deliveredAtPrecision !== "day" || row.deliveredAtTime || !day || day !== row.cpm145hDocumentAt || !row.cpm145hLineId || counts.get(row.cpm145hLineId) !== 1 || row.statusChangeReason !== "145H Ambar Teslimat tamamland\u0131 (CPM)" || !allocation || row.wipAllocations?.length !== 1 || allocation.quantity !== row.completedQuantity || !recorded || !/(?:Z|[+-]\d{2}:\d{2})$/.test(recorded) || !Number.isFinite(Date.parse(recorded)) || factoryDateInput(recorded) !== day) continue;
+    const matches = moves.filter((m) => m.lotId === allocation.lotId && m.recordedAt === recorded);
+    const move = matches[0];
+    if (matches.length === 1 && move.quantity === allocation.quantity && move.note === row.statusChangeReason && Math.floor(move.occurredAt) === factoryNowSerial(day + "T00:00:00+03:00")) {
+      bounds[observationKey(row)] = recorded;
+    }
+  }
+  return bounds;
+}
+function planTimestamp(entry, filter) {
+  if (filter.observedBy && entry.deliveredAt && !entry.deliveredAtPrecision && (!Number.isFinite(Date.parse(entry.deliveredAtTime ?? "")) || !entry.cpm145hLineId && entry.statusChangeReason?.startsWith("145H Ambar Teslimat tamamland\u0131"))) {
+    return entry.deliveredAt.slice(0, 10);
+  }
+  return effectiveDeliveryTimestamp(entry);
+}
+function windowMembership(entry, timestamp, filter) {
+  const [value, upper] = deliveryTimestampBounds(timestamp);
+  const start = Date.parse(filter.startAt), end = Date.parse(filter.endAt);
+  if (![value, start, end].every(Number.isFinite)) return false;
+  const proof = value !== upper && filter.observedBy?.[observationKey(entry)];
+  const observed = proof ? Date.parse(proof) : NaN;
+  const latest = observed >= value && observed <= upper && observed <= end ? observed : upper;
+  if (latest < start || latest === start && !filter.includeStart || value > end) return false;
+  if ((filter.includeStart ? value >= start : value > start) && latest <= end) return true;
+  return null;
+}
+function choiceKey(entry, source, filter) {
+  return JSON.stringify([
+    source.id,
+    source.importedAt,
+    source.shipmentsThrough,
+    filter.startAt,
+    filter.includeStart,
+    entry.id,
+    entry.product,
+    entry.workOrder,
+    entry.completedQuantity,
+    effectiveDeliveryTimestamp(entry)
+  ]);
+}
+function validateFilter(filter) {
+  const start = Date.parse(filter.startAt);
+  const end = Date.parse(filter.endAt);
+  if (!Number.isFinite(start) || !Number.isFinite(end)) throw new Error("Teslimat ba\u015Flang\u0131\xE7 veya plan \xE7al\u0131\u015Fma zaman\u0131 ge\xE7ersiz.");
+  if (start > end) throw new Error("Teslimat ba\u015Flang\u0131\xE7 zaman\u0131 plan\u0131n \xE7al\u0131\u015Fma zaman\u0131ndan sonra olamaz.");
+}
+function deductDeliveries(input, comparisonOnly = false) {
+  validateFilter(input.filter);
+  if (input.filter.enabled && input.orderImport.shipmentsThrough && (Date.parse(input.filter.startAt) < Date.parse(input.orderImport.shipmentsThrough) || Date.parse(input.filter.startAt) === Date.parse(input.orderImport.shipmentsThrough) && input.filter.includeStart)) throw new Error("Bu tarihe kadar teslimatlar g\xFCnl\xFCk Excel bakiyesinden d\xFC\u015F\xFCld\xFC. Teslimat ba\u015Flang\u0131c\u0131n\u0131 dosya kesiminden sonra se\xE7in.");
+  const orders = input.orders.map((order) => ({ ...order, deliveryMilestones: order.deliveryMilestones?.map((milestone) => ({ ...milestone })) }));
+  const grossDemand = orders.reduce((sum, order) => sum + Math.max(0, order.quantity), 0);
+  const importedProducts = new Set([...input.importProducts].map((product) => product.trim().toUpperCase()).filter(Boolean));
+  const orderIndexesByProduct = /* @__PURE__ */ new Map();
+  orders.forEach((order, index) => {
+    const code2 = order.product.trim().toUpperCase();
+    orderIndexesByProduct.set(code2, [...orderIndexesByProduct.get(code2) ?? [], index]);
+  });
+  for (const indexes of orderIndexesByProduct.values()) {
+    indexes.sort((left, right) => orders[left].dueDate.localeCompare(orders[right].dueDate) || orders[left].sourceRow - orders[right].sourceRow);
+  }
+  const remainingByOrder = orders.map((order) => Math.max(0, order.quantity));
+  const deductedByOrder = orders.map(() => 0);
+  const seenIds = /* @__PURE__ */ new Set();
+  const candidates = input.filter.enabled ? (input.productionHistory ?? []).filter((entry) => entry.inventoryStatus === "delivered" && entry.completedQuantity > 0 && !seenIds.has(entry.id) && seenIds.add(entry.id)).map((entry) => ({ entry, deliveredAt: planTimestamp(entry, input.filter) })).filter(({ entry, deliveredAt }) => {
+    if (!deliveredAt) return false;
+    const inside = windowMembership(entry, deliveredAt, input.filter);
+    if (inside !== null) return inside;
+    if (comparisonOnly) return true;
+    const choice = input.filter.dayChoices?.[choiceKey(entry, input.orderImport, input.filter)];
+    if (choice !== "include" && choice !== "exclude") {
+      throw new Error("Teslim saati bilinmeyen her kay\u0131t i\xE7in Dahil et veya Hari\xE7 tut se\xE7in.");
+    }
+    return choice === "include";
+  }).sort((left, right) => left.deliveredAt.localeCompare(right.deliveredAt) || left.entry.id.localeCompare(right.entry.id)) : [];
+  const items = [];
+  for (const { entry, deliveredAt } of candidates) {
+    const product = entry.product.trim().toUpperCase();
+    const indexes = orderIndexesByProduct.get(product) ?? [];
+    if (!importedProducts.has(product)) {
+      items.push({ entryId: entry.id, sourceEntryId: entry.sourceEntryId, product, workOrder: entry.workOrder, deliveredAt, quantity: entry.completedQuantity, deductedQuantity: 0, excessQuantity: 0, matchedOrderIds: [], status: "unmatched" });
+      continue;
+    }
+    if (!indexes.length) {
+      items.push({ entryId: entry.id, sourceEntryId: entry.sourceEntryId, product, workOrder: entry.workOrder, deliveredAt, quantity: entry.completedQuantity, deductedQuantity: 0, excessQuantity: 0, matchedOrderIds: [], status: "outside-scope" });
+      continue;
+    }
+    let remainingDelivery = entry.completedQuantity;
+    let deductedQuantity2 = 0;
+    const matchedOrderIds = [];
+    for (const index of indexes) {
+      if (remainingDelivery <= 0) break;
+      const deducted = Math.min(remainingDelivery, remainingByOrder[index]);
+      if (deducted <= 0) continue;
+      remainingByOrder[index] -= deducted;
+      deductedByOrder[index] += deducted;
+      remainingDelivery -= deducted;
+      deductedQuantity2 += deducted;
+      matchedOrderIds.push(orders[index].id);
+    }
+    items.push({
+      entryId: entry.id,
+      sourceEntryId: entry.sourceEntryId,
+      product,
+      workOrder: entry.workOrder,
+      deliveredAt,
+      quantity: entry.completedQuantity,
+      deductedQuantity: deductedQuantity2,
+      excessQuantity: remainingDelivery,
+      matchedOrderIds,
+      status: remainingDelivery > 0 ? "excess" : "matched"
+    });
+  }
+  const adjustedOrders = orders.flatMap((order, index) => {
+    const deduction = deductedByOrder[index];
+    const quantity2 = Math.max(0, order.quantity - deduction);
+    if (quantity2 <= 0) return [];
+    const milestones = orderDeliveryMilestones(order).map((milestone) => ({ ...milestone, quantity: Math.max(0, milestone.quantity - deduction) })).filter((milestone) => milestone.quantity > 0 && milestone.quantity < quantity2);
+    return [{
+      ...order,
+      quantity: quantity2,
+      allowPartial: milestones.length > 0,
+      partialDeliveryQuantity: milestones[0]?.quantity ?? 0,
+      partialDeliveryDate: milestones[0]?.date ?? "",
+      deliveryMilestones: milestones
+    }];
+  });
+  const deductedQuantity = deductedByOrder.reduce((sum, quantity2) => sum + quantity2, 0);
+  const excessDeliveryQuantity = items.reduce((sum, item) => sum + item.excessQuantity, 0);
+  const snapshot = {
+    import: { ...input.orderImport },
+    filter: { ...input.filter },
+    grossDemand,
+    deductedQuantity,
+    plannedDemand: Math.max(0, grossDemand - deductedQuantity),
+    excessDeliveryQuantity,
+    items
+  };
+  const products = [...new Set(orders.map((order) => order.product.trim().toUpperCase()))].map((product) => {
+    const indexes = orderIndexesByProduct.get(product) ?? [];
+    const productGross = indexes.reduce((sum, index) => sum + orders[index].quantity, 0);
+    const productDeducted = indexes.reduce((sum, index) => sum + deductedByOrder[index], 0);
+    return {
+      product,
+      orderIds: indexes.map((index) => orders[index].id),
+      grossDemand: productGross,
+      deductedQuantity: productDeducted,
+      plannedDemand: Math.max(0, productGross - productDeducted),
+      excessDeliveryQuantity: items.filter((item) => item.product === product).reduce((sum, item) => sum + item.excessQuantity, 0)
+    };
+  });
+  return {
+    adjustedOrders,
+    snapshot,
+    products,
+    unmatchedItems: items.filter((item) => item.status === "unmatched")
+  };
+}
+function calculateDeliveryDeduction(input) {
+  const importProducts = [...input.importProducts];
+  const selected = deductDeliveries({ ...input, importProducts });
+  const coverageStart = input.orderImport.shipmentsThrough ?? input.orderImport.importedAt;
+  const importedAt = Date.parse(coverageStart);
+  if (!Number.isFinite(importedAt)) throw new Error("Excel y\xFCkleme zaman\u0131 ge\xE7ersiz; teslimat kapsam\u0131 do\u011Frulanamad\u0131.");
+  const earlierStart = input.filter.enabled && Date.parse(input.filter.startAt) < importedAt;
+  const inclusive = deductDeliveries({ ...input, importProducts, filter: {
+    ...input.filter,
+    enabled: true,
+    startAt: earlierStart ? input.filter.startAt : coverageStart,
+    includeStart: earlierStart ? input.filter.includeStart : !input.orderImport.shipmentsThrough
+  } }, true);
+  const selectedIds = new Set(selected.snapshot.items.map((item) => item.entryId));
+  return {
+    ...selected,
+    excludedItems: inclusive.snapshot.items.filter((item) => !selectedIds.has(item.entryId) && item.matchedOrderIds.length > 0),
+    includingExcludedProducts: inclusive.products
+  };
 }
 
 // lib/process-planning.ts
@@ -1946,8 +6352,8 @@ function assignSourceDueDates(seed, sources) {
       ...order.dueDate ? [{ id: "final", quantity: order.quantity, date: order.dueDate }] : []
     ].sort((left, right) => left.date.localeCompare(right.date) || left.quantity - right.quantity);
     const scopeLastDate = standardGoal ? rawMilestones.filter((milestone) => {
-      const serial = inputDateSerial2(milestone.date);
-      return serial > 0 && serial <= scopeEndSerial;
+      const serial2 = inputDateSerial2(milestone.date);
+      return serial2 > 0 && serial2 <= scopeEndSerial;
     }).at(-1)?.date : void 0;
     if (hasMilestones && scopeLastDate) scopeLastSerialByProduct.set(code2, inputDateSerial2(scopeLastDate));
     for (const milestone of rawMilestones) {
@@ -2773,7 +7179,7 @@ function processGapDiagnostics(seed, master, operations) {
           const startDay = Math.floor(previous.end);
           const endDay = Math.floor(next.start);
           const days = Array.from({ length: Math.max(1, endDay - startDay + 1) }, (_, offset) => startDay + offset);
-          const closed = days.map((serial) => ({ serial, capacity: machineDayCapacity(calendarSeed, { id: resource.id, shiftFactor: resource.defaultShifts }, serial) })).find(({ capacity }) => capacity.shifts === 0);
+          const closed = days.map((serial2) => ({ serial: serial2, capacity: machineDayCapacity(calendarSeed, { id: resource.id, shiftFactor: resource.defaultShifts }, serial2) })).find(({ capacity }) => capacity.shifts === 0);
           if (closed) {
             code2 = closed.capacity.kind === "maintenance" ? "maintenance" : closed.capacity.kind === "shift" ? "zero-shift" : "closed-day";
             message = `${closed.capacity.label} nedeniyle ${resource.id} kapasitesi kapal\u0131yd\u0131; i\u015F ilk \xE7al\u0131\u015F\u0131labilir zamana ta\u015F\u0131nd\u0131.`;
@@ -3323,14 +7729,248 @@ function shipmentStock(seed, snapshot) {
   return result;
 }
 
+// lib/daily-demand.ts
+function assertFilterMonthlyPlan(plan, known) {
+  const twelve = (values) => Array.isArray(values) && values.length === 12;
+  if (!Number.isInteger(plan.year) || plan.year < 2e3 || plan.year > 2100 || !twelve(plan.workingDays) || plan.workingDays.some((days) => !(days >= 0 && days <= 31) || days * 2 % 1 !== 0)) throw new Error("\xC7al\u0131\u015Fma G\xFCnleri: y\u0131l veya ayl\u0131k i\u015F g\xFCn\xFC ge\xE7ersiz.");
+  if (plan.months !== void 0) {
+    if (!twelve(plan.months) || plan.months.some((month) => typeof month !== "string" || !/^\d{4}-(0[1-9]|1[0-2])$/.test(month))) {
+      throw new Error("\xC7al\u0131\u015Fma G\xFCnleri: ay ba\u015Fl\u0131klar\u0131 ge\xE7ersiz.");
+    }
+    const startYear = Number(plan.months[0].slice(0, 4)), startMonth = Number(plan.months[0].slice(5, 7));
+    if (startYear !== plan.year || startYear < 2e3 || startYear > 2100) throw new Error("\xC7al\u0131\u015Fma G\xFCnleri: ay ba\u015Fl\u0131\u011F\u0131 y\u0131l\u0131 ge\xE7ersiz.");
+    for (let i = 0; i < 12; i++) {
+      const total = startYear * 12 + (startMonth - 1) + i;
+      const expected = `${String(Math.floor(total / 12)).padStart(4, "0")}-${String(total % 12 + 1).padStart(2, "0")}`;
+      if (plan.months[i] !== expected || Math.floor(total / 12) > 2100) throw new Error("\xC7al\u0131\u015Fma G\xFCnleri: aylar ard\u0131\u015F\u0131k 12 ay olmal\u0131d\u0131r.");
+    }
+  }
+  if (!Array.isArray(plan.rows) || !plan.rows.length || plan.rows.length > 60) throw new Error("\xC7al\u0131\u015Fma G\xFCnleri: \xFCr\xFCn sat\u0131r\u0131 bulunamad\u0131.");
+  for (const row of plan.rows) {
+    if (!known.has(row.product) || !["internal", "external"].includes(row.kind) || !twelve(row.quantities) || row.quantities.some((n) => !Number.isSafeInteger(n) || n < 0)) throw new Error(`\xC7al\u0131\u015Fma G\xFCnleri: ${row.label || "sat\u0131r"} \xFCr\xFCn\xFC, t\xFCr\xFC veya ayl\u0131k adedi ge\xE7ersiz.`);
+  }
+}
+
 // lib/filter-monthly-demand.ts
 var FILTER_315 = "F.00V.P01.315";
+function filterMonthlyMonths(plan) {
+  if (Array.isArray(plan.months) && plan.months.length === 12) return plan.months;
+  return Array.from({ length: 12 }, (_, index) => `${plan.year}-${String(index + 1).padStart(2, "0")}`);
+}
+function filterMonthlyDateBounds(months) {
+  const firstMonth = months[0];
+  const lastMonth = months[months.length - 1];
+  const lastYear = Number(lastMonth.slice(0, 4));
+  const lastMonthNum = Number(lastMonth.slice(5, 7));
+  const lastDay = new Date(Date.UTC(lastYear, lastMonthNum, 0)).toISOString().slice(0, 10);
+  return { first: `${firstMonth}-01`, last: lastDay };
+}
 var FILTER_EXPECTED_GOOD_PERCENT = { "F.00V.P01.309": 96, [FILTER_315]: 96 };
 var integer = (n) => Number.isSafeInteger(n) && n >= 0;
+var dateValid = (s) => typeof s === "string" && /^\d{4}-\d{2}-\d{2}$/.test(s) && Number.isFinite(Date.parse(s)) && new Date(s).toISOString().slice(0, 10) === s;
+var serial = (s) => (Date.parse(`${s}T00:00:00Z`) - Date.UTC(1899, 11, 30)) / 864e5;
+var iso = (n) => new Date(Date.UTC(1899, 11, 30) + n * 864e5).toISOString().slice(0, 10);
 function filterGoodPieces(product, physical) {
   if (!integer(physical)) throw new Error("Fiziksel adet ge\xE7ersiz.");
   const percent = FILTER_EXPECTED_GOOD_PERCENT[product];
   return percent === void 0 ? physical : Number(BigInt(physical) * BigInt(percent) / BigInt(100));
+}
+var FILTER_MONTHLY_RULES = [
+  { product: "F.00V.C15.100", label: "C100-DRS", inputs: ["501-RBTR", "003-RBCD"], percent: 103, unit: 15e3, output: 15e3 },
+  { product: "F.00V.C15.002", label: "002-DRS", inputs: ["001-RBCD", "001-NaP", "001-CtP"], percent: 104, unit: 1e3, output: 1e3 },
+  { product: "2.433.084.081", label: "081-DRS", inputs: ["481-HoP", "481-CtP/NaP", "424-HoP/CtP"], percent: 104, unit: 1e3, output: 1100 }
+];
+function defaultFilterMonthlyFormula(product) {
+  const rule = FILTER_MONTHLY_RULES.find((item) => item.product === product);
+  return rule ? { percent: rule.percent, unit: rule.unit, output: rule.output } : void 0;
+}
+function formatFilterMonthlyRule(formula) {
+  return `ceil(sum \xD7 ${formula.percent}/100 \xF7 ${formula.unit}) \xD7 ${formula.output}`;
+}
+function computeFilterMonthlyFormulaQuantities(row) {
+  const defaultRule = defaultFilterMonthlyFormula(row.product);
+  if (row.inputs.some((input) => input.quantities.length !== 12 || input.quantities.some((n) => !integer(n)))) {
+    throw new Error("Kaynak adet tam say\u0131 ve s\u0131f\u0131r veya daha b\xFCy\xFCk olmal\u0131d\u0131r.");
+  }
+  if (!defaultRule) return [...row.inputs[0].quantities];
+  const formula = row.formula ?? defaultRule;
+  if (!integer(formula.percent) || formula.percent < 1 || formula.percent > 1e3 || !integer(formula.unit) || formula.unit < 1 || !integer(formula.output) || formula.output < 1) {
+    throw new Error("Form\xFCl parametreleri ge\xE7ersiz: katsay\u0131 %1\u20131000, b\xF6len ve \xE7arpan pozitif tam say\u0131 olmal\u0131d\u0131r.");
+  }
+  const quantities = Array.from({ length: 12 }, (_, month) => {
+    const total = row.inputs.reduce((sum, input) => sum + BigInt(input.quantities[month]), BigInt(0));
+    return Number((total * BigInt(formula.percent) + BigInt(100 * formula.unit - 1)) / BigInt(100 * formula.unit) * BigInt(formula.output));
+  });
+  if (quantities.some((n) => !integer(n))) throw new Error("Hesaplanan adet g\xFCvenli s\u0131n\u0131r\u0131 a\u015F\u0131yor.");
+  return quantities;
+}
+function recalculateFilterMonthlyRows(rows) {
+  return rows.map((row) => {
+    const defaultRule = defaultFilterMonthlyFormula(row.product);
+    const formulaQuantities = computeFilterMonthlyFormulaQuantities(row);
+    if (!defaultRule) return { ...row, quantities: formulaQuantities };
+    const overrides = row.manualOverrides;
+    if (overrides !== void 0) {
+      if (!Array.isArray(overrides) || overrides.length !== 12 || overrides.some((value) => value !== null && !integer(value))) {
+        throw new Error("Elle girilen ayl\u0131k adet tam say\u0131 ve s\u0131f\u0131r veya daha b\xFCy\xFCk olmal\u0131d\u0131r.");
+      }
+    }
+    const effectiveFormula = row.formula ?? defaultRule;
+    const isDefaultFormula = effectiveFormula.percent === defaultRule.percent && effectiveFormula.unit === defaultRule.unit && effectiveFormula.output === defaultRule.output;
+    const hasOverride = Boolean(overrides?.some((value) => value !== null));
+    const quantities = formulaQuantities.map((value, month) => overrides?.[month] != null ? overrides[month] : value);
+    const nextRow = {
+      ...row,
+      rule: formatFilterMonthlyRule(effectiveFormula),
+      quantities
+    };
+    if (isDefaultFormula) delete nextRow.formula;
+    else nextRow.formula = { ...effectiveFormula };
+    if (hasOverride) nextRow.manualOverrides = [...overrides];
+    else delete nextRow.manualOverrides;
+    return nextRow;
+  });
+}
+function promoteFilterMonthlyEvidence(seed) {
+  if (seed.productionArea !== "cubuk-filtre") return;
+  const monthly = seed.monthlyCustomerDemand;
+  if (!seed.filterInitialStockSetup && monthly?.stockReconciliation) seed.filterInitialStockSetup = structuredClone({ ...monthly.stockReconciliation, sourceRows: monthly.stockReconciliation.sourceRows ?? monthly.openingStock?.rows });
+  const baseline = monthly?.deliveryBaseline ?? (monthly && seed.orderImport?.shipmentsThrough ? { year: monthly.year, snapshotDate: monthly.snapshotDate, importedAt: monthly.importedAt, shipmentsThrough: seed.orderImport.shipmentsThrough, handovers: monthly.handovers } : seed.filterInitialStockSetup?.deliveryBaseline);
+  if (baseline && !seed.filterMonthlyDeliveryBaselines?.some((item) => item.year === baseline.year)) seed.filterMonthlyDeliveryBaselines = [...seed.filterMonthlyDeliveryBaselines ?? [], structuredClone(baseline)];
+}
+function isCalendarYearFilterMonthly(plan) {
+  return !Array.isArray(plan.months) || plan.months.length !== 12 || plan.months[0] === `${plan.year}-01` && plan.months[11] === `${plan.year}-12`;
+}
+function enumerateFilterMonthlyRange(startDate, endDate, year) {
+  if (!dateValid(startDate) || !dateValid(endDate) || startDate > endDate) return null;
+  if (year !== void 0 && (startDate < `${year}-01-01` || endDate > `${year + 1}-12-31`)) return null;
+  const sy = Number(startDate.slice(0, 4)), sm = Number(startDate.slice(5, 7));
+  const ey = Number(endDate.slice(0, 4)), em = Number(endDate.slice(5, 7));
+  const count = (ey - sy) * 12 + (em - sm) + 1;
+  if (count < 1 || count > 12) return null;
+  const months = [];
+  let y = sy, m = sm;
+  for (let i = 0; i < count; i++) {
+    months.push(`${y}-${String(m).padStart(2, "0")}`);
+    m += 1;
+    if (m > 12) {
+      m = 1;
+      y += 1;
+    }
+  }
+  return months;
+}
+function filterDemandDayShifts(seed, date) {
+  return machineDayCapacity(seed, { id: "CF-DEMAND", shiftFactor: 2 }, serial(date)).shifts;
+}
+function buildFilterMonthlyOrders(seed, data) {
+  if (seed.productionArea !== "cubuk-filtre" || data.format !== "filter-monthly") throw new Error("Ayl\u0131k dosya yaln\u0131z \xC7ubuk Filtre alan\u0131na uygulanabilir.");
+  assertFilterMonthlyPlan(data, new Set(seed.products.map((p) => p.product)));
+  const planMonths = filterMonthlyMonths(data);
+  const calendarRollover = isCalendarYearFilterMonthly(data);
+  const startMonth = data.startDate.slice(0, 7), endMonth = data.endDate.slice(0, 7);
+  let activeMonths;
+  let allowedYears;
+  if (calendarRollover) {
+    const ranged = enumerateFilterMonthlyRange(data.startDate, data.endDate, data.year);
+    if (![data.startDate, data.endDate, data.snapshotDate].every(dateValid) || !ranged) throw new Error("Ayl\u0131k sipari\u015F tarihlerini ve y\u0131l\u0131 kontrol edin.");
+    activeMonths = ranged;
+    allowedYears = /* @__PURE__ */ new Set([String(data.year), String(data.year + 1)]);
+  } else {
+    const { first, last } = filterMonthlyDateBounds(planMonths);
+    if (![data.startDate, data.endDate, data.snapshotDate].every(dateValid) || data.startDate > data.endDate || data.startDate < first || data.endDate > last) throw new Error("Ayl\u0131k sipari\u015F tarihlerini ve y\u0131l\u0131 kontrol edin.");
+    activeMonths = planMonths.filter((month) => month >= startMonth && month <= endMonth);
+    allowedYears = new Set(planMonths.map((month) => month.slice(0, 4)));
+  }
+  if (!Array.isArray(data.handovers) || data.handovers.length > 720 || !Array.isArray(data.exceptions) || data.exceptions.length > 1e3) throw new Error("Teslimat veya tarihli ihtiya\xE7 listesi ge\xE7ersiz.");
+  const products = new Set(data.rows.map((r) => r.product));
+  if (products.size !== data.rows.length) throw new Error("Ayl\u0131k \xFCr\xFCn tekrarl\u0131.");
+  for (const row of data.rows) {
+    if (row.formula !== void 0 || row.manualOverrides !== void 0) {
+      if (!defaultFilterMonthlyFormula(row.product)) throw new Error("Form\xFCl veya elle adet yaln\u0131z DRS hesaplanan sat\u0131rlarda kullan\u0131labilir.");
+      recalculateFilterMonthlyRows([row]);
+    }
+  }
+  const manualDelivery = Boolean(data.manualDeliveryMode);
+  const handovers = /* @__PURE__ */ new Map();
+  for (const h of data.handovers) {
+    const key = `${h.product}:${h.month}`;
+    const validMonth = /^\d{4}-(0[1-9]|1[0-2])$/.test(h.month) && allowedYears.has(h.month.slice(0, 4));
+    const futureDisallowed = h.quantity > 0 && h.month > data.snapshotDate.slice(0, 7) && !(manualDelivery && h.month >= startMonth && h.month <= endMonth);
+    if (!products.has(h.product) || !validMonth || !integer(h.quantity) || handovers.has(key) || futureDisallowed) throw new Error("Teslim edilen adet, ay veya \xFCr\xFCn ge\xE7ersiz / tekrarl\u0131.");
+    handovers.set(key, h.quantity);
+  }
+  if (data.openingStock) {
+    if (!dateValid(data.openingStock.cutoffDate) || !Array.isArray(data.openingStock.rows) || data.openingStock.rows.length > 100) throw new Error("Stok kayna\u011F\u0131 ge\xE7ersiz.");
+    const seen = /* @__PURE__ */ new Set();
+    for (const row of data.openingStock.rows) {
+      if (seen.has(row.product) || !seed.products.some((p) => p.product === row.product) || [row.delivered, row.visual, row.heat, row.milling, row.grinding].some((n) => n !== null && !integer(n))) throw new Error("Stok kayna\u011F\u0131 \xFCr\xFCn / adet ge\xE7ersiz.");
+      seen.add(row.product);
+    }
+  }
+  const exceptionKeys = /* @__PURE__ */ new Set();
+  for (const e of data.exceptions) {
+    const key = `${e.product}:${e.date}`;
+    if (!products.has(e.product) || !dateValid(e.date) || e.date < data.startDate || e.date > data.endDate || !integer(e.quantity) || exceptionKeys.has(key)) throw new Error("Tarihli ihtiya\xE7 ge\xE7ersiz / tekrarl\u0131.");
+    exceptionKeys.add(key);
+  }
+  const rows = [];
+  const dailyRows = [];
+  for (const row of data.rows) for (const month of activeMonths) {
+    const m = calendarRollover ? Number(month.slice(5, 7)) - 1 : planMonths.indexOf(month);
+    const ordered = row.quantities[m], key = `${row.product}:${month}`;
+    if (ordered > 0 && month <= data.snapshotDate.slice(0, 7) && !handovers.has(key)) throw new Error(`${row.label} ${month}: tamamlanan teslimat\u0131 girin; yoksa 0 ile do\u011Frulay\u0131n.`);
+    const delivered = handovers.get(key) ?? 0;
+    const remaining = Math.max(0, ordered - delivered);
+    rows.push({ product: row.product, month, ordered, delivered, remaining });
+    const exceptions = data.exceptions.filter((e) => e.product === row.product && e.date.startsWith(month));
+    const assigned = exceptions.reduce((s, e) => s + e.quantity, 0);
+    if (!integer(assigned) || assigned > remaining) throw new Error(`${row.label} ${month}: tarihli adet ayl\u0131k kalan ihtiyac\u0131 a\u015F\u0131yor.`);
+    dailyRows.push(...exceptions.filter((e) => e.quantity > 0));
+    const days = [];
+    const monthYear = Number(month.slice(0, 4)), monthNum = Number(month.slice(5, 7));
+    const end = Math.min(serial(data.endDate), serial(new Date(Date.UTC(monthYear, monthNum, 0)).toISOString().slice(0, 10)));
+    for (let day = Math.max(serial(`${month}-01`), serial(data.startDate)); day <= end; day++) {
+      const date = iso(day);
+      if (exceptions.some((e) => e.date === date)) continue;
+      const weight = filterDemandDayShifts(seed, date);
+      if (weight > 0) days.push({ date, weight });
+    }
+    const residual = remaining - assigned, total = days.reduce((s, d) => s + d.weight, 0);
+    if (residual > 0 && total === 0) throw new Error(`${row.label} ${month}: kalan ihtiyac\u0131 da\u011F\u0131tacak \xE7al\u0131\u015Fma g\xFCn\xFC yok.`);
+    let cumulativeWeight = 0, previous = 0;
+    for (const day of days) {
+      cumulativeWeight += day.weight;
+      const cumulative = Number(BigInt(residual) * BigInt(cumulativeWeight) / BigInt(total));
+      const quantity2 = cumulative - previous;
+      previous = cumulative;
+      if (quantity2 > 0) dailyRows.push({ product: row.product, date: day.date, quantity: quantity2 });
+    }
+  }
+  dailyRows.sort((a, b) => a.date.localeCompare(b.date) || a.product.localeCompare(b.product));
+  const orders = [];
+  for (const product of products) {
+    const days = dailyRows.filter((r) => r.product === product);
+    if (!days.length) continue;
+    let quantity2 = 0;
+    const milestones = days.map((d) => ({ id: `monthly-${product}-${d.date}`, date: d.date, quantity: quantity2 += d.quantity }));
+    if (!integer(quantity2)) throw new Error("Y\u0131ll\u0131k ihtiya\xE7 g\xFCvenli adet s\u0131n\u0131r\u0131n\u0131 a\u015F\u0131yor.");
+    orders.push({
+      id: `monthly-${product}`,
+      product,
+      sourceRow: data.rows.find((r) => r.product === product).sourceRow,
+      quantity: quantity2,
+      savedPlanned: 0,
+      savedDifference: 0,
+      savedMachines: [],
+      dueDate: milestones.at(-1).date,
+      allowPartial: true,
+      partialDeliveryQuantity: 0,
+      partialDeliveryDate: "",
+      deliveryMilestones: milestones
+    });
+  }
+  return { orders, rows, dailyRows };
 }
 var PERCENT_SCALE = BigInt(1e8);
 function zeroBatchFilter(seed, product) {
@@ -3404,6 +8044,1535 @@ function filterHistoryGoodPieces(seed, entry) {
   return lots.reduce((s, l) => s + filterSupplyGoodPieces(seed, l.product, l.availableQuantity, l.stage === "delivery-ready"), 0) + filterSupplyGoodPieces(seed, entry.product, entry.completedQuantity - linked);
 }
 
+// data/product-weights.json
+var product_weights_default = {
+  sourceFile: "Delme ve C\u0327apak alma Parametre bilgileri (2).xlsx",
+  sourceSheet: "\xDCR\xDCN A\u011EIRLIKLARI",
+  sha256: "f62457050fd305059909aa34c0704ee7f9397f493c0a612e7d3861484c8800e9",
+  unit: "Gram",
+  rows: [
+    {
+      product: "R902200287",
+      productName: "A2 CENTER PIN",
+      materialCode: "Z170004",
+      materialName: "[31CrMoV9V+SH+E] [\xD817,2mm] [3000mm] [DIN]",
+      grams: 74.45,
+      sourceRow: 619
+    },
+    {
+      product: "R902375400",
+      productName: "A2 CENTER PIN",
+      materialCode: "Z170010",
+      materialName: "[31CrMoV9] [\xD825,5mm] [3000mm] [DIN]",
+      grams: 380.63,
+      sourceRow: 640
+    },
+    {
+      product: "R902719052",
+      productName: "A2 CENTER PIN",
+      materialCode: "Z170004",
+      materialName: "[31CrMoV9V+SH+E] [\xD817,2mm] [3000mm] [DIN]",
+      grams: 74.45,
+      sourceRow: 580
+    },
+    {
+      product: "R902719076",
+      productName: "A2 CENTER PIN",
+      materialCode: "Z170007",
+      materialName: "[31CrMoV9+QT] [\xD814,2mm] [3000mm] [DIN]",
+      grams: 43.15,
+      sourceRow: 575
+    },
+    {
+      product: "R902719738",
+      productName: "A2 CENTER PIN",
+      materialCode: "Z170008",
+      materialName: "[31CrMoV9+QT] [\xD819,8mm] [3000mm] [DIN]",
+      grams: 80.45,
+      sourceRow: 584
+    },
+    {
+      product: "R902719739",
+      productName: "A2 CENTER PIN",
+      materialCode: "Z170009",
+      materialName: "[31CrMoV9+QT] [\xD820,7mm] [3000mm] [DIN]",
+      grams: 228.91,
+      sourceRow: 566
+    },
+    {
+      product: "R902719740",
+      productName: "A2 CENTER PIN",
+      materialCode: "Z170010",
+      materialName: "[31CrMoV9] [\xD825,5mm] [3000mm] [DIN]",
+      grams: 402.33,
+      sourceRow: 587
+    },
+    {
+      product: "R902719741",
+      productName: "A2 CENTER PIN",
+      materialCode: "Z170011",
+      materialName: "[31CrMoV9+QT] [\xD827mm] [3000mm] [DIN]",
+      grams: 504.17,
+      sourceRow: 588
+    },
+    {
+      product: "R902719742",
+      productName: "A2 CENTER PIN",
+      materialCode: "Z170012",
+      materialName: "[31CrMoV9+QT] [\xD830mm] [3000mm] [DIN]",
+      grams: 697.93,
+      sourceRow: 595
+    },
+    {
+      product: "R902719743",
+      productName: "A2 CENTER PIN",
+      materialCode: "Z170007",
+      materialName: "[31CrMoV9+QT] [\xD814,2mm] [3000mm] [DIN]",
+      grams: 75.13,
+      sourceRow: 576
+    },
+    {
+      product: "R902719762",
+      productName: "A2 CENTER PIN",
+      materialCode: "Z170007",
+      materialName: "[31CrMoV9+QT] [\xD814,2mm] [3000mm] [DIN]",
+      grams: 71.42,
+      sourceRow: 577
+    },
+    {
+      product: "R902719763",
+      productName: "A2 CENTER PIN",
+      materialCode: "Z170004",
+      materialName: "[31CrMoV9V+SH+E] [\xD817,2mm] [3000mm] [DIN]",
+      grams: 70.35,
+      sourceRow: 581
+    },
+    {
+      product: "R902719764",
+      productName: "A2 CENTER PIN",
+      materialCode: "Z170008",
+      materialName: "[31CrMoV9+QT] [\xD819,8mm] [3000mm] [DIN]",
+      grams: 77.95,
+      sourceRow: 585
+    },
+    {
+      product: "R902719765",
+      productName: "A2 CENTER PIN",
+      materialCode: "Z170009",
+      materialName: "[31CrMoV9+QT] [\xD820,7mm] [3000mm] [DIN]",
+      grams: 228.91,
+      sourceRow: 568
+    },
+    {
+      product: "R902719766",
+      productName: "A2 CENTER PIN",
+      materialCode: "Z170010",
+      materialName: "[31CrMoV9] [\xD825,5mm] [3000mm] [DIN]",
+      grams: 378.84,
+      sourceRow: 569
+    },
+    {
+      product: "R902719767",
+      productName: "A2 CENTER PIN",
+      materialCode: "Z170011",
+      materialName: "[31CrMoV9+QT] [\xD827mm] [3000mm] [DIN]",
+      grams: 477.84,
+      sourceRow: 571
+    },
+    {
+      product: "R902719768",
+      productName: "A2 CENTER PIN",
+      materialCode: "Z170012",
+      materialName: "[31CrMoV9+QT] [\xD830mm] [3000mm] [DIN]",
+      grams: 662.66,
+      sourceRow: 594
+    },
+    {
+      product: "R902719812",
+      productName: "P\u0130STON",
+      materialCode: "Z170007",
+      materialName: "[31CrMoV9+QT] [\xD814,2mm] [3000mm] [DIN]",
+      grams: 37.09,
+      sourceRow: 578
+    },
+    {
+      product: "R902725682",
+      productName: "A2 CENTER PIN",
+      materialCode: "Z170007",
+      materialName: "[31CrMoV9+QT] [\xD814,2mm] [3000mm] [DIN]",
+      grams: 45.13,
+      sourceRow: 579
+    },
+    {
+      product: "R902729695",
+      productName: "A2 CENTER PIN",
+      materialCode: "Z170010",
+      materialName: "[31CrMoV9] [\xD825,5mm] [3000mm] [DIN]",
+      grams: 402.33,
+      sourceRow: 567
+    },
+    {
+      product: "R902729941",
+      productName: "A2 CENTER PIN",
+      materialCode: "Z170011",
+      materialName: "[31CrMoV9+QT] [\xD827mm] [3000mm] [DIN]",
+      grams: 504.17,
+      sourceRow: 590
+    },
+    {
+      product: "R902744004",
+      productName: "A2 CENTER PIN",
+      materialCode: "Z170012",
+      materialName: "[31CrMoV9+QT] [\xD830mm] [3000mm] [DIN]",
+      grams: 697.93,
+      sourceRow: 593
+    },
+    {
+      product: "R902745116",
+      productName: "P\u0130STON",
+      materialCode: "Z170008",
+      materialName: "[31CrMoV9+QT] [\xD819,8mm] [3000mm] [DIN]",
+      grams: 181,
+      sourceRow: 363
+    },
+    {
+      product: "R902745117",
+      productName: "P\u0130STON",
+      materialCode: "Z170010",
+      materialName: "[31CrMoV9] [\xD825,5mm] [3000mm] [DIN]",
+      grams: 340,
+      sourceRow: 366
+    },
+    {
+      product: "R902745119",
+      productName: "P\u0130STON",
+      materialCode: "Z170009",
+      materialName: "[31CrMoV9+QT] [\xD820,7mm] [3000mm] [DIN]",
+      grams: 222,
+      sourceRow: 374
+    },
+    {
+      product: "R902745121",
+      productName: "P\u0130STON",
+      materialCode: "Z170009",
+      materialName: "[31CrMoV9+QT] [\xD820,7mm] [3000mm] [DIN]",
+      grams: 204,
+      sourceRow: 375
+    },
+    {
+      product: "R902745123",
+      productName: "P\u0130STON",
+      materialCode: "Z170010",
+      materialName: "[31CrMoV9] [\xD825,5mm] [3000mm] [DIN]",
+      grams: 380,
+      sourceRow: 376
+    },
+    {
+      product: "R902745127",
+      productName: "P\u0130STON",
+      materialCode: "Z170007",
+      materialName: "[31CrMoV9+QT] [\xD814,2mm] [3000mm] [DIN]",
+      grams: 67,
+      sourceRow: 377
+    },
+    {
+      product: "R902745129",
+      productName: "P\u0130STON",
+      materialCode: "Z170007",
+      materialName: "[31CrMoV9+QT] [\xD814,2mm] [3000mm] [DIN]",
+      grams: 67,
+      sourceRow: 379
+    },
+    {
+      product: "R902745131",
+      productName: "P\u0130STON",
+      materialCode: "Z170007",
+      materialName: "[31CrMoV9+QT] [\xD814,2mm] [3000mm] [DIN]",
+      grams: 67,
+      sourceRow: 378
+    },
+    {
+      product: "R902745133",
+      productName: "P\u0130STON",
+      materialCode: "Z170004",
+      materialName: "[31CrMoV9V+SH+E] [\xD817,2mm] [3000mm] [DIN]",
+      grams: 121,
+      sourceRow: 380
+    },
+    {
+      product: "R902745135",
+      productName: "P\u0130STON",
+      materialCode: "Z170004",
+      materialName: "[31CrMoV9V+SH+E] [\xD817,2mm] [3000mm] [DIN]",
+      grams: 121,
+      sourceRow: 381
+    },
+    {
+      product: "R902745138",
+      productName: "P\u0130STON",
+      materialCode: "Z170004",
+      materialName: "[31CrMoV9V+SH+E] [\xD817,2mm] [3000mm] [DIN]",
+      grams: 121,
+      sourceRow: 382
+    },
+    {
+      product: "R902745143",
+      productName: "P\u0130STON",
+      materialCode: "Z170011",
+      materialName: "[31CrMoV9+QT] [\xD827mm] [3000mm] [DIN]",
+      grams: 461.76,
+      sourceRow: 383
+    },
+    {
+      product: "R902745145",
+      productName: "P\u0130STON",
+      materialCode: "Z170011",
+      materialName: "[31CrMoV9+QT] [\xD827mm] [3000mm] [DIN]",
+      grams: 461.76,
+      sourceRow: 384
+    },
+    {
+      product: "R902745147",
+      productName: "P\u0130STON",
+      materialCode: "Z170012",
+      materialName: "[31CrMoV9+QT] [\xD830mm] [3000mm] [DIN]",
+      grams: 651,
+      sourceRow: 385
+    },
+    {
+      product: "R902745149",
+      productName: "P\u0130STON",
+      materialCode: "Z170012",
+      materialName: "[31CrMoV9+QT] [\xD830mm] [3000mm] [DIN]",
+      grams: 651,
+      sourceRow: 386
+    },
+    {
+      product: "R902745161",
+      productName: "P\u0130STON( CLUSTER 2)",
+      materialCode: "Z170016",
+      materialName: "[31CrMoV9+QT] [\xD823mm] [3000mm] [DIN]",
+      grams: 266,
+      sourceRow: 389
+    },
+    {
+      product: "R902745163",
+      productName: "P\u0130STON( CLUSTER 1)",
+      materialCode: "Z170010",
+      materialName: "[31CrMoV9] [\xD825,5mm] [3000mm] [DIN]",
+      grams: 360,
+      sourceRow: 390
+    },
+    {
+      product: "R902745165",
+      productName: "P\u0130STON( CLUSTER 1)",
+      materialCode: "Z170010",
+      materialName: "[31CrMoV9] [\xD825,5mm] [3000mm] [DIN]",
+      grams: 360,
+      sourceRow: 391
+    },
+    {
+      product: "R902745167",
+      productName: "P\u0130STON( CLUSTER 1)",
+      materialCode: "Z170010",
+      materialName: "[31CrMoV9] [\xD825,5mm] [3000mm] [DIN]",
+      grams: 360,
+      sourceRow: 392
+    },
+    {
+      product: "R902745169",
+      productName: "P\u0130STON( CLUSTER 2)",
+      materialCode: "Z170016",
+      materialName: "[31CrMoV9+QT] [\xD823mm] [3000mm] [DIN]",
+      grams: 260,
+      sourceRow: 393
+    },
+    {
+      product: "R902747620",
+      productName: "P\u0130STON( CLUSTER 2)",
+      materialCode: "Z170016",
+      materialName: "[31CrMoV9+QT] [\xD823mm] [3000mm] [DIN]",
+      grams: 266,
+      sourceRow: 387
+    },
+    {
+      product: "R902747621",
+      productName: "P\u0130STON( CLUSTER 2)",
+      materialCode: "Z170016",
+      materialName: "[31CrMoV9+QT] [\xD823mm] [3000mm] [DIN]",
+      grams: 266,
+      sourceRow: 388
+    },
+    {
+      product: "R902747824",
+      productName: "A2 CENTER PIN",
+      materialCode: "Z170011",
+      materialName: "[31CrMoV9+QT] [\xD827mm] [3000mm] [DIN]",
+      grams: 469,
+      sourceRow: 565
+    },
+    {
+      product: "R902748350",
+      productName: "A2 CENTER PIN",
+      materialCode: "Z170010",
+      materialName: "[31CrMoV9] [\xD825,5mm] [3000mm] [DIN]",
+      grams: 380.63,
+      sourceRow: 589
+    },
+    {
+      product: "R902970039",
+      productName: "A2 CENTER PIN",
+      materialCode: "Z170011",
+      materialName: "[31CrMoV9+QT] [\xD827mm] [3000mm] [DIN]",
+      grams: 468.02,
+      sourceRow: 570
+    },
+    {
+      product: "R902970233",
+      productName: "P\u0130STON( CLUSTER 1)",
+      materialCode: "Z170010",
+      materialName: "[31CrMoV9] [\xD825,5mm] [3000mm] [DIN]",
+      grams: 360,
+      sourceRow: 520
+    },
+    {
+      product: "R902970275",
+      productName: "P\u0130STON( CLUSTER 4)",
+      materialCode: "Z170011",
+      materialName: "[31CrMoV9+QT] [\xD827mm] [3000mm] [DIN]",
+      grams: 461.76,
+      sourceRow: 397
+    },
+    {
+      product: "R902970276",
+      productName: "P\u0130STON( CLUSTER 4)",
+      materialCode: "Z170011",
+      materialName: "[31CrMoV9+QT] [\xD827mm] [3000mm] [DIN]",
+      grams: 461.76,
+      sourceRow: 398
+    },
+    {
+      product: "R902970277",
+      productName: "A2 CENTER PIN",
+      materialCode: "Z170012",
+      materialName: "[31CrMoV9+QT] [\xD830mm] [3000mm] [DIN]",
+      grams: 626.57,
+      sourceRow: 591
+    },
+    {
+      product: "R902970513",
+      productName: "P\u0130STON( CLUSTER 3)",
+      materialCode: "Z170004",
+      materialName: "[31CrMoV9V+SH+E] [\xD817,2mm] [3000mm] [DIN]",
+      grams: 121,
+      sourceRow: 487
+    },
+    {
+      product: "R902970514",
+      productName: "P\u0130STON( CLUSTER 3)",
+      materialCode: "Z170004",
+      materialName: "[31CrMoV9V+SH+E] [\xD817,2mm] [3000mm] [DIN]",
+      grams: 121,
+      sourceRow: 394
+    },
+    {
+      product: "R902970515",
+      productName: "P\u0130STON( CLUSTER 3)",
+      materialCode: "Z170004",
+      materialName: "[31CrMoV9V+SH+E] [\xD817,2mm] [3000mm] [DIN]",
+      grams: 121,
+      sourceRow: 395
+    },
+    {
+      product: "R902970516",
+      productName: "P\u0130STON( CLUSTER 3)",
+      materialCode: "Z170008",
+      materialName: "[31CrMoV9+QT] [\xD819,8mm] [3000mm] [DIN]",
+      grams: 160,
+      sourceRow: 396
+    },
+    {
+      product: "R902970517",
+      productName: "P\u0130STON( CLUSTER 3)",
+      materialCode: "Z170008",
+      materialName: "[31CrMoV9+QT] [\xD819,8mm] [3000mm] [DIN]",
+      grams: 158.91,
+      sourceRow: 460
+    },
+    {
+      product: "R902970729",
+      productName: "A2 CENTER PIN",
+      materialCode: "Z170009",
+      materialName: "[31CrMoV9+QT] [\xD820,7mm] [3000mm] [DIN]",
+      grams: 201.63,
+      sourceRow: 586
+    },
+    {
+      product: "R902970862",
+      productName: "P\u0130STON ( CLUSTER 6)",
+      materialCode: "Z170012",
+      materialName: "[31CrMoV9+QT] [\xD830mm] [3000mm] [DIN]",
+      grams: 595,
+      sourceRow: 547
+    },
+    {
+      product: "R902970863",
+      productName: "P\u0130STON ( CLUSTER 6)",
+      materialCode: "Z170012",
+      materialName: "[31CrMoV9+QT] [\xD830mm] [3000mm] [DIN]",
+      grams: 595,
+      sourceRow: 548
+    },
+    {
+      product: "R902970964",
+      productName: "A2 CENTER PIN",
+      materialCode: "Z170018",
+      materialName: "\xD8  33,5    31 CRMOV 9V + SH + E",
+      grams: 885.4,
+      sourceRow: 592
+    },
+    {
+      product: "R902972555",
+      productName: "P\u0130STON",
+      materialCode: "Z170004",
+      materialName: "[31CrMoV9V+SH+E] [\xD817,2mm] [3000mm] [DIN]",
+      grams: 65.28,
+      sourceRow: 572
+    },
+    {
+      product: "R902972556",
+      productName: "P\u0130STON",
+      materialCode: "Z170004",
+      materialName: "[31CrMoV9V+SH+E] [\xD817,2mm] [3000mm] [DIN]",
+      grams: 65.28,
+      sourceRow: 573
+    },
+    {
+      product: "R902972557",
+      productName: "P\u0130STON",
+      materialCode: "Z170004",
+      materialName: "[31CrMoV9V+SH+E] [\xD817,2mm] [3000mm] [DIN]",
+      grams: 65.28,
+      sourceRow: 622
+    },
+    {
+      product: "R902974041",
+      productName: "P\u0130STON",
+      materialCode: "Z170004",
+      materialName: "[31CrMoV9V+SH+E] [\xD817,2mm] [3000mm] [DIN]",
+      grams: 111.33,
+      sourceRow: 582
+    },
+    {
+      product: "R902974042",
+      productName: "A2 CENTER PIN",
+      materialCode: "Z170004",
+      materialName: "[31CrMoV9V+SH+E] [\xD817,2mm] [3000mm] [DIN]",
+      grams: 126.89,
+      sourceRow: 583
+    }
+  ]
+};
+
+// lib/product-weights.ts
+function initialProductWeights() {
+  return structuredClone(product_weights_default.rows);
+}
+
+// lib/raw-material-settings.ts
+function initialRawMaterialSettings() {
+  return { scrapPercent: 2, stockDate: "", stocks: [] };
+}
+
+// lib/order-entry.ts
+var TIPLER_ORDER_TEMPLATE = [
+  { product: "R902745116", quantity: 3840 },
+  { product: "R902745117", quantity: 0 },
+  { product: "R902745119", quantity: 0 },
+  { product: "R902745121", quantity: 5940 },
+  { product: "R902745123", quantity: 3960 },
+  { product: "R902745127", quantity: 7200 },
+  { product: "R902745129", quantity: 0 },
+  { product: "R902745131", quantity: 11520 },
+  { product: "R902745133", quantity: 0 },
+  { product: "R902745135", quantity: 1920 },
+  { product: "R902745138", quantity: 1920 },
+  { product: "R902747621", quantity: 0 },
+  { product: "R902745143", quantity: 7680 },
+  { product: "R902745145", quantity: 1920 },
+  { product: "R902745147", quantity: 6400 },
+  { product: "R902745149", quantity: 0 },
+  { product: "R902970275", quantity: 9600 },
+  { product: "R902970276", quantity: 5760 },
+  { product: "R902745165", quantity: 0 },
+  { product: "R902745163", quantity: 1980 },
+  { product: "R902745167", quantity: 0 },
+  { product: "R902970233", quantity: 0 },
+  { product: "R902745169", quantity: 0 },
+  { product: "R902747620", quantity: 7920 },
+  { product: "R902745161", quantity: 5940 },
+  { product: "R902970513", quantity: 1920 },
+  { product: "R902970514", quantity: 1920 },
+  { product: "R902970515", quantity: 0 },
+  { product: "R902970516", quantity: 0 },
+  { product: "R902970517", quantity: 0 },
+  { product: "R902970862", quantity: 0 },
+  { product: "R902970863", quantity: 0 },
+  { product: "R902974041", quantity: 0 },
+  { product: "R902972555", quantity: 0 },
+  { product: "R902972556", quantity: 0 },
+  { product: "R902719812", quantity: 4e3 },
+  { product: "R902972557", quantity: 0 },
+  { product: "R902719052", quantity: 0 },
+  { product: "R902719076", quantity: 0 },
+  { product: "R902719738", quantity: 0 },
+  { product: "R902719739", quantity: 0 },
+  { product: "R902719740", quantity: 1920 },
+  { product: "R902719741", quantity: 1920 },
+  { product: "R902719742", quantity: 0 },
+  { product: "R902719743", quantity: 960 },
+  { product: "R902719762", quantity: 0 },
+  { product: "R902719763", quantity: 0 },
+  { product: "R902719764", quantity: 0 },
+  { product: "R902719765", quantity: 0 },
+  { product: "R902719766", quantity: 0 },
+  { product: "R902719767", quantity: 0 },
+  { product: "R902719768", quantity: 0 },
+  { product: "R902725682", quantity: 960 },
+  { product: "R902729695", quantity: 0 },
+  { product: "R902729941", quantity: 0 },
+  { product: "R902744004", quantity: 0 },
+  { product: "R902747824", quantity: 3840 },
+  { product: "R902748350", quantity: 1920 },
+  { product: "R902970039", quantity: 0 },
+  { product: "R902970277", quantity: 0 },
+  { product: "R902970729", quantity: 2e3 },
+  { product: "R902970964", quantity: 0 },
+  { product: "R902974042", quantity: 0 },
+  { product: "R902200287", quantity: 0 },
+  { product: "R902375400", quantity: 450 }
+];
+function sortOrdersByCatalog(orders, catalog2 = TIPLER_ORDER_TEMPLATE.map((row) => row.product)) {
+  const catalogIndex = new Map(catalog2.map((product, index) => [product.toUpperCase(), index]));
+  return [...orders].sort((left, right) => {
+    const leftIndex = catalogIndex.get(left.product.toUpperCase()) ?? Number.MAX_SAFE_INTEGER;
+    const rightIndex = catalogIndex.get(right.product.toUpperCase()) ?? Number.MAX_SAFE_INTEGER;
+    return leftIndex - rightIndex || left.sourceRow - right.sourceRow || left.product.localeCompare(right.product);
+  });
+}
+
+// lib/customer-order-overrides.ts
+function normalizedProduct(value) {
+  return value.trim().toUpperCase();
+}
+function overrideOrder(override, existing, sourceRow) {
+  return {
+    id: existing?.id ?? `customer-override-${override.product}`,
+    sourceRow,
+    product: override.product,
+    periodId: override.dueDate ? override.dueDate.slice(0, 7) : existing?.periodId,
+    quantity: override.quantity,
+    savedPlanned: existing?.savedPlanned ?? 0,
+    savedDifference: existing?.savedDifference ?? 0,
+    savedMachines: existing?.savedMachines ?? [],
+    dueDate: override.dueDate,
+    allowPartial: false,
+    partialDeliveryQuantity: 0,
+    partialDeliveryDate: "",
+    deliveryMilestones: []
+  };
+}
+function applyCustomerOrderOverrides(baseOrders, overrides = [], catalog2, existingOrders = []) {
+  const normalizedCatalog = [...new Set([
+    ...catalog2.map(normalizedProduct),
+    ...overrides.map((item) => normalizedProduct(item.product))
+  ].filter(Boolean))];
+  const overrideByProduct = new Map(overrides.map((item) => [normalizedProduct(item.product), item]));
+  const existingByProduct = new Map(existingOrders.map((order) => [normalizedProduct(order.product), order]));
+  const baseByProduct = new Map(baseOrders.map((order) => [normalizedProduct(order.product), order]));
+  const next = [];
+  for (const product of normalizedCatalog) {
+    const override = overrideByProduct.get(product);
+    const base = baseByProduct.get(product);
+    if (!override) {
+      if (base) next.push(base);
+      continue;
+    }
+    if (override.quantity <= 0) continue;
+    const sourceRow = normalizedCatalog.indexOf(product) + 2;
+    next.push(overrideOrder(override, base ?? existingByProduct.get(product), sourceRow));
+  }
+  return sortOrdersByCatalog(next, normalizedCatalog);
+}
+
+// lib/weekly-demand.ts
+var NET_SHORTAGE_CALCULATION_MODEL = "net-shortage-v1";
+function planningWeekLabel(week) {
+  return `W${String(week.isoWeek).padStart(2, "0")}.${week.isoYear}`;
+}
+function resolvePlanningWeekRanges(weeks, ranges) {
+  if (!ranges.length) throw new Error("En az bir planlama hafta aral\u0131\u011F\u0131 ekleyin.");
+  let previousEndIndex = -1;
+  return ranges.map((range, index) => {
+    const startIndex = weeks.findIndex((week) => week.id === range.startWeekId);
+    const endIndex = weeks.findIndex((week) => week.id === range.endWeekId);
+    if (startIndex < 0 || endIndex < 0) throw new Error(`${index + 1}. aral\u0131ktaki ba\u015Flang\u0131\xE7 ve biti\u015F haftas\u0131n\u0131 se\xE7in.`);
+    if (startIndex > endIndex) throw new Error(`${index + 1}. aral\u0131\u011F\u0131n ba\u015Flang\u0131\xE7 haftas\u0131 biti\u015F haftas\u0131ndan sonra olamaz.`);
+    if (index > 0 && startIndex <= previousEndIndex) throw new Error(`${index + 1}. aral\u0131k \xF6nceki aral\u0131kla \xE7ak\u0131\u015F\u0131yor veya geriye gidiyor.`);
+    if (index > 0 && startIndex !== previousEndIndex + 1) throw new Error(`${index + 1}. aral\u0131k \xF6nceki aral\u0131\u011F\u0131n hemen arkas\u0131ndan ba\u015Flamal\u0131d\u0131r.`);
+    previousEndIndex = endIndex;
+    const firstWeek = weeks[startIndex];
+    const lastWeek = weeks[endIndex];
+    return {
+      ...range,
+      startIndex,
+      endIndex,
+      label: `${planningWeekLabel(firstWeek)}\u2013${planningWeekLabel(lastWeek)}`,
+      startDate: firstWeek.weekStart,
+      endDate: lastWeek.weekEnd
+    };
+  });
+}
+function validMonthId(value) {
+  return /^\d{4}-(0[1-9]|1[0-2])$/.test(value);
+}
+function weekScopeForPlanningMonthRange(weeks, range) {
+  if (!validMonthId(range.startMonth) || !validMonthId(range.endMonth)) {
+    throw new Error("Planlama ba\u015Flang\u0131\xE7 ve biti\u015F ay\u0131 zorunludur.");
+  }
+  if (range.startMonth > range.endMonth) {
+    throw new Error("Planlama ba\u015Flang\u0131\xE7 ay\u0131 biti\u015F ay\u0131ndan sonra olamaz.");
+  }
+  const selected = weeks.filter((week) => {
+    const deliveryMonth = week.weekEnd.slice(0, 7);
+    return deliveryMonth >= range.startMonth && deliveryMonth <= range.endMonth;
+  });
+  if (!selected.length) {
+    throw new Error("Se\xE7ilen ay aral\u0131\u011F\u0131nda Cumartesi termini bulunan m\xFC\u015Fteri haftas\u0131 yok.");
+  }
+  return {
+    startWeekId: selected[0].id,
+    endWeekId: selected.at(-1).id
+  };
+}
+function isoDateToUtc(value) {
+  const date = /* @__PURE__ */ new Date(`${value}T00:00:00Z`);
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(value) || !Number.isFinite(date.getTime())) {
+    throw new Error(`Ge\xE7ersiz ISO tarih: ${value}`);
+  }
+  return date;
+}
+function addUtcDays(value, days) {
+  const date = isoDateToUtc(value);
+  date.setUTCDate(date.getUTCDate() + days);
+  return date.toISOString().slice(0, 10);
+}
+function normalizeCustomerDemandDataset(dataset) {
+  const weeks = dataset.weeks.map((week) => ({
+    ...week,
+    weekEnd: addUtcDays(week.weekStart, 5)
+  }));
+  const baselineDueDate = weeks[0] ? addUtcDays(weeks[0].weekStart, -2) : dataset.baselineDueDate;
+  const normalizedWeeks = new Map(weeks.map((week) => [week.id, week]));
+  const products = dataset.products.map((product) => {
+    let cumulativeQuantity = Math.max(0, -Number(product.baselineBalance || 0));
+    const priorDemand = cumulativeQuantity;
+    const weeklyDemands = product.weeklyDemands.map((week) => {
+      const normalizedWeek = normalizedWeeks.get(week.weekId);
+      const requiredQuantity = Math.max(0, -Number(week.balance || 0));
+      const nextCumulativeQuantity = Math.max(cumulativeQuantity, requiredQuantity);
+      const quantity2 = nextCumulativeQuantity - cumulativeQuantity;
+      cumulativeQuantity = nextCumulativeQuantity;
+      return {
+        ...week,
+        weekStart: normalizedWeek?.weekStart ?? week.weekStart,
+        weekEnd: normalizedWeek?.weekEnd ?? addUtcDays(week.weekStart, 5),
+        quantity: quantity2,
+        cumulativeQuantity,
+        requiredQuantity
+      };
+    });
+    return {
+      ...product,
+      baselineDueDate,
+      priorDemand,
+      weeklyDemands,
+      totalDemand: cumulativeQuantity
+    };
+  });
+  const weeksWithQuantity = weeks.map((week) => ({
+    ...week,
+    quantity: products.reduce(
+      (sum, product) => sum + (product.weeklyDemands.find((point) => point.weekId === week.id)?.quantity ?? 0),
+      0
+    )
+  }));
+  return {
+    ...dataset,
+    calculationModel: NET_SHORTAGE_CALCULATION_MODEL,
+    baselineDueDate,
+    weeks: weeksWithQuantity,
+    products
+  };
+}
+function normalizedScope(preview, scope) {
+  if (!preview.weeks.length) throw new Error("Excel dosyas\u0131nda planlanabilir ISO hafta bulunamad\u0131.");
+  const next = scope ?? { startWeekId: preview.weeks[0].id, endWeekId: preview.weeks.at(-1).id };
+  const startIndex = preview.weeks.findIndex((week) => week.id === next.startWeekId);
+  const endIndex = preview.weeks.findIndex((week) => week.id === next.endWeekId);
+  if (startIndex < 0 || endIndex < 0) throw new Error("Se\xE7ilen ISO hafta kapsam\u0131 m\xFC\u015Fteri dosyas\u0131nda bulunamad\u0131.");
+  if (startIndex > endIndex) throw new Error("Planlama ba\u015Flang\u0131\xE7 haftas\u0131 biti\u015F haftas\u0131ndan sonra olamaz.");
+  return next;
+}
+function orderForProduct(product, productIndex, startIndex, endIndex, previous, includePriorBacklog = true) {
+  const cumulativeDemandBeforeScope = startIndex === 0 ? product.priorDemand : product.weeklyDemands[startIndex - 1]?.cumulativeQuantity ?? product.priorDemand;
+  const selectedWeeks = product.weeklyDemands.slice(startIndex, endIndex + 1);
+  const deliveryPoints = [];
+  let cumulative = 0;
+  if (includePriorBacklog && cumulativeDemandBeforeScope > 0) {
+    cumulative += cumulativeDemandBeforeScope;
+    deliveryPoints.push({
+      id: `${product.product}-scope-backlog`,
+      quantity: cumulative,
+      date: addUtcDays(selectedWeeks[0].weekStart, -2)
+    });
+  }
+  for (const week of selectedWeeks) {
+    if (week.quantity <= 0) continue;
+    cumulative += week.quantity;
+    deliveryPoints.push({
+      id: `${product.product}-${week.weekId}`,
+      quantity: cumulative,
+      date: week.weekEnd
+    });
+  }
+  if (cumulative <= 0) return void 0;
+  const finalPoint = deliveryPoints.at(-1);
+  const milestones = deliveryPoints.slice(0, -1);
+  return {
+    id: `confirmed-${product.product}`,
+    sourceRow: productIndex + 2,
+    product: product.product,
+    periodId: finalPoint.date.slice(0, 7),
+    quantity: cumulative,
+    savedPlanned: previous?.savedPlanned ?? 0,
+    savedDifference: previous?.savedDifference ?? 0,
+    savedMachines: previous?.savedMachines ?? [],
+    dueDate: finalPoint.date,
+    allowPartial: milestones.length > 0,
+    partialDeliveryQuantity: milestones[0]?.quantity ?? 0,
+    partialDeliveryDate: milestones[0]?.date ?? "",
+    deliveryMilestones: milestones
+  };
+}
+function weeklyScopeDemandSummary(preview, requestedScope) {
+  const scope = normalizedScope(preview, requestedScope);
+  const startIndex = preview.weeks.findIndex((week) => week.id === scope.startWeekId);
+  const endIndex = preview.weeks.findIndex((week) => week.id === scope.endWeekId);
+  return preview.products.reduce((summary, product) => {
+    const priorBacklog = startIndex === 0 ? product.priorDemand : product.weeklyDemands[startIndex - 1]?.cumulativeQuantity ?? product.priorDemand;
+    const selectedDemand = product.weeklyDemands.slice(startIndex, endIndex + 1).reduce((sum, week) => sum + Math.max(0, week.quantity), 0);
+    return {
+      priorBacklog: summary.priorBacklog + Math.max(0, priorBacklog),
+      selectedDemand: summary.selectedDemand + selectedDemand
+    };
+  }, { priorBacklog: 0, selectedDemand: 0 });
+}
+function buildWeeklyPlanningState(preview, existingOrders = [], requestedScope, customerOrderOverrides = [], options = {}) {
+  if (preview.format !== "confirmed-overview") throw new Error("M\xFC\u015Fteri sipari\u015F dosyas\u0131 '3. Overview (confirmed)' format\u0131nda de\u011Fil.");
+  if (preview.calculationModel !== NET_SHORTAGE_CALCULATION_MODEL) throw new Error("M\xFC\u015Fteri talebi net ihtiya\xE7 modeliyle hesaplanmam\u0131\u015F. Excel\u2019i yeniden do\u011Frulay\u0131n.");
+  const scope = normalizedScope(preview, requestedScope);
+  const startIndex = preview.weeks.findIndex((week) => week.id === scope.startWeekId);
+  const endIndex = preview.weeks.findIndex((week) => week.id === scope.endWeekId);
+  const includePriorBacklog = options.includePriorBacklog ?? true;
+  const demandSummary = weeklyScopeDemandSummary(preview, scope);
+  const existingByProduct = new Map(existingOrders.map((order) => [order.product.toUpperCase(), order]));
+  const baseOrders = [];
+  preview.products.forEach((product, index) => {
+    if (product.weeklyDemands.length !== preview.weeks.length) {
+      throw new Error(`${product.product} i\xE7in haftal\u0131k bakiye say\u0131s\u0131 dosya ba\u015Fl\u0131klar\u0131yla e\u015Fle\u015Fmiyor.`);
+    }
+    const order = orderForProduct(
+      product,
+      index,
+      startIndex,
+      endIndex,
+      existingByProduct.get(product.product.toUpperCase()),
+      includePriorBacklog
+    );
+    if (order) baseOrders.push(order);
+  });
+  const orderCatalog = [...new Set([
+    ...preview.products.map((product) => product.product),
+    ...customerOrderOverrides.map((override) => override.product.trim().toUpperCase())
+  ].filter(Boolean))];
+  const orders = applyCustomerOrderOverrides(baseOrders, customerOrderOverrides, orderCatalog, existingOrders);
+  const selectedEnd = preview.weeks[endIndex].weekEnd;
+  const dataset = {
+    format: "confirmed-overview",
+    calculationModel: NET_SHORTAGE_CALCULATION_MODEL,
+    sourceFile: preview.fileName,
+    sheetName: preview.sheetName,
+    snapshotDate: preview.snapshotDate,
+    baselineLabel: preview.baselineLabel,
+    baselineDueDate: preview.baselineDueDate,
+    weeks: preview.weeks,
+    products: preview.products,
+    activeScope: scope,
+    importedAt: (/* @__PURE__ */ new Date()).toISOString()
+  };
+  const totalDemand = orders.reduce((sum, order) => sum + order.quantity, 0);
+  return {
+    dataset,
+    orders,
+    orderCatalog,
+    planEndDate: addUtcDays(selectedEnd, 28),
+    summary: {
+      orderCount: orders.length,
+      totalDemand,
+      priorBacklog: demandSummary.priorBacklog,
+      selectedDemand: demandSummary.selectedDemand,
+      includedPriorBacklog: includePriorBacklog
+    }
+  };
+}
+function previewFromDataset(dataset) {
+  const normalized = normalizeCustomerDemandDataset(dataset);
+  const totalQuantity = normalized.products.reduce((sum, product) => sum + product.totalDemand, 0);
+  const firstWeekRequirement = normalized.products.reduce(
+    (sum, product) => sum + (product.weeklyDemands[0]?.cumulativeQuantity ?? product.priorDemand),
+    0
+  );
+  return {
+    format: "confirmed-overview",
+    calculationModel: NET_SHORTAGE_CALCULATION_MODEL,
+    fileName: normalized.sourceFile,
+    sheetName: normalized.sheetName,
+    snapshotDate: normalized.snapshotDate,
+    baselineLabel: normalized.baselineLabel,
+    baselineDueDate: normalized.baselineDueDate,
+    weeks: normalized.weeks,
+    products: normalized.products,
+    rows: normalized.products.map((product) => ({ product: product.product, quantity: product.totalDemand })),
+    summary: {
+      productCount: normalized.products.length,
+      orderCount: normalized.products.filter((product) => product.totalDemand > 0).length,
+      totalQuantity,
+      openingStock: normalized.products.reduce((sum, product) => sum + product.availableQuantity, 0),
+      priorDemand: normalized.products.reduce((sum, product) => sum + product.priorDemand, 0),
+      firstWeekRequirement,
+      lastWeekRequirement: totalQuantity,
+      weekCount: normalized.weeks.length,
+      firstWeek: normalized.weeks[0]?.id ?? "",
+      lastWeek: normalized.weeks.at(-1)?.id ?? "",
+      ignoredBlankRows: 0
+    }
+  };
+}
+
+// lib/planning-state.ts
+var CURRENT_PLANNING_SCHEMA_VERSION = 22;
+var CUSTOMER_DEMAND_PLAN_RESET_VERSION = 8;
+var OPERATIONAL_AVAILABILITY_VERSION = 10;
+var PRODUCT_FAMILY_SETUP_VERSION = 12;
+var PROCESS_MASTER_DATA_VERSION = 13;
+var WIP_LEDGER_VERSION = 14;
+var PROCESS_RESOURCE_CONFIGURATION_VERSION = 16;
+var DRILLING_TRANSFER_FLOW_VERSION = 18;
+var FACTORY_ROUTE_CALENDAR_VERSION = 19;
+var DOOSAN_ALTERNATIVE_CONFIGURATION_VERSION = 20;
+var LEGACY_ORDER_PERIOD = "2026-08";
+var periodPattern = /^(\d{4})-(0[1-9]|1[0-2])$/;
+function previousSaturdayIfSunday(value) {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) return value;
+  const date = /* @__PURE__ */ new Date(`${value}T00:00:00Z`);
+  if (Number.isNaN(date.getTime()) || date.getUTCDay() !== 0) return value;
+  date.setUTCDate(date.getUTCDate() - 1);
+  return date.toISOString().slice(0, 10);
+}
+function inputDateToSerial(value) {
+  return value ? (Date.parse(`${value}T00:00:00Z`) - Date.UTC(1899, 11, 30)) / 864e5 : 0;
+}
+function isPeriodId(value) {
+  return typeof value === "string" && periodPattern.test(value);
+}
+function periodIndex(periodId) {
+  if (!isPeriodId(periodId)) throw new Error(`Ge\xE7ersiz d\xF6nem: ${String(periodId)}`);
+  const [year, month] = periodId.split("-").map(Number);
+  return year * 12 + month - 1;
+}
+function periodFromIndex(index) {
+  if (!Number.isInteger(index) || index < 0) throw new Error(`Ge\xE7ersiz d\xF6nem indeksi: ${index}`);
+  const year = Math.floor(index / 12);
+  const month = index % 12 + 1;
+  return `${year}-${String(month).padStart(2, "0")}`;
+}
+function periodRange(scope) {
+  const start = periodIndex(scope.startPeriod);
+  const end = periodIndex(scope.endPeriod);
+  if (start > end) throw new Error("Planlama ba\u015Flang\u0131\xE7 d\xF6nemi biti\u015F d\xF6neminden sonra olamaz.");
+  return Array.from({ length: end - start + 1 }, (_, offset) => periodFromIndex(start + offset));
+}
+function normalizePlanningScope(scope) {
+  periodRange(scope);
+  return { startPeriod: scope.startPeriod, endPeriod: scope.endPeriod };
+}
+function migrateSavedDirectGkmRoute(seed) {
+  const master = seed.processMasterData;
+  if (seed.productionArea === "cubuk-filtre" || !master) return false;
+  const matches = (item) => item.product.trim().toUpperCase() === "R902719812";
+  const product = master.products.find(matches);
+  if (!product || product.family !== "piston" || product.route || product.processes.length !== 3) return false;
+  const [drilling, deburring, gkm] = [...product.processes].sort((a, b) => a.sequence - b.sequence);
+  if (drilling.process !== "drilling" || deburring.process !== "deburring" || gkm.process !== "gkm") return false;
+  const skipped = (process2) => process2 === "drilling" || process2 === "deburring";
+  const hasOpenWork = seed.wipLots?.some((lot) => matches(lot) && lot.availableQuantity > 0 && (skipped(lot.nextProcess ?? nextProcessForWipStage(lot.stage)) || skipped(lot.heldNextProcess ?? (lot.heldFromStage && nextProcessForWipStage(lot.heldFromStage))))) || seed.processCurrentJobs?.some((job) => matches(job) && skipped(job.process));
+  if (hasOpenWork) return false;
+  product.route = ["turning", "gkm"];
+  product.processes = [{ ...gkm, sequence: 1, waitWorkdaysBefore: gkm.waitWorkdaysBefore === 1 ? 0 : gkm.waitWorkdaysBefore }];
+  if (seed.orders?.some(matches) || seed.manualBatches?.some(matches) || seed.savedBatches?.some(matches) || seed.machines?.some((machine) => matches(machine.currentJob) && machine.currentJob.quantity > 0) || seed.wipLots?.some((lot) => matches(lot) && lot.availableQuantity > 0)) seed.planNeedsRecalculation = true;
+  return true;
+}
+function migratePlanningSeed(seed, fallbackPeriod = LEGACY_ORDER_PERIOD) {
+  if (!isPeriodId(fallbackPeriod)) throw new Error(`Ge\xE7ersiz ge\xE7i\u015F d\xF6nemi: ${fallbackPeriod}`);
+  const copy2 = JSON.parse(JSON.stringify(seed));
+  promoteFilterMonthlyEvidence(copy2);
+  if (copy2.flowSettings !== void 0) copy2.flowSettings = validateFlowSettings(copy2.flowSettings);
+  if (copy2.productWeights === void 0) copy2.productWeights = copy2.productionArea === "cubuk-filtre" ? [] : initialProductWeights();
+  if (copy2.rawMaterialSettings === void 0) copy2.rawMaterialSettings = initialRawMaterialSettings();
+  const previousSchemaVersion = Number(copy2.schemaVersion ?? 0);
+  if (previousSchemaVersion < 21 && copy2.manualBatches?.length) copy2.planNeedsRecalculation = true;
+  if (previousSchemaVersion < 22 && copy2.flowSettings?.enabled && copy2.processWaitSettings && copy2.manualBatches?.length) copy2.planNeedsRecalculation = true;
+  copy2.schemaVersion = CURRENT_PLANNING_SCHEMA_VERSION;
+  if (copy2.productionArea === "cubuk-filtre" && !copy2.processMasterData) throw new Error("\xC7ubuk Filtre \xFCretim verileri eksik.");
+  if (copy2.productionArea !== "cubuk-filtre" && (previousSchemaVersion < PROCESS_MASTER_DATA_VERSION || !copy2.processMasterData)) {
+    copy2.processMasterData = cloneFoundationalProcessMasterData();
+  }
+  migrateSavedDirectGkmRoute(copy2);
+  if (copy2.processMasterData) {
+    copy2.processMasterData.products = copy2.processMasterData.products.map((product) => ({
+      ...product,
+      productGroup: product.productGroup?.trim() || product.family
+    }));
+    copy2.processMasterData.planningStrategies = {
+      ...copy2.processMasterData.planningStrategies,
+      drilling: copy2.processMasterData.planningStrategies?.drilling ?? "campaign",
+      deburring: copy2.processMasterData.planningStrategies?.deburring ?? "earliest-ready",
+      gkm: copy2.processMasterData.planningStrategies?.gkm ?? "earliest-ready"
+    };
+    copy2.processMasterData.transferBatchQuantities = {
+      ...copy2.processMasterData.transferBatchQuantities,
+      drilling: copy2.processMasterData.transferBatchQuantities?.drilling ?? 100
+    };
+    if (previousSchemaVersion < DRILLING_TRANSFER_FLOW_VERSION) {
+      copy2.processMasterData.products = copy2.processMasterData.products.map((product) => ({
+        ...product,
+        processes: product.processes.map((parameter) => parameter.process === "drilling" ? { ...parameter, waitWorkdaysBefore: 0 } : parameter)
+      }));
+    }
+    copy2.processMasterData.resources = copy2.processMasterData.resources.map((resource) => {
+      const defaultGroups = resource.process === "gkm" ? resource.id === "V-01" || resource.id === "V-02" || resource.id === "V-03" ? ["piston", "center-pin"] : [] : ["piston", "center-pin"];
+      const configureGkm = previousSchemaVersion < PROCESS_RESOURCE_CONFIGURATION_VERSION && resource.process === "gkm";
+      return {
+        ...resource,
+        active: configureGkm ? resource.id === "V-01" || resource.id === "V-02" : resource.active,
+        defaultShifts: Math.max(0, Math.min(3, Math.trunc(Number(resource.defaultShifts) || 0))),
+        availableStart: Number.isFinite(resource.availableStart) && resource.availableStart > 0 ? Math.floor(resource.availableStart) : void 0,
+        planEnd: Number.isFinite(resource.planEnd) && resource.planEnd > 0 ? Math.ceil(resource.planEnd) : void 0,
+        eligibleProductGroups: resource.eligibleProductGroups ?? defaultGroups
+      };
+    });
+  }
+  copy2.processOperationOverrides = (copy2.processOperationOverrides ?? []).filter(
+    (override) => Boolean(override.batchId && override.process && override.resourceId && Number.isFinite(override.requestedStart) && override.requestedStart > 0)
+  );
+  copy2.products = copy2.products.map((product) => {
+    const setupFamily = resolvedProductSetupFamily(product.product, product.setupFamily);
+    return setupFamily ? { ...product, setupFamily } : product;
+  });
+  if (copy2.productionArea !== "cubuk-filtre" && previousSchemaVersion < DOOSAN_ALTERNATIVE_CONFIGURATION_VERSION) {
+    const productCodes = ["R902970277", "R902719742", "R902970964"];
+    const machineIds = ["C-11", "C-12", "C-08"];
+    for (const productCode of productCodes) {
+      const product = copy2.products.find((item) => item.product.toUpperCase() === productCode);
+      const fallbackShiftRate = machineIds.map((machineId) => Number(copy2.machines.find((machine) => machine.id === machineId)?.rates[productCode]) || 0).find((rate) => rate > 0) ?? (Number(product?.shiftRate) > 0 ? Number(product?.shiftRate) : Number(product?.dailyRate) / 3);
+      const preference = copy2.preferences.find((item) => item.key.toUpperCase() === productCode);
+      const repairedPreference = {
+        key: productCode,
+        machines: [...machineIds],
+        ruleType: "operational-alternative",
+        description: "C-11 ve C-12 i\xE7in C-08 Doosan alternatif tezgah\u0131",
+        source: "Operasyon karar\u0131 \xB7 2026-08-27"
+      };
+      if (preference) Object.assign(preference, repairedPreference);
+      else copy2.preferences.push(repairedPreference);
+      if (product) {
+        product.eligibleMachines = [...machineIds];
+        product.alternativeMachines = [...machineIds];
+      }
+      if (fallbackShiftRate > 0) {
+        for (const machineId of machineIds) {
+          const machine = copy2.machines.find((item) => item.id === machineId);
+          if (machine && !(Number(machine.rates[productCode]) > 0)) machine.rates[productCode] = fallbackShiftRate;
+        }
+      }
+    }
+  }
+  if (previousSchemaVersion < PRODUCT_FAMILY_SETUP_VERSION) {
+    const legacy = copy2.setupSettings;
+    copy2.setupSettings = {
+      model: "product-family",
+      shiftHours: Number.isFinite(legacy?.shiftHours) ? Number(legacy?.shiftHours) : 8,
+      sameDiameterHours: 1,
+      differentDiameterHours: Number.isFinite(legacy?.differentDiameterHours) ? Number(legacy?.differentDiameterHours) : 3,
+      sameFamilyDifferentDiameterHours: 2,
+      crossFamilyHours: 5
+    };
+  }
+  copy2.orders = copy2.orders.map((order) => ({
+    ...order,
+    periodId: isPeriodId(order.periodId) ? order.periodId : fallbackPeriod
+  }));
+  if (Array.isArray(copy2.demandTargets)) {
+    copy2.demandTargets = copy2.demandTargets.map((target) => ({
+      ...target,
+      periodId: isPeriodId(target.periodId) ? target.periodId : fallbackPeriod
+    }));
+  }
+  copy2.customerOrderOverrides = (copy2.customerOrderOverrides ?? []).map((override) => ({
+    product: String(override.product ?? "").trim().toUpperCase(),
+    quantity: Math.max(0, Math.trunc(Number(override.quantity) || 0)),
+    dueDate: String(override.dueDate ?? "").trim(),
+    updatedAt: String(override.updatedAt ?? "")
+  })).filter((override) => Boolean(override.product));
+  copy2.productionHistory = (copy2.productionHistory ?? []).map((entry) => ({
+    ...entry,
+    process: entry.process ?? "turning",
+    inventoryStatus: entry.inventoryStatus ?? "semi-finished",
+    statusChangedAt: entry.statusChangedAt ?? entry.archivedAt
+  }));
+  copy2.wipLots = (copy2.wipLots ?? []).map((lot) => {
+    const completedSteps = lot.completedSteps ?? [];
+    const lastStep = completedSteps.at(-1);
+    const legacyRouteReadyAt = previousSchemaVersion < FACTORY_ROUTE_CALENDAR_VERSION && lot.stage === "delivery-ready" && lastStep?.process === "gkm" ? addFactoryWorkdays(copy2, lastStep.end, 1) : lot.readyAt;
+    return {
+      ...lot,
+      readyAt: legacyRouteReadyAt,
+      availableQuantity: Math.max(0, Number(lot.availableQuantity) || 0),
+      deliveredQuantity: Math.max(0, Number(lot.deliveredQuantity) || 0),
+      scrappedQuantity: Math.max(0, Number(lot.scrappedQuantity) || 0),
+      nextProcess: lot.nextProcess ?? nextProcessForWipStage(lot.stage),
+      completedSteps
+    };
+  });
+  copy2.productionInterruptions = copy2.productionInterruptions ?? [];
+  copy2.wipMovements = copy2.wipMovements ?? [];
+  copy2.chargeJourneyNotes = (copy2.chargeJourneyNotes ?? []).filter((note) => Boolean(note.chargeKey && note.segmentId && note.note?.trim()));
+  if (previousSchemaVersion < WIP_LEDGER_VERSION || !copy2.wipLots.length) hydrateWipFromProductionHistory(copy2);
+  const activeScopeStart = copy2.activePlanRun?.scope.kind === "customer-weeks" ? inputDateToSerial(copy2.activePlanRun.scope.startDate) : 0;
+  copy2.machines = copy2.machines.map((machine) => {
+    if (Number.isFinite(machine.operationalAvailableStart)) return machine;
+    let operationalAvailableStart = machine.availableStart;
+    if (previousSchemaVersion < OPERATIONAL_AVAILABILITY_VERSION && activeScopeStart > 0) {
+      const currentJobEnd = Number(machine.currentJob?.end) || 0;
+      operationalAvailableStart = currentJobEnd > 0 ? Math.min(machine.availableStart, currentJobEnd) : Math.min(machine.availableStart, activeScopeStart);
+    }
+    return { ...machine, operationalAvailableStart };
+  });
+  if (copy2.customerDemand) {
+    const previousDemand = copy2.customerDemand;
+    copy2.customerDemand = normalizeCustomerDemandDataset(copy2.customerDemand);
+    const dateReplacements = new Map([
+      [previousDemand.baselineDueDate, copy2.customerDemand.baselineDueDate],
+      ...previousDemand.weeks.map((week, index) => [week.weekEnd, copy2.customerDemand.weeks[index]?.weekEnd ?? week.weekEnd])
+    ]);
+    const overriddenProducts = new Set(copy2.customerOrderOverrides.map((override) => override.product));
+    const normalizedCustomerDate = (orderId, value) => dateReplacements.get(value) ?? (orderId.startsWith("confirmed-") ? previousSaturdayIfSunday(value) : value);
+    copy2.orders = copy2.orders.map((order) => overriddenProducts.has(order.product.toUpperCase()) ? order : {
+      ...order,
+      dueDate: normalizedCustomerDate(order.id, order.dueDate),
+      partialDeliveryDate: normalizedCustomerDate(order.id, order.partialDeliveryDate),
+      deliveryMilestones: order.deliveryMilestones?.map((milestone) => ({
+        ...milestone,
+        date: normalizedCustomerDate(order.id, milestone.date)
+      }))
+    });
+    if (previousSchemaVersion < CUSTOMER_DEMAND_PLAN_RESET_VERSION) {
+      copy2.manualBatches = [];
+      copy2.activePlanRun = void 0;
+      copy2.planRunSequence = void 0;
+      copy2.lastAutomaticPlan = void 0;
+    }
+  }
+  copy2.openingStock = copy2.customerDemand ? {} : Object.entries(copy2.openingStock ?? {}).reduce((stock, [product, quantity2]) => {
+    const code2 = product.trim().toUpperCase();
+    const normalizedQuantity = Math.max(0, Number(quantity2) || 0);
+    if (code2 && normalizedQuantity > 0) stock[code2] = normalizedQuantity;
+    return stock;
+  }, {});
+  const existingScope = copy2.activePlanningScope;
+  copy2.activePlanningScope = existingScope && isPeriodId(existingScope.startPeriod) && isPeriodId(existingScope.endPeriod) ? normalizePlanningScope(existingScope) : { startPeriod: fallbackPeriod, endPeriod: fallbackPeriod };
+  return copy2;
+}
+
+// lib/plan-integrity.ts
+var code = (value) => value.trim().toUpperCase();
+function fail(message) {
+  throw new Error(`Plan g\xFCvenilirlik kontrol\xFC: ${message}`);
+}
+function unique2(values, label) {
+  if (values.some((value) => !value) || new Set(values).size !== values.length) fail(`${label} kimlikleri eksik veya tekrarl\u0131.`);
+}
+function quantity(value, label) {
+  if (!Number.isFinite(value) || value < 0) fail(`${label} sonlu ve s\u0131f\u0131rdan b\xFCy\xFCk veya e\u015Fit olmal\u0131.`);
+}
+function assertPlanInputs(seed, fixed) {
+  shortageExtraChargePolicyForSeed(seed);
+  if (seed.processStockSettings) validateProcessStockSettings(seed.processStockSettings, seed.productionArea);
+  if (seed.filterSingleMachineThreshold !== void 0 && (seed.productionArea !== "cubuk-filtre" || typeof seed.filterSingleMachineThreshold !== "number" || !Number.isSafeInteger(seed.filterSingleMachineThreshold) || seed.filterSingleMachineThreshold < 0)) fail("Tek tezgah sipari\u015F e\u015Fi\u011Fi ge\xE7ersiz.");
+  unique2(seed.orders.map((order) => order.id), "Sipari\u015F");
+  unique2(seed.products.map((product) => code(product.product)), "\xDCr\xFCn");
+  unique2(seed.machines.map((machine) => machine.id), "Tezgah");
+  unique2((seed.productionHistory ?? []).map((entry) => entry.id), "\xDCretim ar\u015Fivi");
+  unique2(fixed.map((batch) => batch.id), "Korunan \u015Farj");
+  for (const order of seed.orders) {
+    quantity(order.quantity, `${order.product} sipari\u015F adedi`);
+    if (order.dueDate && !validDate(order.dueDate)) fail(`${order.product} termin tarihi ge\xE7ersiz.`);
+    for (const milestone of order.deliveryMilestones ?? []) {
+      quantity(milestone.quantity, `${order.product} ara teslim adedi`);
+      if (!validDate(milestone.date) || milestone.quantity > order.quantity) fail(`${order.product} ara teslim bilgisi ge\xE7ersiz.`);
+    }
+  }
+  for (const product of seed.products) quantity(product.batchSize, `${product.product} \u015Farj b\xFCy\xFCkl\xFC\u011F\xFC`);
+  for (const [product, stock] of Object.entries(seed.openingStock ?? {})) quantity(stock, `${product} a\xE7\u0131l\u0131\u015F sto\u011Fu`);
+  for (const entry of seed.productionHistory ?? []) quantity(entry.completedQuantity, `${entry.product} fiili \xFCretim`);
+  for (const machine of seed.machines) {
+    quantity(machine.currentJob.quantity, `${machine.id} mevcut i\u015F adedi`);
+    if (machine.currentJob.quantity > 0 && (!Number.isFinite(machine.currentJob.start) || !Number.isFinite(machine.currentJob.end) || machine.currentJob.end < machine.currentJob.start)) fail(`${machine.id} mevcut i\u015F tarihleri ge\xE7ersiz.`);
+    if (machine.active && ![machine.availableStart, machine.planEnd, machine.shiftFactor, machine.capacityFactor ?? 1, machine.finishOffset].every(Number.isFinite)) fail(`${machine.id} tarih veya kapasite girdisi ge\xE7ersiz.`);
+    for (const rate of Object.values(machine.rates)) quantity(rate, `${machine.id} \xFCretim h\u0131z\u0131`);
+  }
+  for (const batch of fixed) {
+    quantity(batch.quantity, `${batch.product} korunan \u015Farj adedi`);
+    if (batch.status !== "planned" || !seed.machines.some((machine) => machine.id === batch.machineId) || !Number.isFinite(batch.start) || !Number.isFinite(batch.end) || batch.start <= 0 || batch.end < batch.start) fail(`${batch.product} korunan \u015Farj kayd\u0131 ge\xE7ersiz; mevcut plan korundu.`);
+  }
+}
+function validDate(value) {
+  const time = Date.parse(`${value}T00:00:00Z`);
+  return /^\d{4}-\d{2}-\d{2}$/.test(value) && Number.isFinite(time) && new Date(time).toISOString().slice(0, 10) === value;
+}
+
+// lib/plan-run.ts
+var PLAN_ENGINE_VERSION = 6;
+function clone(value) {
+  return JSON.parse(JSON.stringify(value));
+}
+function inputDateToSerial2(value) {
+  if (!value) return 0;
+  const timestamp = Date.parse(`${value}T00:00:00Z`);
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(value) || !Number.isFinite(timestamp) || new Date(timestamp).toISOString().slice(0, 10) !== value) return Number.NaN;
+  return (timestamp - Date.UTC(1899, 11, 30)) / 864e5;
+}
+function formatDate(value) {
+  if (!value) return "\u2014";
+  return new Intl.DateTimeFormat("tr-TR", { day: "2-digit", month: "short", year: "numeric", timeZone: "UTC" }).format(/* @__PURE__ */ new Date(`${value}T00:00:00Z`));
+}
+function metadataForCompletedRanges(optimizationGoal, ranges, policy, planId, version, createdAt, deliveryDeduction) {
+  const first = ranges[0];
+  const last = ranges.at(-1);
+  if (!first || !last) throw new Error("Planlama i\xE7in tamamlanm\u0131\u015F hafta aral\u0131\u011F\u0131 bulunamad\u0131.");
+  return {
+    planId,
+    version,
+    engineVersion: PLAN_ENGINE_VERSION,
+    optimizationGoal,
+    includePriorBacklog: policy.includePriorBacklog,
+    allowProductionBeforeScope: policy.allowProductionBeforeScope,
+    shortageExtraCharge: { ...policy.shortageExtraCharge },
+    deliveryDeduction,
+    scope: {
+      kind: "customer-weeks",
+      startDate: first.startDate,
+      endDate: last.endDate,
+      label: ranges.map((range, index) => `${index + 1}. ${range.label}`).join(" \xB7 "),
+      startWeekId: first.startWeekId,
+      endWeekId: last.endWeekId,
+      ranges: ranges.map((range) => ({ ...range }))
+    },
+    createdAt
+  };
+}
+function customerStageSeed(seed, allRanges, completedRangeCount, optimizationGoal, policy, sequenceCreatedAt, updatedAt, options) {
+  if (!seed.customerDemand) throw new Error("A\u015Famal\u0131 planlama i\xE7in m\xFC\u015Fteri hafta verisi bulunamad\u0131.");
+  if (completedRangeCount < 1 || completedRangeCount > allRanges.length) throw new Error("Planlama aral\u0131\u011F\u0131 s\u0131ras\u0131 ge\xE7ersiz.");
+  const completedRanges = allRanges.slice(0, completedRangeCount);
+  const first = completedRanges[0];
+  const last = completedRanges.at(-1);
+  const stageSeed = clone(seed);
+  const state = buildWeeklyPlanningState(
+    previewFromDataset(seed.customerDemand),
+    seed.orders,
+    { startWeekId: first.startWeekId, endWeekId: last.endWeekId },
+    seed.customerOrderOverrides,
+    { includePriorBacklog: policy.includePriorBacklog }
+  );
+  state.dataset.importedAt = seed.customerDemand.importedAt;
+  const orderImport = orderImportMetadataForSeed(stageSeed);
+  const deduction = policy.deliveryDeductionFilter && orderImport ? calculateDeliveryDeduction({
+    orders: state.orders,
+    productionHistory: stageSeed.productionHistory,
+    orderImport,
+    importProducts: seed.customerDemand.products.map((product) => product.product),
+    filter: policy.deliveryDeductionFilter
+  }) : null;
+  if (deduction) state.orders = deduction.adjustedOrders;
+  const filterStandard = seed.productionArea === "cubuk-filtre" && optimizationGoal === "coarse";
+  if (filterStandard) {
+    state.orders = state.orders.map((order) => ({
+      ...order,
+      dueDate: last.endDate,
+      allowPartial: false,
+      partialDeliveryQuantity: 0,
+      partialDeliveryDate: "",
+      deliveryMilestones: []
+    }));
+  }
+  const metadata = metadataForCompletedRanges(optimizationGoal, completedRanges, policy, sequenceCreatedAt, completedRangeCount, updatedAt, deduction?.snapshot);
+  const sequence = allRanges.length > 1 ? {
+    planId: sequenceCreatedAt,
+    engineVersion: PLAN_ENGINE_VERSION,
+    optimizationGoal,
+    includePriorBacklog: policy.includePriorBacklog,
+    allowProductionBeforeScope: policy.allowProductionBeforeScope,
+    shortageExtraCharge: { ...policy.shortageExtraCharge },
+    deliveryDeductionFilter: policy.deliveryDeductionFilter,
+    ranges: allRanges.map((range) => ({ ...range })),
+    completedRangeCount,
+    createdAt: sequenceCreatedAt,
+    updatedAt
+  } : void 0;
+  const planEnd = inputDateToSerial2(filterStandard ? last.endDate : state.planEndDate);
+  const todayDate = factoryDateInput(updatedAt);
+  const planDay = inputDateToSerial2(todayDate);
+  if (!options?.allowPastWindow && Number.isFinite(planDay) && planEnd < planDay) {
+    throw new Error(`Se\xE7ilen hafta aral\u0131\u011F\u0131n\u0131n plan penceresi bug\xFCnden (${formatDate(todayDate)}) \xF6nce bitiyor. Ge\xE7mi\u015F tarihlere yeni plan atanamaz.`);
+  }
+  stageSeed.orders = state.orders;
+  stageSeed.customerDemand = state.dataset;
+  stageSeed.openingStock = {};
+  stageSeed.orderCatalog = state.orderCatalog;
+  stageSeed.demandTargets = void 0;
+  stageSeed.activePlanRun = metadata;
+  stageSeed.planNeedsRecalculation = false;
+  stageSeed.planRunSequence = sequence;
+  const productionStart = inputDateToSerial2(first.startDate);
+  for (const machine of stageSeed.machines) {
+    const operationalStart = machine.operationalAvailableStart ?? machine.availableStart;
+    machine.operationalAvailableStart = operationalStart;
+    const requestedStart = filterStandard || !policy.allowProductionBeforeScope ? Math.max(operationalStart, productionStart) : operationalStart;
+    machine.availableStart = !options?.allowPastWindow && Number.isFinite(planDay) ? Math.max(requestedStart, planDay) : requestedStart;
+    machine.planEnd = planEnd;
+  }
+  return { seed: stageSeed, metadata, sequence, deliveryPreview: deduction ?? void 0 };
+}
+function defaultPlanRunShortagePolicy(seed) {
+  return seed.productionArea === "cubuk-filtre" ? { enabled: true, thresholdPercent: 0 } : { enabled: false, thresholdPercent: 50 };
+}
+function planRunDeliveryHistory(seed) {
+  const monthly = seed.monthlyCustomerDemand;
+  if (!monthly) return seed.productionHistory;
+  const coveredMonths = new Set(filterMonthlyMonths(monthly));
+  if (isCalendarYearFilterMonthly(monthly)) {
+    for (const month of enumerateFilterMonthlyRange(monthly.startDate, monthly.endDate, monthly.year) ?? []) {
+      coveredMonths.add(month);
+    }
+  }
+  return seed.productionHistory?.filter((entry) => {
+    const instant = effectiveDeliveryTimestamp(entry);
+    return instant && coveredMonths.has(factoryDateInput(instant).slice(0, 7));
+  });
+}
+function preparePlanRun(seed, request, createdAt = (/* @__PURE__ */ new Date()).toISOString(), options) {
+  if ((seed.schemaVersion ?? 0) < CURRENT_PLANNING_SCHEMA_VERSION && (seed.productionArea !== "cubuk-filtre" || seed.processMasterData)) seed = migratePlanningSeed(seed);
+  if (seed.customerDemand) {
+    const weeks = seed.customerDemand.weeks;
+    const requestedRanges = request.weekRanges?.length ? request.weekRanges : request.monthRange ? [weekScopeForPlanningMonthRange(weeks, request.monthRange)] : [];
+    const completedRanges = request.appendToExistingPlan ? completedCustomerPlanRanges(seed) : [];
+    const existingGoal = seed.planRunSequence?.optimizationGoal ?? seed.activePlanRun?.optimizationGoal;
+    if (request.appendToExistingPlan && existingGoal && request.optimizationGoal !== existingGoal) {
+      throw new Error("Plan\u0131n devam\u0131, mevcut planla ayn\u0131 optimizasyon hedefini kullanmal\u0131d\u0131r.");
+    }
+    const resolvedRanges = resolvePlanningWeekRanges(weeks, [...completedRanges, ...requestedRanges]);
+    const allRanges = resolvedRanges.map((range) => ({
+      startWeekId: range.startWeekId,
+      endWeekId: range.endWeekId,
+      startDate: range.startDate,
+      endDate: range.endDate,
+      label: range.label
+    }));
+    const completedRangeCount = completedRanges.length;
+    const sequenceCreatedAt = request.appendToExistingPlan ? seed.planRunSequence?.planId ?? seed.planRunSequence?.createdAt ?? seed.activePlanRun?.planId ?? seed.activePlanRun?.createdAt ?? createdAt : createdAt;
+    const orderImport = orderImportMetadataForSeed(seed);
+    const requestedDeliveryFilter = orderImport ? { enabled: request.deliveryDeduction?.enabled ?? true, startAt: request.deliveryDeduction?.startAt ?? orderImport.shipmentsThrough ?? orderImport.importedAt, includeStart: request.deliveryDeduction?.includeStart ?? !orderImport.shipmentsThrough, endAt: createdAt, observedBy: deliveryObservations(seed), dayChoices: request.deliveryDeduction?.dayChoices } : void 0;
+    const requestedShortageExtraCharge = normalizeShortageExtraChargePolicy(request.shortageExtraCharge ?? defaultPlanRunShortagePolicy(seed));
+    const previousFilter = seed.planRunSequence?.deliveryDeductionFilter ?? seed.activePlanRun?.deliveryDeduction?.filter;
+    const policy = request.appendToExistingPlan ? {
+      includePriorBacklog: seed.planRunSequence?.includePriorBacklog ?? seed.activePlanRun?.includePriorBacklog ?? true,
+      allowProductionBeforeScope: seed.planRunSequence?.allowProductionBeforeScope ?? seed.activePlanRun?.allowProductionBeforeScope ?? true,
+      shortageExtraCharge: normalizeShortageExtraChargePolicy(seed.planRunSequence?.shortageExtraCharge ?? seed.activePlanRun?.shortageExtraCharge),
+      deliveryDeductionFilter: previousFilter && requestedDeliveryFilter?.dayChoices ? { ...previousFilter, dayChoices: { ...requestedDeliveryFilter.dayChoices, ...previousFilter.dayChoices } } : previousFilter ?? requestedDeliveryFilter
+    } : {
+      includePriorBacklog: request.includePriorBacklog ?? false,
+      allowProductionBeforeScope: request.allowProductionBeforeScope ?? false,
+      shortageExtraCharge: requestedShortageExtraCharge,
+      deliveryDeductionFilter: requestedDeliveryFilter
+    };
+    if (seed.productionArea === "cubuk-filtre" && request.optimizationGoal === "coarse") policy.allowProductionBeforeScope = false;
+    const preparedStages = allRanges.slice(completedRangeCount).map((_, index) => customerStageSeed(seed, allRanges, completedRangeCount + index + 1, request.optimizationGoal, policy, sequenceCreatedAt, createdAt, options));
+    const first = preparedStages[0];
+    if (!first) throw new Error("Planlama i\xE7in \xE7al\u0131\u015Ft\u0131r\u0131lacak hafta aral\u0131\u011F\u0131 bulunamad\u0131.");
+    return {
+      seed: first.seed,
+      stages: preparedStages.map((stage) => stage.seed),
+      metadata: first.metadata,
+      scopeLabel: allRanges[completedRangeCount].label,
+      sequence: first.sequence,
+      deliveryPreview: first.deliveryPreview
+    };
+  } else {
+    const planningSeed = clone(seed);
+    let startDate = request.productionStartDate ?? "";
+    const endDate = request.productionEndDate ?? "";
+    const previousRun = seed.activePlanRun;
+    const monthlyContinuation = Boolean(request.appendToExistingPlan && seed.productionArea === "cubuk-filtre" && seed.monthlyCustomerDemand);
+    if (request.appendToExistingPlan && !monthlyContinuation) throw new Error("Devam plan\u0131 i\xE7in ayl\u0131k \xC7ubuk Filtre verisi gerekir.");
+    if (monthlyContinuation) {
+      if (!previousRun || previousRun.scope.kind !== "production-dates") throw new Error("Devam ettirilecek kay\u0131tl\u0131 tarih plan\u0131 bulunamad\u0131.");
+      if (request.optimizationGoal !== previousRun.optimizationGoal) throw new Error("Plan\u0131n devam\u0131, mevcut planla ayn\u0131 optimizasyon hedefini kullanmal\u0131d\u0131r.");
+      if (inputDateToSerial2(endDate) <= inputDateToSerial2(previousRun.scope.endDate)) throw new Error("Kademeli plan\u0131n biti\u015Fi mevcut kapsamdan sonra olmal\u0131d\u0131r.");
+      if (!inputDateToSerial2(startDate) || inputDateToSerial2(startDate) > inputDateToSerial2(previousRun.scope.endDate) + 1) throw new Error("Yeni kapsam mevcut plan\u0131n hemen arkas\u0131ndan ba\u015Flamal\u0131d\u0131r.");
+      startDate = previousRun.scope.startDate;
+    }
+    const start = inputDateToSerial2(startDate);
+    const end = inputDateToSerial2(endDate);
+    if (!start || !end || start > end) throw new Error("Planlama ba\u015Flang\u0131\xE7 ve biti\u015F tarihini kontrol edin.");
+    const todayDate = factoryDateInput(createdAt);
+    const planDay = inputDateToSerial2(todayDate);
+    if (!options?.allowPastWindow && Number.isFinite(planDay) && end < planDay) {
+      throw new Error(`Plan biti\u015F tarihi bug\xFCnden (${formatDate(todayDate)}) \xF6nce olamaz. Ge\xE7mi\u015F tarihlere yeni plan atanamaz.`);
+    }
+    for (const machine of planningSeed.machines) {
+      const operationalStart = machine.operationalAvailableStart ?? machine.availableStart;
+      machine.operationalAvailableStart = operationalStart;
+      const effectiveFloor = !options?.allowPastWindow && Number.isFinite(planDay) ? planDay : Number.NEGATIVE_INFINITY;
+      machine.availableStart = Math.max(operationalStart, start, effectiveFloor);
+      machine.planEnd = end;
+    }
+    if (planningSeed.monthlyCustomerDemand) {
+      const source = planningSeed.monthlyCustomerDemand.openingStock;
+      if (source && !(planningSeed.filterInitialStockSetup ?? planningSeed.monthlyCustomerDemand.stockReconciliation)) throw new Error("Ba\u015Flang\u0131\xE7 stoklar\u0131n\u0131 Sipari\u015Fler ekran\u0131nda uzla\u015Ft\u0131r\u0131n. Kaynak say\u0131m\u0131 hen\xFCz plana uygulanmad\u0131.");
+      const data = { ...planningSeed.monthlyCustomerDemand, startDate, endDate };
+      const monthly = buildFilterMonthlyOrders(planningSeed, data);
+      planningSeed.monthlyCustomerDemand = data;
+      planningSeed.orders = monthly.orders;
+      planningSeed.orderImportGrossOrders = clone(monthly.orders);
+    }
+    const orderImport = orderImportMetadataForSeed(planningSeed);
+    const deliveryFilter = orderImport ? { enabled: planningSeed.monthlyCustomerDemand ? true : request.deliveryDeduction?.enabled ?? true, startAt: planningSeed.monthlyCustomerDemand ? orderImport.shipmentsThrough ?? orderImport.importedAt : request.deliveryDeduction?.startAt ?? orderImport.shipmentsThrough ?? orderImport.importedAt, includeStart: planningSeed.monthlyCustomerDemand ? false : request.deliveryDeduction?.includeStart ?? !orderImport.shipmentsThrough, endAt: createdAt, observedBy: deliveryObservations(planningSeed), dayChoices: request.deliveryDeduction?.dayChoices } : void 0;
+    const deduction = orderImport && deliveryFilter ? calculateDeliveryDeduction({
+      orders: planningSeed.orderImportGrossOrders ?? planningSeed.orders,
+      productionHistory: planRunDeliveryHistory(planningSeed),
+      orderImport,
+      importProducts: planningSeed.orderCatalog ?? planningSeed.orders.map((order) => order.product),
+      filter: deliveryFilter
+    }) : null;
+    if (deduction) planningSeed.orders = deduction.adjustedOrders;
+    const metadata = {
+      ...seed.productionArea === "cubuk-filtre" ? { chargeIdNamespace: chargeIdNamespace() } : {},
+      planId: monthlyContinuation ? previousRun.planId ?? previousRun.createdAt : createdAt,
+      version: monthlyContinuation ? (previousRun.version ?? 1) + 1 : 1,
+      engineVersion: PLAN_ENGINE_VERSION,
+      optimizationGoal: request.optimizationGoal,
+      shortageExtraCharge: normalizeShortageExtraChargePolicy(request.shortageExtraCharge ?? defaultPlanRunShortagePolicy(seed)),
+      deliveryDeduction: deduction?.snapshot,
+      scope: {
+        kind: "production-dates",
+        startDate,
+        endDate,
+        label: `${formatDate(startDate)}\u2013${formatDate(endDate)}`
+      },
+      createdAt
+    };
+    planningSeed.activePlanRun = metadata;
+    planningSeed.planNeedsRecalculation = false;
+    planningSeed.planRunSequence = void 0;
+    return { seed: planningSeed, stages: [planningSeed], metadata, scopeLabel: metadata.scope.label, deliveryPreview: deduction ?? void 0 };
+  }
+}
+function completedCustomerPlanRanges(seed) {
+  if (!seed.customerDemand || seed.activePlanRun?.scope.kind !== "customer-weeks") {
+    throw new Error("Devam\u0131na aral\u0131k eklenecek tamamlanm\u0131\u015F bir m\xFC\u015Fteri plan\u0131 bulunamad\u0131.");
+  }
+  const sequence = seed.planRunSequence;
+  if (sequence && sequence.completedRangeCount < sequence.ranges.length) {
+    throw new Error("\xD6nce bekleyen s\u0131radaki planlama aral\u0131\u011F\u0131n\u0131 tamamlay\u0131n.");
+  }
+  const metadataRanges = seed.activePlanRun.scope.ranges;
+  const ranges = metadataRanges?.length ? metadataRanges.map((range) => ({ startWeekId: range.startWeekId, endWeekId: range.endWeekId })) : [{
+    startWeekId: seed.activePlanRun.scope.startWeekId ?? seed.customerDemand.activeScope.startWeekId,
+    endWeekId: seed.activePlanRun.scope.endWeekId ?? seed.customerDemand.activeScope.endWeekId
+  }];
+  if (!ranges[0]?.startWeekId || !ranges.at(-1)?.endWeekId) {
+    throw new Error("Mevcut plan\u0131n ISO hafta kapsam\u0131 bulunamad\u0131.");
+  }
+  return ranges;
+}
+
+// lib/scenario-safety.ts
+function copy(value) {
+  return JSON.parse(JSON.stringify(value));
+}
+function planningCalculationView(seed) {
+  if (!seed.activePlanRun) return seed;
+  try {
+    return projectPlanningRunInputs(seed, seed.activePlanRun);
+  } catch {
+    return { ...seed, planNeedsRecalculation: true };
+  }
+}
+function projectPlanningRunInputs(world, run) {
+  if (!run) return world;
+  const request = {
+    optimizationGoal: run.optimizationGoal,
+    includePriorBacklog: run.includePriorBacklog,
+    allowProductionBeforeScope: run.allowProductionBeforeScope,
+    shortageExtraCharge: run.shortageExtraCharge,
+    deliveryDeduction: run.deliveryDeduction?.filter
+  };
+  if (run.scope.kind === "production-dates") {
+    request.productionStartDate = run.scope.startDate;
+    request.productionEndDate = run.scope.endDate;
+  } else {
+    request.weekRanges = [{
+      startWeekId: run.scope.startWeekId ?? run.scope.ranges?.[0]?.startWeekId ?? "",
+      endWeekId: run.scope.endWeekId ?? run.scope.ranges?.at(-1)?.endWeekId ?? ""
+    }];
+  }
+  const preparedSource = copy(world);
+  promoteFilterMonthlyEvidence(preparedSource);
+  const prepared = preparePlanRun(preparedSource, request, run.createdAt, { allowPastWindow: true }).seed;
+  const projected = copy(preparedSource);
+  for (const field of ["orders", "customerDemand", "openingStock", "orderImport", "orderImportGrossOrders", "monthlyCustomerDemand", "orderCatalog"]) {
+    if (Object.hasOwn(prepared, field)) projected[field] = structuredClone(prepared[field]);
+    else delete projected[field];
+  }
+  projected.machines = projected.machines.map((machine) => {
+    const planned = prepared.machines.find((row) => row.id === machine.id);
+    return { ...machine, availableStart: planned.availableStart, planEnd: planned.planEnd };
+  });
+  return projected;
+}
+
 // lib/delivery-plan.ts
 var DAY_MS2 = 864e5;
 var MAX_DELIVERY_PLAN_WEEKS = 53;
@@ -3411,8 +9580,8 @@ var MAX_DELIVERY_PLAN_DAY_COLUMNS = 160;
 var DeliveryDayLimitError = class extends Error {
 };
 var DAY_NAMES = ["Paz", "Pzt", "Sal", "\xC7ar", "Per", "Cum", "Cmt"];
-function serialToIsoDate(serial) {
-  return excelSerialToDate(Math.floor(serial)).toISOString().slice(0, 10);
+function serialToIsoDate(serial2) {
+  return excelSerialToDate(Math.floor(serial2)).toISOString().slice(0, 10);
 }
 function isoDateToSerial(value) {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) return Number.NaN;
@@ -3420,17 +9589,17 @@ function isoDateToSerial(value) {
   if (!Number.isFinite(timestamp) || new Date(timestamp).toISOString().slice(0, 10) !== value) return Number.NaN;
   return (timestamp - Date.UTC(1899, 11, 30)) / DAY_MS2;
 }
-function isoWeek(serial) {
-  const date = excelSerialToDate(Math.floor(serial));
+function isoWeek(serial2) {
+  const date = excelSerialToDate(Math.floor(serial2));
   const day = date.getUTCDay() || 7;
   date.setUTCDate(date.getUTCDate() + 4 - day);
   const yearStart = new Date(Date.UTC(date.getUTCFullYear(), 0, 1));
   return Math.ceil(((date.getTime() - yearStart.getTime()) / DAY_MS2 + 1) / 7);
 }
-function weekStart(serial) {
-  const date = excelSerialToDate(Math.floor(serial));
+function weekStart(serial2) {
+  const date = excelSerialToDate(Math.floor(serial2));
   const day = date.getUTCDay() || 7;
-  return Math.floor(serial) - day + 1;
+  return Math.floor(serial2) - day + 1;
 }
 function deliveryPlanDefaultRange(today = factoryDateInput()) {
   const todaySerial = isoDateToSerial(today);
@@ -3901,53 +10070,6 @@ function deliveryChartWeeks(seed, range, events, today, cpmSnapshot) {
   return weeks;
 }
 
-// lib/plan-integrity.ts
-var code = (value) => value.trim().toUpperCase();
-function fail(message) {
-  throw new Error(`Plan g\xFCvenilirlik kontrol\xFC: ${message}`);
-}
-function unique2(values, label) {
-  if (values.some((value) => !value) || new Set(values).size !== values.length) fail(`${label} kimlikleri eksik veya tekrarl\u0131.`);
-}
-function quantity(value, label) {
-  if (!Number.isFinite(value) || value < 0) fail(`${label} sonlu ve s\u0131f\u0131rdan b\xFCy\xFCk veya e\u015Fit olmal\u0131.`);
-}
-function assertPlanInputs(seed, fixed) {
-  shortageExtraChargePolicyForSeed(seed);
-  if (seed.processStockSettings) validateProcessStockSettings(seed.processStockSettings, seed.productionArea);
-  if (seed.filterSingleMachineThreshold !== void 0 && (seed.productionArea !== "cubuk-filtre" || typeof seed.filterSingleMachineThreshold !== "number" || !Number.isSafeInteger(seed.filterSingleMachineThreshold) || seed.filterSingleMachineThreshold < 0)) fail("Tek tezgah sipari\u015F e\u015Fi\u011Fi ge\xE7ersiz.");
-  unique2(seed.orders.map((order) => order.id), "Sipari\u015F");
-  unique2(seed.products.map((product) => code(product.product)), "\xDCr\xFCn");
-  unique2(seed.machines.map((machine) => machine.id), "Tezgah");
-  unique2((seed.productionHistory ?? []).map((entry) => entry.id), "\xDCretim ar\u015Fivi");
-  unique2(fixed.map((batch) => batch.id), "Korunan \u015Farj");
-  for (const order of seed.orders) {
-    quantity(order.quantity, `${order.product} sipari\u015F adedi`);
-    if (order.dueDate && !validDate(order.dueDate)) fail(`${order.product} termin tarihi ge\xE7ersiz.`);
-    for (const milestone of order.deliveryMilestones ?? []) {
-      quantity(milestone.quantity, `${order.product} ara teslim adedi`);
-      if (!validDate(milestone.date) || milestone.quantity > order.quantity) fail(`${order.product} ara teslim bilgisi ge\xE7ersiz.`);
-    }
-  }
-  for (const product of seed.products) quantity(product.batchSize, `${product.product} \u015Farj b\xFCy\xFCkl\xFC\u011F\xFC`);
-  for (const [product, stock] of Object.entries(seed.openingStock ?? {})) quantity(stock, `${product} a\xE7\u0131l\u0131\u015F sto\u011Fu`);
-  for (const entry of seed.productionHistory ?? []) quantity(entry.completedQuantity, `${entry.product} fiili \xFCretim`);
-  for (const machine of seed.machines) {
-    quantity(machine.currentJob.quantity, `${machine.id} mevcut i\u015F adedi`);
-    if (machine.currentJob.quantity > 0 && (!Number.isFinite(machine.currentJob.start) || !Number.isFinite(machine.currentJob.end) || machine.currentJob.end < machine.currentJob.start)) fail(`${machine.id} mevcut i\u015F tarihleri ge\xE7ersiz.`);
-    if (machine.active && ![machine.availableStart, machine.planEnd, machine.shiftFactor, machine.capacityFactor ?? 1, machine.finishOffset].every(Number.isFinite)) fail(`${machine.id} tarih veya kapasite girdisi ge\xE7ersiz.`);
-    for (const rate of Object.values(machine.rates)) quantity(rate, `${machine.id} \xFCretim h\u0131z\u0131`);
-  }
-  for (const batch of fixed) {
-    quantity(batch.quantity, `${batch.product} korunan \u015Farj adedi`);
-    if (batch.status !== "planned" || !seed.machines.some((machine) => machine.id === batch.machineId) || !Number.isFinite(batch.start) || !Number.isFinite(batch.end) || batch.start <= 0 || batch.end < batch.start) fail(`${batch.product} korunan \u015Farj kayd\u0131 ge\xE7ersiz; mevcut plan korundu.`);
-  }
-}
-function validDate(value) {
-  const time = Date.parse(`${value}T00:00:00Z`);
-  return /^\d{4}-\d{2}-\d{2}$/.test(value) && Number.isFinite(time) && new Date(time).toISOString().slice(0, 10) === value;
-}
-
 // lib/delivery-report.ts
 function summarizeDeliveryPlan(payload) {
   const grouped = /* @__PURE__ */ new Map();
@@ -4125,17 +10247,18 @@ function buildDeliveryReport(inputSeed, result, range, today = factoryDateInput(
 // scripts/delivery-runtime.ts
 try {
   const request = JSON.parse((0, import_node_fs.readFileSync)(0, "utf8"));
-  const seed = request.seed;
-  if (!seed || ![seed.orders, seed.products, seed.machines, seed.preferences].every(Array.isArray)) throw Error("Kay\u0131tl\u0131 plan \u015Femas\u0131 ge\xE7ersiz.");
+  const saved = request.seed;
+  if (!saved || ![saved.orders, saved.products, saved.machines, saved.preferences].every(Array.isArray)) throw Error("Kay\u0131tl\u0131 plan \u015Femas\u0131 ge\xE7ersiz.");
   for (const key of ["orders", "products", "machines", "manualBatches", "wipLots", "productionHistory", "processOperationOverrides"]) {
-    const rows = seed[key] ?? [];
+    const rows = saved[key] ?? [];
     if (!Array.isArray(rows) || rows.length > 2e4) throw Error("Kay\u0131tl\u0131 plan boyutu veya \u015Femas\u0131 ge\xE7ersiz.");
   }
-  for (const rows of [seed.wipLots ?? [], seed.productionHistory ?? []]) {
+  for (const rows of [saved.wipLots ?? [], saved.productionHistory ?? []]) {
     const ids = rows.map((row) => row.id);
     if (ids.some((id) => !id) || new Set(ids).size !== ids.length) throw Error("Malzeme kimlikleri eksik veya tekrarl\u0131.");
   }
   if (!/^\d{4}-\d{2}-\d{2}$/.test(request.today)) throw Error("Hesaplama tarihi ge\xE7ersiz.");
+  const seed = request.composedDraft === true ? saved : planningCalculationView(saved);
   const result = scenarioResultFromBatches(seed, seed.manualBatches ?? []);
   if (request.basis !== void 0 && request.basis !== "route") throw Error("Rapor hesab\u0131 ge\xE7ersiz.");
   if (request.granularity !== void 0 && !["weekly", "daily"].includes(request.granularity)) throw Error("Rapor d\xF6nemi ge\xE7ersiz.");

@@ -108,8 +108,10 @@ def _turning_snapshot(seed: dict) -> dict | None:
     return {"area": "torna", "capturedAt": snapshot["capturedAt"], "workOrders": selected}
 
 
-def run_delivery_runtime(seed: dict, scope: dict, today: str) -> tuple[dict, str]:
+def run_delivery_runtime(seed: dict, scope: dict, today: str, composed_draft: bool = False) -> tuple[dict, str]:
     runtime_payload = {"seed": seed, "range": {key: scope[key] for key in ("startDate", "endDate")}, "today": today, "turningSnapshot": _turning_snapshot(seed)}
+    if composed_draft:
+        runtime_payload["composedDraft"] = True
     if scope.get("excludeHeld"):
         runtime_payload["excludeHeld"] = True
     if scope.get("manualDates"):
@@ -192,7 +194,7 @@ def report_snapshot(
         except HTTPException as error:
             raise DeliveryReportError(str(error.detail), error.status_code) from error
         seed_for_report = composed["seed"]
-    report, engine = run_delivery_runtime(seed_for_report, scope, today)
+    report, engine = run_delivery_runtime(seed_for_report, scope, today, scenario is not None)
     canonical_payload = {"revision": expected_revision, "engine": engine, "today": today, "scope": scope, "report": report}
     if scenario is not None:
         canonical_payload["scenarioId"] = scenario["id"]
