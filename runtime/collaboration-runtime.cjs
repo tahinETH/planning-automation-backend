@@ -5745,6 +5745,19 @@ function filterCommittedSupply(seed, batches) {
     return { ...row, quantity: forecast(seed, row.product, after) - forecast(seed, row.product, before) };
   });
 }
+function indexFilterSupply(seed, batches) {
+  const byId = /* @__PURE__ */ new Map();
+  const byProduct = /* @__PURE__ */ new Map();
+  for (const row of filterCommittedSupply(seed, batches)) {
+    byId.set(row.id, row.quantity);
+    const code3 = row.product.toUpperCase();
+    const totals = byProduct.get(code3) ?? { existing: 0, planned: 0 };
+    if (row.planned) totals.planned += row.quantity;
+    else totals.existing += row.quantity;
+    byProduct.set(code3, totals);
+  }
+  return { byId, byProduct };
+}
 function filterInputForShortage(seed, product, good) {
   const zero = zeroBatchFilter(seed, product);
   if (zero) {
@@ -5764,13 +5777,13 @@ function filterHistoryGoodPieces(seed, entry) {
 }
 
 // lib/delivery-readiness.ts
-function datedEvents(seed, result, processPlan, snapshot) {
+function datedEvents(seed, result, processPlan, snapshot, filterById) {
   const representedBatchIds = /* @__PURE__ */ new Set([
     ...processPlan.jobs.filter((job) => job.source === "turning-plan" && Boolean(seed.processMasterData)).map((job) => job.batchId),
     ...(seed.wipLots ?? []).map((lot) => lot.sourceBatchId).filter(Boolean)
   ]);
   const representedLotIds = new Set(processPlan.jobs.filter((job) => job.source === "wip" && job.deliveryReadyAt > 0).map((job) => job.batchId));
-  const filterQuantities = seed.productionArea === "cubuk-filtre" ? new Map(filterCommittedSupply(seed, result.batches).map((row) => [row.id, row.quantity])) : void 0;
+  const filterQuantities = seed.productionArea === "cubuk-filtre" ? filterById ?? new Map(filterCommittedSupply(seed, result.batches).map((row) => [row.id, row.quantity])) : void 0;
   const routed = processPlan.jobs.filter((job) => {
     const lot = seed.wipLots?.find((item) => item.id === job.wipLotId);
     return !lot || lot.stage !== "on-hold" && lot.stage !== "unclassified";
@@ -5780,8 +5793,8 @@ function datedEvents(seed, result, processPlan, snapshot) {
   const { byLot } = shipmentStock(seed, snapshot);
   return [...routed, ...fallbackBatches, ...fallbackReadyWip].map((event) => event.wipLotId && byLot.has(event.wipLotId) && !(event.source === "routed" && filterQuantities?.has(`wip:${event.wipLotId}`)) ? { ...event, quantity: Math.max(0, event.quantity - byLot.get(event.wipLotId)) } : event).filter((event) => event.quantity > 0 && Number.isFinite(event.readyAt) && event.readyAt > 0).sort((left, right) => left.readyAt - right.readyAt || left.id.localeCompare(right.id));
 }
-function buildDeliveryReadinessEvents(seed, result, plan = buildDownstreamProcessPlan(seed, result), snapshot) {
-  return datedEvents(seed, result, plan, snapshot);
+function buildDeliveryReadinessEvents(seed, result, plan = buildDownstreamProcessPlan(seed, result), snapshot, filterById) {
+  return datedEvents(seed, result, plan, snapshot, filterById);
 }
 function deliveryReadyQuantityByDate(seed, result, product, serial2) {
   return deliveryReadyQuantityFromEvents(seed, buildDeliveryReadinessEvents(seed, result), product, serial2);
@@ -10476,10 +10489,11 @@ function runScenario(seed, fixedBatches, strategy, optimizationGoal) {
     newlyPlannedByOrder.set(order.id, newlyPlanned);
     assignedMachinesByOrder.set(order.id, unique(assignedMachines));
   }
-  const readinessEvents = seed.productionArea === "cubuk-filtre" && seed.monthlyCustomerDemand && seed.orders.some((order) => inputDateSerial3(order.dueDate)) ? buildDeliveryReadinessEvents(seed, { batches }) : void 0;
+  const orderSupply = seed.orders.length ? buildOrderSupply(seed, batches, reusableHistory) : void 0;
+  const readinessEvents = seed.productionArea === "cubuk-filtre" && seed.monthlyCustomerDemand && seed.orders.some((order) => inputDateSerial3(order.dueDate)) ? buildDeliveryReadinessEvents(seed, { batches }, void 0, void 0, orderSupply?.filter?.byId) : void 0;
   const resultsInSourceOrder = seed.orders.map((order) => {
     const productCode = order.product.toUpperCase();
-    const breakdown = orderProductionBreakdown(seed, batches, order, readinessEvents, seed.productionArea === "cubuk-filtre" ? void 0 : reusableHistory);
+    const breakdown = orderProductionBreakdown(seed, batches, order, readinessEvents, orderSupply);
     const planned2 = breakdown.existingProduction + breakdown.newlyPlanned;
     const assignedMachines = assignedMachinesByOrder.get(order.id) ?? unique(frozen.filter((batch) => batch.product.toUpperCase() === productCode).map((batch) => batch.machineId));
     return {
@@ -10548,22 +10562,31 @@ function productionQuantityByDate(seed, batches, product, serial2, readinessEven
   const planned = batches.filter((batch) => batch.status === "planned" && batch.product.toUpperCase() === code3 && Math.floor(turningDeliveryReadyAt(batch.end)) <= dueDay).reduce((sum, batch) => sum + batch.quantity, 0);
   return openingStock + completed + current + planned;
 }
-function productionQuantityByTurningDate(seed, batches, product, serial2) {
+function productionQuantityByTurningDate(seed, batches, product, serial2, history) {
   const code3 = product.toUpperCase();
   const dueDay = Math.floor(serial2);
   const openingStock = seed.customerDemand ? 0 : Math.max(0, seed.openingStock?.[code3] ?? 0);
-  const completed = usableProductionHistory(seed).filter((entry) => entry.product.toUpperCase() === code3 && Math.floor(entry.completedAt) <= dueDay).reduce((sum, entry) => sum + entry.completedQuantity, 0);
+  const completed = (history ?? usableProductionHistory(seed)).filter((entry) => entry.product.toUpperCase() === code3 && Math.floor(entry.completedAt) <= dueDay).reduce((sum, entry) => sum + entry.completedQuantity, 0);
   const current = seed.machines.filter((machine) => machine.currentJob.product.toUpperCase() === code3 && Math.floor(machine.currentJob.end) <= dueDay).reduce((sum, machine) => sum + machine.currentJob.quantity, 0);
   const planned = batches.filter((batch) => batch.status === "planned" && batch.product.toUpperCase() === code3 && Math.floor(batch.end) <= dueDay).reduce((sum, batch) => sum + batch.quantity, 0);
   return openingStock + completed + current + planned;
 }
-function orderProductionBreakdown(seed, batches, order, readinessEvents, history) {
+function buildOrderSupply(seed, batches, history) {
+  const isFilter = seed.productionArea === "cubuk-filtre";
+  const needsHistory = !isFilter || !seed.monthlyCustomerDemand && seed.orders.some((order) => inputDateSerial3(order.dueDate));
+  return {
+    filter: isFilter ? indexFilterSupply(seed, batches) : void 0,
+    history: history ?? (seed.orders.length && needsHistory ? usableProductionHistory(seed) : void 0)
+  };
+}
+function orderProductionBreakdown(seed, batches, order, readinessEvents, supply = buildOrderSupply(seed, batches)) {
   const code3 = order.product.toUpperCase();
-  const filterRows = seed.productionArea === "cubuk-filtre" ? filterCommittedSupply(seed, batches).filter((row) => row.product.toUpperCase() === code3) : void 0;
-  const existingTotal = filterRows ? filterRows.filter((row) => !row.planned).reduce((sum, row) => sum + row.quantity, 0) : (seed.processStockSettings?.opening ?? []).filter((row) => row.product === code3).reduce((sum, row) => sum + filterSupplyGoodPieces(seed, row.product, row.quantity, row.groupId === "warehouse"), 0) + (seed.customerDemand ? 0 : Math.max(0, seed.openingStock?.[code3] ?? 0)) + (history ?? usableProductionHistory(seed)).filter((entry) => entry.product.toUpperCase() === code3).reduce((sum, entry) => sum + filterHistoryGoodPieces(seed, entry), 0) + seed.machines.filter((machine) => machine.currentJob.product.toUpperCase() === code3).reduce((sum, machine) => sum + filterSupplyGoodPieces(seed, machine.currentJob.product, machine.currentJob.quantity), 0);
-  const plannedTotal = filterRows ? filterRows.filter((row) => row.planned).reduce((sum, row) => sum + row.quantity, 0) : batches.filter((batch) => batch.status === "planned" && batch.product.toUpperCase() === code3).reduce((sum, batch) => sum + filterSupplyGoodPieces(seed, batch.product, batch.quantity), 0);
+  const { filter, history } = supply;
+  const totals = filter?.byProduct.get(code3);
+  const existingTotal = filter ? totals?.existing ?? 0 : (seed.processStockSettings?.opening ?? []).filter((row) => row.product === code3).reduce((sum, row) => sum + filterSupplyGoodPieces(seed, row.product, row.quantity, row.groupId === "warehouse"), 0) + (seed.customerDemand ? 0 : Math.max(0, seed.openingStock?.[code3] ?? 0)) + (history ?? usableProductionHistory(seed)).filter((entry) => entry.product.toUpperCase() === code3).reduce((sum, entry) => sum + filterHistoryGoodPieces(seed, entry), 0) + seed.machines.filter((machine) => machine.currentJob.product.toUpperCase() === code3).reduce((sum, machine) => sum + filterSupplyGoodPieces(seed, machine.currentJob.product, machine.currentJob.quantity), 0);
+  const plannedTotal = filter ? totals?.planned ?? 0 : batches.filter((batch) => batch.status === "planned" && batch.product.toUpperCase() === code3).reduce((sum, batch) => sum + filterSupplyGoodPieces(seed, batch.product, batch.quantity), 0);
   const dueSerial = inputDateSerial3(order.dueDate);
-  const onTimeTotal = dueSerial ? seed.productionArea === "cubuk-filtre" && seed.activePlanRun?.optimizationGoal === "coarse" && !seed.monthlyCustomerDemand ? productionQuantityByTurningDate(seed, batches, order.product, dueSerial) : productionQuantityByDate(seed, batches, order.product, dueSerial, readinessEvents, history) : null;
+  const onTimeTotal = dueSerial ? seed.productionArea === "cubuk-filtre" && seed.activePlanRun?.optimizationGoal === "coarse" && !seed.monthlyCustomerDemand ? productionQuantityByTurningDate(seed, batches, order.product, dueSerial, history) : productionQuantityByDate(seed, batches, order.product, dueSerial, readinessEvents, history) : null;
   const productOrders = seed.orders.filter((item) => item.product.toUpperCase() === code3).sort((a, b) => (a.dueDate || "9999").localeCompare(b.dueDate || "9999") || a.sourceRow - b.sourceRow || a.id.localeCompare(b.id));
   const position = productOrders.findIndex((item) => item.id === order.id);
   const priorDemand = productOrders.slice(0, Math.max(0, position)).reduce((sum, item) => sum + item.quantity, 0);
@@ -10662,11 +10685,11 @@ function scenarioResultFromBatches(seed, batches) {
     const code3 = batch.product.toUpperCase();
     machinesByProduct.set(code3, unique([...machinesByProduct.get(code3) ?? [], batch.machineId]));
   }
-  const readinessEvents = seed.productionArea === "cubuk-filtre" && seed.monthlyCustomerDemand && seed.orders.some((order) => inputDateSerial3(order.dueDate)) ? buildDeliveryReadinessEvents(seed, { batches }) : void 0;
-  const history = seed.productionArea !== "cubuk-filtre" && seed.orders.length ? usableProductionHistory(seed) : void 0;
+  const orderSupply = seed.orders.length ? buildOrderSupply(seed, batches) : void 0;
+  const readinessEvents = seed.productionArea === "cubuk-filtre" && seed.monthlyCustomerDemand && seed.orders.some((order) => inputDateSerial3(order.dueDate)) ? buildDeliveryReadinessEvents(seed, { batches }, void 0, void 0, orderSupply?.filter?.byId) : void 0;
   const orders = seed.orders.map((order) => {
     const code3 = order.product.toUpperCase();
-    const breakdown = orderProductionBreakdown(seed, batches, order, readinessEvents, history);
+    const breakdown = orderProductionBreakdown(seed, batches, order, readinessEvents, orderSupply);
     const planned2 = breakdown.existingProduction + breakdown.newlyPlanned;
     return { ...order, planned: planned2, difference: planned2 - order.quantity, ...breakdown, assignedMachines: machinesByProduct.get(code3) ?? order.savedMachines };
   });
