@@ -11159,7 +11159,8 @@ function rebalanceLinkedQueues(seed, result, draft, portions, targetMachineId, p
     if (readyGroupId) {
       const members = plannedByGroup.get(readyGroupId);
       const isFlexTarget = Boolean(flexGroupId && readyGroupId === flexGroupId);
-      const allowFlexSubset = joiningL05 || isFlexTarget;
+      const isFlexSibling309 = mode === "flex-309" && !isFlexTarget && members.length === 3 && ["L-03", "L-04", "L-05"].every((id) => members.some((b) => b.machineId === id)) && !members.some((b) => b.product !== FILTER_309 || b.locked || b.manuallyPlaced || b.routeCommitted || b.interruptionId || hasRecordedTurningProduction(seed, b) || hasReservation(b));
+      const allowFlexSubset = joiningL05 || isFlexTarget || isFlexSibling309;
       const totalQuantity = isFlexTarget ? members[0].sharedCharge.quantity : members.reduce((sum, batch) => sum + batch.quantity, 0);
       const free = states.get("L-05");
       let joining;
@@ -11188,7 +11189,7 @@ function rebalanceLinkedQueues(seed, result, draft, portions, targetMachineId, p
         );
         const setupHours = checked.setupHours ?? 0;
         const hoursPerPiece = machineRunHours(seed, state.machine, portion.product, 1);
-        const solo = addMachineCapacityHours(seed, state.machine, draftRecalculation || isFlexTarget ? checked.start : state.previousEnd, setupHours + totalQuantity * hoursPerPiece);
+        const solo = addMachineCapacityHours(seed, state.machine, draftRecalculation || isFlexTarget || isFlexSibling309 ? checked.start : state.previousEnd, setupHours + totalQuantity * hoursPerPiece);
         return { portion, state, setupHours, hoursPerPiece, start: solo.start, soloEnd: solo.end };
       });
       const searchEnd = Math.max(
@@ -11204,7 +11205,7 @@ function rebalanceLinkedQueues(seed, result, draft, portions, targetMachineId, p
           capacity: (until) => Math.max(0, machineCapacityHoursBetween(seed, entry.state.machine, entry.start, until - entry.state.machine.finishOffset) - entry.setupHours) / entry.hoursPerPiece,
           timing: (quantity) => addMachineCapacityHours(seed, entry.state.machine, entry.start, entry.setupHours + quantity * entry.hoursPerPiece)
         })),
-        { mode: "balanced", step: isFlexTarget ? 1e3 : joiningL05 ? 1 : 1e3, maxFinishSpreadHours: 3, allowSubset: allowFlexSubset }
+        { mode: "balanced", step: isFlexTarget || isFlexSibling309 ? 1e3 : joiningL05 ? 1 : 1e3, maxFinishSpreadHours: 3, allowSubset: allowFlexSubset }
       );
       const fitsPlanEnd = (items) => Boolean(items?.every((a) => a.end < Math.floor(a.resource.state.machine.planEnd) + 1));
       const spreadWithinLimit = (items) => Boolean(items?.length && Math.max(...items.map((a) => a.end)) - Math.min(...items.map((a) => a.end)) <= 3 / 24 + 1e-8);
@@ -11214,7 +11215,7 @@ function rebalanceLinkedQueues(seed, result, draft, portions, targetMachineId, p
         additions.push(joining);
         nextSequence++;
       }
-      const flexOverflowL05 = isFlexTarget && entries.length === 3 && allocation?.length === 3 && !fitsPlanEnd(allocation) && entries.filter((e) => e.state.machine.id !== "L-05").every((e) => e.start < Math.floor(e.state.machine.planEnd) + 1);
+      const flexOverflowL05 = (isFlexTarget || isFlexSibling309) && entries.length === 3 && allocation?.length === 3 && !fitsPlanEnd(allocation) && entries.filter((e) => e.state.machine.id !== "L-05").every((e) => e.start < Math.floor(e.state.machine.planEnd) + 1);
       if (allowFlexSubset && allocation && (allocation.length < entries.length || flexOverflowL05 || draftRecalculation && members.length === 2 && !canJoin)) {
         const delayed = entries.find((e) => e.state.machine.id === "L-05");
         const isSyntheticNewL05 = Boolean(delayed && !result.batches.some((b) => b.id === delayed.portion.id));
@@ -11231,11 +11232,11 @@ function rebalanceLinkedQueues(seed, result, draft, portions, targetMachineId, p
           { mode: "balanced", step: 1e3, maxFinishSpreadHours: 3, allowSubset: false }
         ) : allocation;
         const canRetireDelayed = Boolean(
-          !joining && entries.length === 3 && delayed && ["L-03", "L-04"].every((id) => pairAllocation?.some((a) => a.resource.state.machine.id === id)) && spreadWithinLimit(pairAllocation) && members.every((b) => b.workOrder === delayed.portion.workOrder && b.sharedCharge?.quantity === totalQuantity && !b.interruptionId && !hasReservation(b)) && (isFlexTarget ? isSyntheticNewL05 || !delayed.state.queue.slice(delayed.state.cursor + 1).some((b) => b.locked || b.interruptionId || hasRecordedTurningProduction(seed, b)) : draftRecalculation ? canShiftQueue(delayed.state.queue, delayed.state.cursor + 1) : scheduledById.has(portions[0].id))
+          !joining && entries.length === 3 && delayed && ["L-03", "L-04"].every((id) => pairAllocation?.some((a) => a.resource.state.machine.id === id)) && spreadWithinLimit(pairAllocation) && members.every((b) => b.workOrder === delayed.portion.workOrder && b.sharedCharge?.quantity === totalQuantity && !b.interruptionId && !hasReservation(b)) && (isFlexTarget || isFlexSibling309 ? isSyntheticNewL05 || !delayed.state.queue.slice(delayed.state.cursor + 1).some((b) => b.locked || b.interruptionId || hasRecordedTurningProduction(seed, b)) : draftRecalculation ? canShiftQueue(delayed.state.queue, delayed.state.cursor + 1) : scheduledById.has(portions[0].id))
         );
         if (canRetireDelayed && delayed && pairAllocation) {
           retired.add(delayed.portion.id);
-          if (isFlexTarget) {
+          if (isFlexTarget || isFlexSibling309) {
             delayed.state.queue.splice(delayed.state.cursor, 1);
           } else {
             delayed.state.cursor++;
