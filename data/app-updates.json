@@ -1,5 +1,15 @@
 [
   {
+    "id": "2026-12-29-ortak-sarj",
+    "title": "Çubuk Filtre’de ortak şarjlar",
+    "created_at": "2026-12-29T12:05:52Z",
+    "bullets": [
+      "309 payları yeniden hesaplanırken ve Torna kuyruğunda elle taşındığında L-05’in boşluk durumuna göre iki veya üç tezgâh arasında üç saatlik bitiş kuralıyla dengelenir. Bir payı çıkarmayı seçtiğinizde tüm şarjın adedini ve tezgâhlarını onaylayın.",
+      "Torna sonrası tüm Çubuk Filtre proseslerinde aynı istasyondaki bitişik ortak şarj payları tek blokta birleşir, birlikte taşınır ve sürüklerken yalnız tek yerleşim çizgisi görünür.",
+      "Raporlar → Çevrim süreleri ekranında tek tezgâh geçmişi açıldığında üçüncü sütun İlk okuma adını alır ve ilk satır Başlangıç kaydı olarak ayrılır."
+    ]
+  },
+  {
     "id": "2026-12-29-haftalik-teslimat",
     "title": "Hafta sonu açığı ve sipariş düzenleme",
     "created_at": "2026-12-29T11:13:27Z",

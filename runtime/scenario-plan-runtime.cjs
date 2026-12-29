@@ -5761,16 +5761,56 @@ function scheduleStage(seed, master, process2, sources, operationsByKey, warning
     }
   }
   const pending = [...candidates];
+  const lastOpByResource = /* @__PURE__ */ new Map();
   let consecutiveProduct;
   while (pending.length) {
     let index = 0;
+    let continuationResource;
     const first = pending[0];
-    if (seed.productionArea === "cubuk-filtre" && process2 === "gtm" && !first.currentJob && !first.override) {
+    if (seed.productionArea === "cubuk-filtre" && !first.currentJob && !first.override) {
+      const earliestTail = (cand) => {
+        let best = Infinity;
+        for (const id of usableResources(cand.source, cand.parameter)) {
+          const tail = Math.max(queueByResource.get(id)?.tail ?? cand.scheduleReadyAt, processResource(master, id)?.availableStart ?? 0);
+          if (tail < best) best = tail;
+        }
+        return best;
+      };
       const freeAt = Math.min(...usableResources(first.source, first.parameter).map((id) => Math.max(first.scheduleReadyAt, queueByResource.get(id)?.tail ?? first.scheduleReadyAt, processResource(master, id)?.availableStart ?? 0)));
-      const activeKeys = new Set(scheduled.filter((operation2) => operation2.start <= freeAt && operation2.end > freeAt).map((operation2) => `${operation2.product}:${operation2.sharedCharge?.id ?? (operation2.workOrder.trim() || operation2.batchId)}`));
-      if (activeKeys.has(sourceChargeKey(first.source))) {
+      const activeKeys = process2 === "gtm" ? new Set(scheduled.filter((operation2) => operation2.start <= freeAt && operation2.end > freeAt).map((operation2) => `${operation2.product}:${operation2.sharedCharge?.id ?? (operation2.workOrder.trim() || operation2.batchId)}`)) : /* @__PURE__ */ new Set();
+      let avoidActiveGtm = false;
+      if (process2 === "gtm" && activeKeys.has(sourceChargeKey(first.source))) {
         const different = pending.findIndex((item2) => !item2.currentJob && !item2.override && item2.scheduleReadyAt <= freeAt && !activeKeys.has(sourceChargeKey(item2.source)) && usableResources(item2.source, item2.parameter).some((id) => Math.max(queueByResource.get(id)?.tail ?? item2.scheduleReadyAt, processResource(master, id)?.availableStart ?? 0) <= freeAt));
-        if (different >= 0) index = different;
+        if (different >= 0) {
+          index = different;
+          avoidActiveGtm = true;
+        }
+      }
+      if (!consecutiveProduct) {
+        const sibIdx = pending.findIndex((item2) => {
+          if (item2.currentJob || item2.override || item2.scheduleReadyAt > freeAt + 1e-8) return false;
+          const sharedId = sourceSharedCharge(item2.source)?.id;
+          const wo = item2.source.workOrder.trim();
+          if (!sharedId || !wo) return false;
+          if (process2 === "gtm" && activeKeys.has(sourceChargeKey(item2.source))) return false;
+          const matchResource = usableResources(item2.source, item2.parameter).find((id) => {
+            const prevOp = lastOpByResource.get(id);
+            if (!prevOp || prevOp.actual || prevOp.current || prevOp.parallelPortion) return false;
+            if (prevOp.sharedCharge?.id !== sharedId || prevOp.workOrder.trim() !== wo) return false;
+            const avail = Math.max(prevOp.end, processResource(master, id)?.availableStart ?? 0);
+            return avail <= freeAt + 1e-8 && item2.scheduleReadyAt <= prevOp.end + 1e-8 && earliestTail(item2) <= freeAt + 1e-8;
+          });
+          if (matchResource) {
+            continuationResource = matchResource;
+            return true;
+          }
+          return false;
+        });
+        if (sibIdx >= 0 && (!avoidActiveGtm || !activeKeys.has(sourceChargeKey(pending[sibIdx].source)))) {
+          index = sibIdx;
+        } else {
+          continuationResource = void 0;
+        }
       }
     }
     if (isPistonDownstream && !first.currentJob && !first.override) {
@@ -5879,7 +5919,7 @@ function scheduleStage(seed, master, process2, sources, operationsByKey, warning
     const singleProductKey = source.product.trim().toUpperCase();
     const pinnedProductResource = singleMachine && !currentJob && !override ? singleMachineResources.get(singleProductKey) : void 0;
     const baseResourceCandidates = currentJob ? [currentJob.resourceId] : (override && !override.parallelAllocations ? activeResources.filter((id) => id === override.resourceId) : activeResources).filter((id) => (!sameFormResource || id === sameFormResource) && (!consolidatedResource || id === consolidatedResource));
-    const preferredCandidates = pinnedProductResource && !sameFormResource && baseResourceCandidates.includes(pinnedProductResource) ? [pinnedProductResource] : baseResourceCandidates;
+    const preferredCandidates = pinnedProductResource && !sameFormResource && baseResourceCandidates.includes(pinnedProductResource) ? [pinnedProductResource] : continuationResource && !sameFormResource && baseResourceCandidates.includes(continuationResource) ? [continuationResource] : baseResourceCandidates;
     const evaluateCandidates = (candidateIds) => candidateIds.flatMap((resourceId, priority) => {
       const resource = processResource(master, resourceId);
       const unitsPerShift = parameter.unitsPerShift[resourceId];
@@ -6135,6 +6175,7 @@ function scheduleStage(seed, master, process2, sources, operationsByKey, warning
       }));
       for (const portion of portions) {
         scheduled.push(portion);
+        lastOpByResource.set(portion.resourceId, portion);
         queueByResource.set(portion.resourceId, { tail: portion.end, ...nextSetup });
       }
       operationsByKey.set(`${source.id}:${process2}`, {
@@ -6173,7 +6214,10 @@ function scheduleStage(seed, master, process2, sources, operationsByKey, warning
         });
         cursor = chunkTimeline.end;
       }
-      for (const portion of splitOps) scheduled.push(portion);
+      for (const portion of splitOps) {
+        scheduled.push(portion);
+        lastOpByResource.set(portion.resourceId, portion);
+      }
       if (process2 === "form-grinding" && !formResources.has(sourceChargeKey(source))) formResources.set(sourceChargeKey(source), chosen.resource.id);
       if (singleMachine && !singleMachineResources.has(singleProductKey)) singleMachineResources.set(singleProductKey, chosen.resource.id);
       const lastPortion = splitOps[splitOps.length - 1];
@@ -6182,6 +6226,7 @@ function scheduleStage(seed, master, process2, sources, operationsByKey, warning
       continue;
     }
     scheduled.push(operation);
+    lastOpByResource.set(operation.resourceId, operation);
     if (process2 === "form-grinding" && seed.productionArea === "cubuk-filtre" && !formResources.has(sourceChargeKey(source))) formResources.set(sourceChargeKey(source), operation.resourceId);
     if (singleMachine && !singleMachineResources.has(singleProductKey)) singleMachineResources.set(singleProductKey, operation.resourceId);
     if (override?.routeMode === "keep" && !currentJob && (Math.abs(operation.start - (override.preservedStart ?? override.requestedStart)) > 1e-8 || Math.abs(operation.end - (override.preservedEnd ?? operation.end)) > 1e-8)) warnings.push({ code: "placement-conflict", product: source.product, batchId: source.id, message: `${source.workOrder || source.product} \xB7 ${processLabelForError(process2)} mevcut yerle\u015Fimi de\u011Fi\u015Fen girdilerle korunam\u0131yor. \xDCretim ak\u0131\u015F\u0131n\u0131 d\xFCzenle ile yeniden inceleyin.` });

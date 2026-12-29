@@ -686,6 +686,21 @@ function hasProtectedProductionRemainder(seed, chargeId, interruptionId) {
   if (records.some((item) => isProtectedProductionRemainder(item) && (Boolean(chargeId && item.chargeId === chargeId) || item.id === interruptionId))) return true;
   return Boolean(interruptionId && !records.some((item) => item.id === interruptionId));
 }
+function hasRecordedTurningProduction(seed, batch) {
+  if (batch.sharedCharge && (seed.machines.some((machine) => machine.currentJob.quantity > 0 && machine.currentJob.sharedCharge?.id === batch.sharedCharge.id) || (seed.wipLots ?? []).some((lot) => lot.sharedCharge?.id === batch.sharedCharge.id) || (seed.productionHistory ?? []).some((entry) => entry.inventoryStatus !== "voided" && entry.completedQuantity > 0 && entry.sharedCharge?.id === batch.sharedCharge.id))) return true;
+  const key = (value) => (value ?? "").trim().toUpperCase();
+  const sameWork = (record) => Boolean(key(batch.workOrder)) && key(record.workOrder) === key(batch.workOrder) && key(record.product) === key(batch.product);
+  const events = (seed.productionInterruptions ?? []).filter((item) => item.chargeId === batch.id || item.id === batch.interruptionId || !item.chargeId && sameWork(item));
+  const eventIds = new Set(events.map((item) => item.id));
+  const linkedEvent = (ids) => ids?.some((id) => eventIds.has(id)) ?? false;
+  if (events.some((item) => item.producedQuantity !== 0)) return true;
+  if (batch.interruptionId && !events.some((item) => item.id === batch.interruptionId)) return true;
+  if (events.some((item) => item.id === batch.interruptionId && item.chargeId !== batch.id)) return true;
+  if (seed.machines.some((machine) => machine.currentJob.quantity > 0 && (machine.currentJob.batchId === batch.id || !machine.currentJob.batchId && sameWork(machine.currentJob)))) return true;
+  if ((seed.productionHistory ?? []).some((item) => item.inventoryStatus !== "voided" && item.completedQuantity !== 0 && (item.sourceBatchId === batch.id || (!item.sourceBatchId || item.sourceBatchId === item.id) && sameWork(item) || linkedEvent(item.interruptionIds)))) return true;
+  if ((seed.wipLots ?? []).some((item) => item.sourceBatchId === batch.id || (!item.sourceBatchId || item.sourceBatchId === item.sourceHistoryEntryId) && sameWork(item) || linkedEvent(item.interruptionIds))) return true;
+  return (seed.processCurrentJobs ?? []).some((item) => item.batchId === batch.id || !item.batchId && sameWork(item));
+}
 function protectedInterruptedBatches(seed, batches = []) {
   const latest = /* @__PURE__ */ new Map();
   for (const item of seed.productionInterruptions ?? []) if (item.process === "turning" && isProtectedProductionRemainder(item) && !item.completedAt && item.turningBatch) latest.set(item.chargeId, item);
@@ -1923,16 +1938,56 @@ function scheduleStage(seed, master, process2, sources, operationsByKey, warning
     }
   }
   const pending = [...candidates];
+  const lastOpByResource = /* @__PURE__ */ new Map();
   let consecutiveProduct;
   while (pending.length) {
     let index = 0;
+    let continuationResource;
     const first = pending[0];
-    if (seed.productionArea === "cubuk-filtre" && process2 === "gtm" && !first.currentJob && !first.override) {
+    if (seed.productionArea === "cubuk-filtre" && !first.currentJob && !first.override) {
+      const earliestTail = (cand) => {
+        let best = Infinity;
+        for (const id of usableResources(cand.source, cand.parameter)) {
+          const tail = Math.max(queueByResource.get(id)?.tail ?? cand.scheduleReadyAt, processResource(master, id)?.availableStart ?? 0);
+          if (tail < best) best = tail;
+        }
+        return best;
+      };
       const freeAt = Math.min(...usableResources(first.source, first.parameter).map((id) => Math.max(first.scheduleReadyAt, queueByResource.get(id)?.tail ?? first.scheduleReadyAt, processResource(master, id)?.availableStart ?? 0)));
-      const activeKeys = new Set(scheduled.filter((operation2) => operation2.start <= freeAt && operation2.end > freeAt).map((operation2) => `${operation2.product}:${operation2.sharedCharge?.id ?? (operation2.workOrder.trim() || operation2.batchId)}`));
-      if (activeKeys.has(sourceChargeKey(first.source))) {
+      const activeKeys = process2 === "gtm" ? new Set(scheduled.filter((operation2) => operation2.start <= freeAt && operation2.end > freeAt).map((operation2) => `${operation2.product}:${operation2.sharedCharge?.id ?? (operation2.workOrder.trim() || operation2.batchId)}`)) : /* @__PURE__ */ new Set();
+      let avoidActiveGtm = false;
+      if (process2 === "gtm" && activeKeys.has(sourceChargeKey(first.source))) {
         const different = pending.findIndex((item2) => !item2.currentJob && !item2.override && item2.scheduleReadyAt <= freeAt && !activeKeys.has(sourceChargeKey(item2.source)) && usableResources(item2.source, item2.parameter).some((id) => Math.max(queueByResource.get(id)?.tail ?? item2.scheduleReadyAt, processResource(master, id)?.availableStart ?? 0) <= freeAt));
-        if (different >= 0) index = different;
+        if (different >= 0) {
+          index = different;
+          avoidActiveGtm = true;
+        }
+      }
+      if (!consecutiveProduct) {
+        const sibIdx = pending.findIndex((item2) => {
+          if (item2.currentJob || item2.override || item2.scheduleReadyAt > freeAt + 1e-8) return false;
+          const sharedId = sourceSharedCharge(item2.source)?.id;
+          const wo = item2.source.workOrder.trim();
+          if (!sharedId || !wo) return false;
+          if (process2 === "gtm" && activeKeys.has(sourceChargeKey(item2.source))) return false;
+          const matchResource = usableResources(item2.source, item2.parameter).find((id) => {
+            const prevOp = lastOpByResource.get(id);
+            if (!prevOp || prevOp.actual || prevOp.current || prevOp.parallelPortion) return false;
+            if (prevOp.sharedCharge?.id !== sharedId || prevOp.workOrder.trim() !== wo) return false;
+            const avail = Math.max(prevOp.end, processResource(master, id)?.availableStart ?? 0);
+            return avail <= freeAt + 1e-8 && item2.scheduleReadyAt <= prevOp.end + 1e-8 && earliestTail(item2) <= freeAt + 1e-8;
+          });
+          if (matchResource) {
+            continuationResource = matchResource;
+            return true;
+          }
+          return false;
+        });
+        if (sibIdx >= 0 && (!avoidActiveGtm || !activeKeys.has(sourceChargeKey(pending[sibIdx].source)))) {
+          index = sibIdx;
+        } else {
+          continuationResource = void 0;
+        }
       }
     }
     if (isPistonDownstream && !first.currentJob && !first.override) {
@@ -2041,7 +2096,7 @@ function scheduleStage(seed, master, process2, sources, operationsByKey, warning
     const singleProductKey = source.product.trim().toUpperCase();
     const pinnedProductResource = singleMachine && !currentJob && !override ? singleMachineResources.get(singleProductKey) : void 0;
     const baseResourceCandidates = currentJob ? [currentJob.resourceId] : (override && !override.parallelAllocations ? activeResources.filter((id) => id === override.resourceId) : activeResources).filter((id) => (!sameFormResource || id === sameFormResource) && (!consolidatedResource || id === consolidatedResource));
-    const preferredCandidates = pinnedProductResource && !sameFormResource && baseResourceCandidates.includes(pinnedProductResource) ? [pinnedProductResource] : baseResourceCandidates;
+    const preferredCandidates = pinnedProductResource && !sameFormResource && baseResourceCandidates.includes(pinnedProductResource) ? [pinnedProductResource] : continuationResource && !sameFormResource && baseResourceCandidates.includes(continuationResource) ? [continuationResource] : baseResourceCandidates;
     const evaluateCandidates = (candidateIds) => candidateIds.flatMap((resourceId, priority) => {
       const resource = processResource(master, resourceId);
       const unitsPerShift = parameter.unitsPerShift[resourceId];
@@ -2297,6 +2352,7 @@ function scheduleStage(seed, master, process2, sources, operationsByKey, warning
       }));
       for (const portion of portions) {
         scheduled.push(portion);
+        lastOpByResource.set(portion.resourceId, portion);
         queueByResource.set(portion.resourceId, { tail: portion.end, ...nextSetup });
       }
       operationsByKey.set(`${source.id}:${process2}`, {
@@ -2335,7 +2391,10 @@ function scheduleStage(seed, master, process2, sources, operationsByKey, warning
         });
         cursor = chunkTimeline.end;
       }
-      for (const portion of splitOps) scheduled.push(portion);
+      for (const portion of splitOps) {
+        scheduled.push(portion);
+        lastOpByResource.set(portion.resourceId, portion);
+      }
       if (process2 === "form-grinding" && !formResources.has(sourceChargeKey(source))) formResources.set(sourceChargeKey(source), chosen.resource.id);
       if (singleMachine && !singleMachineResources.has(singleProductKey)) singleMachineResources.set(singleProductKey, chosen.resource.id);
       const lastPortion = splitOps[splitOps.length - 1];
@@ -2344,6 +2403,7 @@ function scheduleStage(seed, master, process2, sources, operationsByKey, warning
       continue;
     }
     scheduled.push(operation);
+    lastOpByResource.set(operation.resourceId, operation);
     if (process2 === "form-grinding" && seed.productionArea === "cubuk-filtre" && !formResources.has(sourceChargeKey(source))) formResources.set(sourceChargeKey(source), operation.resourceId);
     if (singleMachine && !singleMachineResources.has(singleProductKey)) singleMachineResources.set(singleProductKey, operation.resourceId);
     if (override?.routeMode === "keep" && !currentJob && (Math.abs(operation.start - (override.preservedStart ?? override.requestedStart)) > 1e-8 || Math.abs(operation.end - (override.preservedEnd ?? operation.end)) > 1e-8)) warnings.push({ code: "placement-conflict", product: source.product, batchId: source.id, message: `${source.workOrder || source.product} \xB7 ${processLabelForError(process2)} mevcut yerle\u015Fimi de\u011Fi\u015Fen girdilerle korunam\u0131yor. \xDCretim ak\u0131\u015F\u0131n\u0131 d\xFCzenle ile yeniden inceleyin.` });
@@ -3279,6 +3339,7 @@ function currentJobRouteIdentity(machine) {
   const job = machine.currentJob;
   return JSON.stringify(job.batchId ? [machine.id, job.batchId, job.product] : [machine.id, job.product, job.workOrder, job.start, job.originalQuantity ?? job.quantity]);
 }
+var FILTER_309 = "F.00V.P01.309";
 function inputDateSerial2(value) {
   return value ? (Date.parse(`${value}T00:00:00Z`) - Date.UTC(1899, 11, 30)) / 864e5 : 0;
 }
@@ -3394,6 +3455,82 @@ function assertOperationalMachineIdentity(seed, result, machineId) {
 function recalculateManualScenario(seed, sourceBatches, options = { allowPlanEndOverflow: true }) {
   return scenarioResultFromBatches(seed, recalculateManualBatches(seed, sourceBatches, options));
 }
+function alignFilterFinishes(seed, rows, allowOverflow) {
+  if (seed.productionArea !== "cubuk-filtre" || seed.machines.length < 2) return;
+  const groups = /* @__PURE__ */ new Map();
+  const queues = new Map(seed.machines.map((m) => [m.id, { machine: m, rows: [], cursor: 0, end: 0 }]));
+  for (const row of rows) {
+    if (row.status !== "planned") continue;
+    queues.get(row.machineId)?.rows.push(row);
+    if (row.product !== FILTER_309 || !row.sharedCharge?.id) continue;
+    const key = row.sharedCharge.id;
+    groups.set(key, [...groups.get(key) ?? [], row]);
+  }
+  const spread = (items) => Math.max(...items.map((b) => b.end)) - Math.min(...items.map((b) => b.end));
+  for (const [id, group] of groups) {
+    if (group.length < 2 || group.some((b) => b.locked || hasRecordedTurningProduction(seed, b) || hasProtectedProductionRemainder(seed, b.id, b.interruptionId))) groups.delete(id);
+  }
+  if (![...groups.values()].some((g) => spread(g) > 3 / 24 + 1e-8)) return;
+  for (const q of queues.values()) q.rows.sort((a, b) => a.planColumn - b.planColumn);
+  const delay = (row, start, target) => {
+    const { machine } = queues.get(row.machineId);
+    const hours = (row.setupHours ?? 0) + (row.runHours ?? machineRunHours(seed, machine, row.product, row.quantity));
+    const at = (value) => addMachineCapacityHours(seed, machine, value, hours);
+    let next = at(start);
+    if (target !== void 0 && next.end < target) {
+      let low = start, high = target;
+      let after = at(high);
+      for (let i = 0; i < 40 && high - low > 1e-9; i++) {
+        const mid = (high + low) / 2;
+        const candidate = at(mid);
+        if (candidate.end <= target) {
+          low = mid;
+          next = candidate;
+        } else {
+          high = mid;
+          after = candidate;
+        }
+      }
+      if (target - next.end > 3 / 24 + 1e-8) next = after;
+    }
+    if (row.locked || hasRecordedTurningProduction(seed, row) || hasProtectedProductionRemainder(seed, row.id, row.interruptionId))
+      throw new Error(`${row.machineId} \xB7 ${row.product} i\xE7in korunan \xFCretimin zaman\u0131 de\u011Fi\u015Ftirilemez.`);
+    if (!allowOverflow && next.end >= Math.floor(machine.planEnd) + 1)
+      throw new Error(`${row.machineId} \xB7 ${row.product} ortak biti\u015Fi plan penceresini a\u015F\u0131yor.`);
+    row.start = next.start;
+    row.end = next.end;
+    if (target !== void 0) row.linkedStart = next.start;
+  };
+  let remaining = [...queues.values()].reduce((n, q) => n + q.rows.length, 0);
+  while (remaining) {
+    const before = remaining;
+    for (const q of queues.values()) {
+      const head = q.rows[q.cursor];
+      if (!head) continue;
+      const group = groups.get(head.sharedCharge?.id ?? "") ?? [head];
+      if (!group.every((b) => {
+        const queue = queues.get(b.machineId);
+        return queue && queue.rows[queue.cursor] === b;
+      })) continue;
+      for (const b of group) {
+        const end = queues.get(b.machineId).end;
+        if (end > b.start + 1e-8) delay(b, end);
+      }
+      for (let attempt = 0; spread(group) > 3 / 24 + 1e-8; attempt++) {
+        if (attempt >= 32) throw new Error("309 i\xE7in \xFC\xE7 saat i\xE7inde ortak biti\u015F bulunamad\u0131. Tezgah takvimlerini kontrol edin.");
+        const latest = Math.max(...group.map((b) => b.end));
+        for (const b of group) if (b.end < latest) delay(b, b.start, latest);
+      }
+      for (const b of group) {
+        const queue = queues.get(b.machineId);
+        queue.end = b.end;
+        queue.cursor++;
+        remaining--;
+      }
+    }
+    if (remaining === before) throw new Error("309 ortak \u015Farjlar\u0131n\u0131n tezgah s\u0131ralar\u0131 \xE7ak\u0131\u015F\u0131yor. Kuyruklar\u0131 kontrol edin.");
+  }
+}
 function recalculateManualBatches(seed, sourceBatches, options = { allowPlanEndOverflow: true }) {
   sourceBatches = reconcileTurningQueue(seed, sourceBatches);
   const products = new Map(seed.products.map((product) => [product.product.toUpperCase(), product]));
@@ -3466,6 +3603,7 @@ function recalculateManualBatches(seed, sourceBatches, options = { allowPlanEndO
       previousDiameter = product.diameter;
     }
   }
+  if (!options.deferAlignment) alignFilterFinishes(seed, recalculated, Boolean(options.allowPlanEndOverflow));
   return [...recalculated, ...unplanned].sort((a, b) => a.sequence - b.sequence);
 }
 function rollForwardUnfinishedProduction(seed, asOf = inputDateSerial2(factoryDateInput()), options = {}) {
