@@ -6448,7 +6448,133 @@ function scheduleStage(seed, master, process2, sources, operationsByKey, warning
   const pending = [...candidates];
   const lastOpByResource = /* @__PURE__ */ new Map();
   let consecutiveProduct;
+  let ranOrderedParallel = false;
   while (pending.length) {
+    if (!ranOrderedParallel && !pending[0].currentJob && isFilterParallelProcess(seed, process2) && pending.some((cand) => !cand.currentJob && cand.override?.parallelAllocations?.some((part) => part.queueOrder !== void 0))) {
+      ranOrderedParallel = true;
+      const orderedParallel = [];
+      for (let i = pending.length - 1; i >= 0; i -= 1) {
+        const cand = pending[i];
+        if (!cand.currentJob && cand.override?.parallelAllocations?.some((part) => part.queueOrder !== void 0)) {
+          orderedParallel.push(pending.splice(i, 1)[0]);
+        }
+      }
+      orderedParallel.reverse();
+      const shiftHours = getSetupSettings(seed).shiftHours;
+      const partsByResource = /* @__PURE__ */ new Map();
+      const placedByCandidate = /* @__PURE__ */ new Map();
+      const failedCandidates = /* @__PURE__ */ new Set();
+      for (const cand of orderedParallel) {
+        const parts = cand.override.parallelAllocations;
+        if (!parts.length || new Set(parts.map((part) => part.id)).size !== parts.length) {
+          failedCandidates.add(cand);
+          continue;
+        }
+        for (const part of parts) {
+          if (!Number.isSafeInteger(part.quantity) || part.quantity <= 0 || !Number.isFinite(part.requestedStart)) {
+            failedCandidates.add(cand);
+            continue;
+          }
+          partsByResource.set(part.resourceId, [...partsByResource.get(part.resourceId) ?? [], { cand, part }]);
+        }
+      }
+      for (const [resourceId, entries] of partsByResource) {
+        const resource = processResource(master, resourceId);
+        entries.sort(
+          (left, right) => (left.part.queueOrder ?? Number.MAX_SAFE_INTEGER) - (right.part.queueOrder ?? Number.MAX_SAFE_INTEGER) || left.part.requestedStart - right.part.requestedStart || left.part.id.localeCompare(right.part.id)
+        );
+        for (const { cand, part } of entries) {
+          if (failedCandidates.has(cand)) continue;
+          const { source: source2, parameter: parameter2, predecessor: predecessor2, readyAt: readyAt2, scheduleReadyAt: scheduleReadyAt2, override: override2, effectiveWaitWorkdays: effectiveWaitWorkdays2, waitRuleLabel: waitRuleLabel2 } = cand;
+          const activeResources2 = activeProcessResourceIds(parameter2);
+          const unitsPerShift = parameter2.unitsPerShift[resourceId];
+          if (!resource || resource.process !== process2 || !resource.active || resource.defaultShifts <= 0 || !resourceSupportsProcessProduct(resource, source2.masterProduct) || !activeResources2.includes(resourceId) || !Number.isFinite(unitsPerShift) || unitsPerShift <= 0 || seed.productionArea === "cubuk-filtre" && !Number.isFinite(parameter2.setupMinutesByResource?.[resourceId])) {
+            failedCandidates.add(cand);
+            continue;
+          }
+          const nextSetup2 = { product: source2.product, family: source2.masterProduct.family, setupKey: parameter2.setupKey };
+          const queue = queueByResource.get(resourceId);
+          const setup = parameter2.setupMinutesByResource ? { hours: ((queue?.product === source2.product ? 0 : parameter2.setupMinutesByResource[resourceId]) + (parameter2.handlingMinutes ?? 0)) / 60, label: "Operasyon rotas\u0131 haz\u0131rl\u0131\u011F\u0131" } : calculateDownstreamSetup(process2, queue, nextSetup2, seed.productionArea === "cubuk-filtre" ? void 0 : seed.flowSettings);
+          if (!Number.isFinite(setup.hours)) {
+            failedCandidates.add(cand);
+            continue;
+          }
+          const predecessorAnchor = process2 === "filter-visual" ? scheduleReadyAt2 : predecessor2?.end ?? scheduleReadyAt2;
+          const partFloor = override2?.routeMode === "priority" || override2?.routeMode === "automatic" ? scheduleReadyAt2 : part.requestedStart;
+          const start = Math.max(scheduleReadyAt2, predecessorAnchor, partFloor, queue?.tail ?? scheduleReadyAt2, resource.availableStart ?? 0);
+          const runHours = part.quantity / unitsPerShift * shiftHours;
+          const calendar = processCalendarSeed(seed, resourceId);
+          const machine = { id: resourceId, shiftFactor: resource.defaultShifts, finishOffset: 0 };
+          let timing = addMachineCapacityHours(calendar, machine, start, setup.hours + runHours);
+          if (process2 === "filter-visual" && predecessor2 && timing.end < predecessor2.end - 1e-8) {
+            const shiftedStart = Math.max(start, predecessor2.end - (timing.end - timing.start));
+            timing = addMachineCapacityHours(calendar, machine, shiftedStart, setup.hours + runHours);
+          }
+          if (resource.planEnd && timing.end > Math.floor(resource.planEnd) + 1 + 1e-8) {
+            failedCandidates.add(cand);
+            continue;
+          }
+          if (override2?.routeMode === "keep" && (Math.abs(timing.start - part.requestedStart) > 1e-6 || part.preservedEnd !== void 0 && Math.abs(timing.end - part.preservedEnd) > 1e-6)) {
+            failedCandidates.add(cand);
+            continue;
+          }
+          const sharedCharge = sourceSharedCharge(source2) ?? { id: source2.id, quantity: source2.quantity };
+          const portion = {
+            sharedCharge,
+            parallelPortion: true,
+            id: part.id,
+            batchId: source2.id,
+            product: source2.product,
+            family: source2.masterProduct.family,
+            quantity: part.quantity,
+            process: process2,
+            sequence: parameter2.sequence,
+            resourceId: resource.id,
+            resourceName: resource.name,
+            setupKey: parameter2.setupKey,
+            unitsPerShift,
+            setupHours: setup.hours,
+            runHours,
+            waitWorkdaysBefore: effectiveWaitWorkdays2,
+            waitRuleLabel: waitRuleLabel2,
+            readyAt: process2 === "filter-visual" ? readyAt2 : Math.max(readyAt2, predecessor2?.end ?? readyAt2),
+            start: timing.start,
+            end: timing.end,
+            predecessorOperationId: predecessor2?.id,
+            requiresInterruptionConfirmation: activeLotInterruptions(seed, source2.lot).length > 0,
+            manualCandidate: false,
+            source: source2.source,
+            actual: false,
+            current: false,
+            workOrder: source2.workOrder,
+            wipLotId: source2.lot?.id,
+            manualOverride: Boolean(override2)
+          };
+          placedByCandidate.set(cand, [...placedByCandidate.get(cand) ?? [], portion]);
+          queueByResource.set(resourceId, { tail: timing.end, ...nextSetup2 });
+          lastOpByResource.set(resourceId, portion);
+        }
+      }
+      for (const cand of orderedParallel) {
+        const placed = placedByCandidate.get(cand) ?? [];
+        const expectedParts = cand.override.parallelAllocations;
+        if (failedCandidates.has(cand) || placed.length !== expectedParts.length || placed.reduce((sum, part) => sum + part.quantity, 0) !== cand.source.quantity) {
+          warnings.push({ code: "placement-conflict", product: cand.source.product, batchId: cand.source.id, message: `${cand.source.product} \xB7 ${processLabelForError(process2)} ortak \u015Farj paylar\u0131 miktar veya kapasite ile uyu\u015Fmuyor. \xDCretim ak\u0131\u015F\u0131n\u0131 d\xFCzenle ile yeniden inceleyin.` });
+          continue;
+        }
+        for (const portion of placed) scheduled.push(portion);
+        const firstPart = placed[0];
+        operationsByKey.set(`${cand.source.id}:${process2}`, {
+          ...firstPart,
+          id: `${cand.source.id}:${process2}`,
+          resourceId: "",
+          quantity: cand.source.quantity,
+          start: Math.min(...placed.map((part) => part.start)),
+          end: Math.max(...placed.map((part) => part.end))
+        });
+      }
+      if (!pending.length) break;
+    }
     let index = 0;
     let continuationResource;
     const first = pending[0];
@@ -7014,6 +7140,92 @@ function preserveParallelAllocations(seed, operations) {
     ];
   }
 }
+function previewParallelQueuePlacement(seed, result, baseline, selected, resource, position, requestedStart, stageOnly = false) {
+  const [operation] = selected;
+  const resourceId = resource.id;
+  const process2 = operation.process;
+  const selectedIds = new Set(selected.map((item) => item.id));
+  const next = stageOnly ? cloneSeedOverrides(seed) : JSON.parse(JSON.stringify(seed));
+  preserveParallelAllocations(
+    next,
+    baseline.operations.map((item) => item.process === process2 && !item.current && !item.actual ? { ...item, parallelPortion: true } : item)
+  );
+  const queues = /* @__PURE__ */ new Map();
+  for (const item of baseline.operations.filter((item2) => item2.process === process2 && !item2.actual && !item2.current)) {
+    queues.set(item.resourceId, [...queues.get(item.resourceId) ?? [], item]);
+  }
+  for (const [queueResourceId, queue] of queues) {
+    queue.sort((a, b) => a.start - b.start || a.id.localeCompare(b.id));
+    queues.set(queueResourceId, queue.filter((item) => !selectedIds.has(item.id)));
+  }
+  const destination = queues.get(resourceId) ?? [];
+  const insertionIndex = Math.max(0, Math.min(destination.length, position));
+  destination.splice(insertionIndex, 0, ...selected);
+  queues.set(resourceId, destination);
+  const updatedAt = (/* @__PURE__ */ new Date()).toISOString();
+  const overrides = next.processOperationOverrides ?? [];
+  for (const [queueResourceId, queue] of queues) {
+    queue.forEach((item, queueOrder) => {
+      const override = overrides.find((entry) => entry.batchId === item.batchId && entry.process === process2);
+      const part = override?.parallelAllocations?.find((entry) => entry.id === item.id);
+      if (!override || !part) return;
+      const moving = selectedIds.has(item.id);
+      const keepPinned = !moving && (override.routeMode === "keep" || override.preservedStart !== void 0 || override.resumeAfterCurrent);
+      part.resourceId = queueResourceId;
+      part.queueOrder = queueOrder;
+      if (!keepPinned) {
+        part.requestedStart = item.readyAt;
+        delete part.preservedEnd;
+      }
+      override.updatedAt = updatedAt;
+      if (moving) {
+        override.resourceId = queueResourceId;
+        override.routeMode = "manual";
+        delete override.preservedStart;
+        delete override.preservedEnd;
+      } else if (!keepPinned && !override.parallelAllocations?.some((entry) => selectedIds.has(entry.id))) {
+        override.routeMode = "priority";
+      }
+    });
+  }
+  const plan = stageOnly ? buildSingleStagePlanFromBaseline(next, result, baseline, process2) : buildDownstreamProcessPlanFromStage(next, result, baseline, process2);
+  const conflict = plan.warnings.find((item) => item.code === "placement-conflict");
+  if (conflict) throw new Error(conflict.message);
+  const checkedBaseline = stageOnly ? baseline.operations.filter((item) => item.process === process2) : baseline.operations;
+  for (const before of checkedBaseline) {
+    const after = plan.operations.find((item) => item.id === before.id);
+    if (!after) {
+      const autoParallelConserved = !stageOnly && before.process !== process2 && !before.current && !before.actual && seed.productionArea === "cubuk-filtre" && FILTER_PARALLEL_PROCESSES.has(before.process) && (() => {
+        const expectedTotal = checkedBaseline.filter((item) => item.batchId === before.batchId && item.process === before.process && item.product === before.product && !item.actual && !item.current).reduce((sum, item) => sum + item.quantity, 0);
+        const actualTotal = plan.operations.filter((item) => item.batchId === before.batchId && item.process === before.process && item.product === before.product && !item.actual && !item.current).reduce((sum, item) => sum + item.quantity, 0);
+        return expectedTotal > 0 && actualTotal === expectedTotal;
+      })();
+      if (!autoParallelConserved) {
+        const limit = seed.processMasterData?.resources.find((item) => item.id === (selectedIds.has(before.id) ? resourceId : before.resourceId))?.planEnd;
+        throw new Error(`${before.product} \xB7 ${processLabelForError(before.process)} ad\u0131m\u0131 kapasiteye s\u0131\u011Fm\u0131yor${limit ? `; plan penceresi ${processStartDate(limit)} tarihinde bitiyor` : "; i\u015F merkezi kapasitesini ve rota parametrelerini kontrol edin"}. Ta\u015F\u0131ma uygulanmad\u0131.`);
+      }
+      continue;
+    }
+    if (after.quantity !== before.quantity || after.product !== before.product) throw new Error("Rota d\xFCzenlemesi \u015Farj pay\u0131n\u0131 veya miktar\u0131n\u0131 koruyamad\u0131.");
+    if ((before.current || before.actual) && (before.start !== after.start || before.end !== after.end || before.resourceId !== after.resourceId)) throw new Error("\xC7al\u0131\u015Fan ve tamamlanan i\u015Fler de\u011Fi\u015Ftirilemez.");
+  }
+  const moved = plan.operations.find((item) => item.id === operation.id);
+  if (!moved || moved.resourceId !== resourceId) throw new Error(`${processLabelForError(process2)} pay\u0131 istenen kayna\u011Fa yerle\u015Ftirilemedi.`);
+  const actualOrder = plan.operations.filter((item) => item.process === process2 && item.resourceId === resourceId && !item.actual && !item.current).sort((a, b) => a.start - b.start || a.id.localeCompare(b.id));
+  if (actualOrder.length !== destination.length || actualOrder.some((item, index) => item.id !== destination[index]?.id)) {
+    throw new Error(`${resourceId} kuyruk s\u0131ras\u0131 haz\u0131r olma ve kapasite kurallar\u0131yla olu\u015Fturulamad\u0131.`);
+  }
+  if (stageOnly) {
+    return { seed: next, plan, operation: moved, requestedStart, insertionIndex, adjustments: [], affectedOperations: [], deliveryWarnings: [] };
+  }
+  const affectedOperations = baseline.operations.flatMap((before) => {
+    const after = plan.operations.find((item) => item.id === before.id) ?? (!before.current && !before.actual && before.process !== process2 && seed.productionArea === "cubuk-filtre" && FILTER_PARALLEL_PROCESSES.has(before.process) ? plan.operations.find((item) => item.batchId === before.batchId && item.process === before.process && item.product === before.product && !item.actual && !item.current) : void 0);
+    if (!after) return [];
+    return !selectedIds.has(before.id) && (Math.abs(before.start - after.start) > 1e-8 || Math.abs(before.end - after.end) > 1e-8 || before.resourceId !== after.resourceId) ? [{ before, after }] : [];
+  });
+  const adjustments = selected.length > 1 ? ["Ortak \u015Farj\u0131n t\xFCm paylar\u0131 se\xE7ilen s\u0131raya birle\u015Fik yerle\u015Ftirildi ve kuyruk bo\u015Fluklar\u0131 s\u0131k\u0131\u015Ft\u0131r\u0131ld\u0131."] : [];
+  return { seed: next, plan, operation: moved, requestedStart: moved.start, insertionIndex, adjustments, affectedOperations, deliveryWarnings: placementDeliveryWarnings(seed, result, baseline, plan) };
+}
 function previewParallelMillingPlacement(seed, result, baseline, operation, resourceId, requestedStart, stageOnly = false) {
   const next = cloneSeedOverrides(seed);
   preserveParallelAllocations(next, baseline.operations.map((item) => item === operation ? { ...operation, parallelPortion: true } : item));
@@ -7092,7 +7304,7 @@ function previewProcessOperationRescheduleWithBaseline(seed, result, operationId
   if (FILTER_PARALLEL_PROCESSES.has(operation.process) && (operation.parallelPortion || baseline.operations.some((item) => item.process === operation.process && item.parallelPortion))) return previewParallelMillingPlacement(seed, result, baseline, operation, resourceId, requestedStart, stageOnly);
   return previewQueuedProcessPlacement(seed, result, baseline, [operation], resource, requestedStart, stageOnly);
 }
-function previewQueuedProcessPlacement(seed, result, baseline, selected, resource, requestedStart, stageOnly = false) {
+function previewQueuedProcessPlacement(seed, result, baseline, selected, resource, requestedStart, stageOnly = false, compactQueue = false, explicitPosition) {
   const [operation] = selected;
   const resourceId = resource.id;
   const selectedIds = new Set(selected.map((item) => item.id));
@@ -7110,7 +7322,7 @@ function previewQueuedProcessPlacement(seed, result, baseline, selected, resourc
   }
   const destination = queues.get(resourceId) ?? [];
   const nextIndex = destination.findIndex((item) => item.end > requestedStart + 1e-8);
-  const insertionIndex = nextIndex < 0 ? destination.length : nextIndex;
+  const insertionIndex = explicitPosition !== void 0 ? Math.max(0, Math.min(destination.length, explicitPosition)) : nextIndex < 0 ? destination.length : nextIndex;
   destination.splice(insertionIndex, 0, ...selected);
   queues.set(resourceId, destination);
   const nextSeed = stageOnly ? cloneSeedOverrides(seed) : JSON.parse(JSON.stringify(seed));
@@ -7125,10 +7337,11 @@ function previewQueuedProcessPlacement(seed, result, baseline, selected, resourc
         const previous = seed.processOperationOverrides?.find((value) => value.batchId === item.batchId && value.process === process2);
         const preceding = queueOrder > 0 ? queue[queueOrder - 1] : void 0;
         const relaxForReturnSetup = !moving && preceding !== void 0 && !selectedIds.has(preceding.id) && baselinePrevious.get(item.id)?.id === preceding.id && (preceding.protectedSetupHoursAfter ?? 0) > 0 && !previous?.preservedStart;
-        const anchor = item.id === operation.id ? requestedStart : relaxForReturnSetup ? Math.max(previous?.requestedStart ?? item.readyAt, cursor) : Math.max(moving ? item.readyAt : item.start, cursor);
+        const keepPinned = !moving && (previous?.routeMode === "keep" || Boolean(previous?.preservedStart) || Boolean(previous?.resumeAfterCurrent));
+        const anchor = compactQueue && !keepPinned ? Math.max(item.readyAt, cursor) : item.id === operation.id ? requestedStart : relaxForReturnSetup ? Math.max(previous?.requestedStart ?? item.readyAt, cursor) : Math.max(moving ? item.readyAt : item.start, cursor);
         cursor = anchor + 1 / 86400;
         const currentMachine = item.source === "current-turning" ? seed.machines.find((machine) => `current:${machine.id}` === item.batchId) : void 0;
-        const bystanderPriority = !moving && (!previous?.routeMode || previous.routeMode === "priority" || previous.routeMode === "automatic") && !previous?.preservedStart && !previous?.resumeAfterCurrent;
+        const bystanderPriority = !moving && !keepPinned && (compactQueue || !previous?.routeMode || previous.routeMode === "priority" || previous.routeMode === "automatic");
         return {
           ...previous,
           ...moving ? { routeMode: "manual", resumeAfterCurrent: false, preservedStart: void 0, preservedEnd: void 0 } : bystanderPriority ? { routeMode: "priority" } : {},
@@ -7181,7 +7394,7 @@ function previewQueuedProcessPlacement(seed, result, baseline, selected, resourc
     if ((before.current || before.actual) && (before.start !== after.start || before.end !== after.end || before.resourceId !== after.resourceId)) throw new Error("Ta\u015F\u0131ma \xE7al\u0131\u015Fan veya tamamlanan bir i\u015Fi de\u011Fi\u015Ftirece\u011Fi i\xE7in uygulanamad\u0131.");
     if (before.process === process2 && !selectedIds.has(before.id) && before.resourceId !== after.resourceId) throw new Error(`${before.product} i\xE7in mevcut i\u015F merkezi korunamad\u0131. Ta\u015F\u0131ma uygulanmad\u0131.`);
   }
-  if (!moved || moved.resourceId !== resourceId || moved.start < requestedStart - 1e-8) throw new Error("Se\xE7ilen yerle\u015Fim rota ve kapasite kurallar\u0131yla olu\u015Fturulamad\u0131.");
+  if (!moved || moved.resourceId !== resourceId || !compactQueue && moved.start < requestedStart - 1e-8) throw new Error("Se\xE7ilen yerle\u015Fim rota ve kapasite kurallar\u0131yla olu\u015Fturulamad\u0131.");
   const actualOrder = plan.operations.filter((item) => item.process === process2 && item.resourceId === resourceId && !item.actual && !item.current).sort((a, b) => a.start - b.start || a.id.localeCompare(b.id));
   if (actualOrder.length !== destination.length || actualOrder.some((item, index) => item.id !== destination[index]?.id)) throw new Error(`${resourceId} kaynak rezervi ve setup d\xF6n\xFC\u015F s\xFCresi istenen s\u0131raya izin vermiyor. Haz\u0131r olma ve kapasite kurallar\u0131na uyan bir bo\u015Fluk veya uygun ba\u015Fka bir istasyon se\xE7in.`);
   if (stageOnly) {
@@ -7375,23 +7588,53 @@ function filterPlacementDeliveryWarnings(seed, result, baseline, plan) {
     }];
   });
 }
-function previewProcessQueuePlacement(seed, result, request) {
-  const baseline = processPlacementBaseline(seed, result, request.operationId);
+function previewProcessQueuePlacement(seed, result, request, existingBaseline) {
+  const baseline = existingBaseline && stagePlanContexts.has(existingBaseline) ? placementBaselineWithCandidate(seed, result, request.operationId, existingBaseline) : processPlacementBaseline(seed, result, request.operationId);
   const operation = baseline.operations.find((item) => item.id === request.operationId);
   if (!operation || operation.actual || operation.current || operation.process === "turning") throw new Error("Yaln\u0131zca kuyruktaki downstream operasyonlar\u0131 ta\u015F\u0131nabilir; \xE7al\u0131\u015Fan ve tamamlanan i\u015Fler sabittir.");
   const resource = assertProcessPlacementResource(seed, operation, request.resourceId);
+  const sharedPortions = seed.productionArea === "cubuk-filtre" && operation.sharedCharge ? baseline.operations.filter((item) => item.sharedCharge?.id === operation.sharedCharge.id && item.process === operation.process && !item.actual).sort((a, b) => a.start - b.start || a.id.localeCompare(b.id)) : [];
+  const distinctSharedResources = new Set(sharedPortions.map((item) => item.resourceId));
+  const moveAllShared = sharedPortions.length > 1 && !sharedPortions.some((item) => item.current) && (distinctSharedResources.size === 1 || sharedPortions.some((item) => item.resourceId === request.resourceId));
+  const movingOps = moveAllShared ? sharedPortions : [operation];
+  for (const op of movingOps) assertProcessPlacementResource(seed, op, request.resourceId);
+  const movingIds = new Set(movingOps.map((item) => item.id));
   const ordered = baseline.operations.filter((item) => item.process === operation.process && item.resourceId === request.resourceId && !item.actual && !item.current && !item.manualCandidate).sort((a, b) => a.start - b.start || a.id.localeCompare(b.id));
-  const currentIndex = ordered.findIndex((item) => item.id === operation.id);
-  const queue = ordered.filter((item) => item.id !== operation.id);
+  const queue = ordered.filter((item) => !movingIds.has(item.id));
   const position = request.position === "end" ? queue.length : request.position;
   if (!Number.isInteger(position) || position < 0 || position > queue.length) throw new Error(`Ge\xE7erli kuyruk s\u0131ras\u0131 1\u2013${queue.length + 1} aras\u0131nda olmal\u0131d\u0131r. Kuyruk de\u011Fi\u015Ftiyse yerle\u015Fimi yeniden se\xE7in.`);
-  if (currentIndex === position) return { seed, plan: baseline, operation, requestedStart: operation.start, insertionIndex: position, adjustments: [], affectedOperations: [] };
-  const requestedStart = queue[position]?.start ?? queue.at(-1)?.end ?? Math.max(
-    operation.readyAt,
+  const allAlreadyOnTarget = movingOps.every((item) => item.resourceId === request.resourceId);
+  const currentFirstIndex = ordered.findIndex((item) => movingIds.has(item.id));
+  const alreadyContiguousAtPosition = allAlreadyOnTarget && currentFirstIndex === position && ordered.slice(currentFirstIndex, currentFirstIndex + movingOps.length).every((item) => movingIds.has(item.id));
+  if (alreadyContiguousAtPosition) {
+    return { seed, plan: baseline, operation, requestedStart: operation.start, insertionIndex: position, adjustments: [], affectedOperations: [] };
+  }
+  const earliestReady = Math.min(...movingOps.map((item) => item.readyAt));
+  const firstReady = movingOps.find((item) => Math.abs(item.readyAt - earliestReady) < 1e-8) ?? operation;
+  const slotAnchor = queue[position]?.start ?? queue.at(-1)?.end ?? Math.max(
+    earliestReady,
     resource.availableStart ?? 0,
     ...baseline.operations.filter((item) => item.resourceId === request.resourceId && (item.current || item.actual)).map((item) => item.end)
   );
-  return previewProcessOperationRescheduleWithBaseline(seed, result, operation.id, request.resourceId, requestedStart, baseline);
+  if (queue[position] && slotAnchor < earliestReady - 1e-8) {
+    const predecessor = baseline.operations.find((item) => item.id === firstReady.predecessorOperationId);
+    throw new Error(`\xD6nceki proses tamamlanmad\u0131. ${firstReady.product} \xB7 ${readinessReason(firstReady, predecessor)}. \u0130stenen ${processStartDate(slotAnchor)} \xB7 En erken ba\u015Flang\u0131\xE7 ${processStartDate(earliestReady)}.`);
+  }
+  if (seed.productionArea !== "cubuk-filtre" && !queue[position] && queue.length > 0 && slotAnchor < earliestReady - 1e-8) {
+    const predecessor = baseline.operations.find((item) => item.id === firstReady.predecessorOperationId);
+    throw new Error(`\xD6nceki proses tamamlanmad\u0131. ${firstReady.product} \xB7 ${readinessReason(firstReady, predecessor)}. \u0130stenen ${processStartDate(slotAnchor)} \xB7 En erken ba\u015Flang\u0131\xE7 ${processStartDate(earliestReady)}.`);
+  }
+  const effectiveRequestedStart = !queue[position] && seed.productionArea === "cubuk-filtre" ? Math.max(slotAnchor, earliestReady) : slotAnchor;
+  if (resource.planEnd && effectiveRequestedStart >= Math.floor(resource.planEnd) + 1) {
+    throw new Error(`${request.resourceId} plan penceresi ${processStartDate(resource.planEnd)} tarihinde bitiyor.`);
+  }
+  if (isFilterParallelProcess(seed, operation.process)) {
+    return previewParallelQueuePlacement(seed, result, baseline, movingOps, resource, position, effectiveRequestedStart);
+  }
+  if (seed.productionArea === "cubuk-filtre") {
+    return previewQueuedProcessPlacement(seed, result, baseline, movingOps, resource, effectiveRequestedStart, false, true, position);
+  }
+  return previewQueuedProcessPlacement(seed, result, baseline, movingOps, resource, slotAnchor, false, false, position);
 }
 function processJobStartAvailability(seed, plan, resourceId, now) {
   const resource = seed.processMasterData?.resources.find((item) => item.id === resourceId);

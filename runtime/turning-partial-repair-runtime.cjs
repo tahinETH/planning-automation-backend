@@ -1940,7 +1940,133 @@ function scheduleStage(seed, master, process2, sources, operationsByKey, warning
   const pending = [...candidates];
   const lastOpByResource = /* @__PURE__ */ new Map();
   let consecutiveProduct;
+  let ranOrderedParallel = false;
   while (pending.length) {
+    if (!ranOrderedParallel && !pending[0].currentJob && isFilterParallelProcess(seed, process2) && pending.some((cand) => !cand.currentJob && cand.override?.parallelAllocations?.some((part) => part.queueOrder !== void 0))) {
+      ranOrderedParallel = true;
+      const orderedParallel = [];
+      for (let i = pending.length - 1; i >= 0; i -= 1) {
+        const cand = pending[i];
+        if (!cand.currentJob && cand.override?.parallelAllocations?.some((part) => part.queueOrder !== void 0)) {
+          orderedParallel.push(pending.splice(i, 1)[0]);
+        }
+      }
+      orderedParallel.reverse();
+      const shiftHours = getSetupSettings(seed).shiftHours;
+      const partsByResource = /* @__PURE__ */ new Map();
+      const placedByCandidate = /* @__PURE__ */ new Map();
+      const failedCandidates = /* @__PURE__ */ new Set();
+      for (const cand of orderedParallel) {
+        const parts = cand.override.parallelAllocations;
+        if (!parts.length || new Set(parts.map((part) => part.id)).size !== parts.length) {
+          failedCandidates.add(cand);
+          continue;
+        }
+        for (const part of parts) {
+          if (!Number.isSafeInteger(part.quantity) || part.quantity <= 0 || !Number.isFinite(part.requestedStart)) {
+            failedCandidates.add(cand);
+            continue;
+          }
+          partsByResource.set(part.resourceId, [...partsByResource.get(part.resourceId) ?? [], { cand, part }]);
+        }
+      }
+      for (const [resourceId, entries] of partsByResource) {
+        const resource = processResource(master, resourceId);
+        entries.sort(
+          (left, right) => (left.part.queueOrder ?? Number.MAX_SAFE_INTEGER) - (right.part.queueOrder ?? Number.MAX_SAFE_INTEGER) || left.part.requestedStart - right.part.requestedStart || left.part.id.localeCompare(right.part.id)
+        );
+        for (const { cand, part } of entries) {
+          if (failedCandidates.has(cand)) continue;
+          const { source: source2, parameter: parameter2, predecessor: predecessor2, readyAt: readyAt2, scheduleReadyAt: scheduleReadyAt2, override: override2, effectiveWaitWorkdays: effectiveWaitWorkdays2, waitRuleLabel: waitRuleLabel2 } = cand;
+          const activeResources2 = activeProcessResourceIds(parameter2);
+          const unitsPerShift = parameter2.unitsPerShift[resourceId];
+          if (!resource || resource.process !== process2 || !resource.active || resource.defaultShifts <= 0 || !resourceSupportsProcessProduct(resource, source2.masterProduct) || !activeResources2.includes(resourceId) || !Number.isFinite(unitsPerShift) || unitsPerShift <= 0 || seed.productionArea === "cubuk-filtre" && !Number.isFinite(parameter2.setupMinutesByResource?.[resourceId])) {
+            failedCandidates.add(cand);
+            continue;
+          }
+          const nextSetup2 = { product: source2.product, family: source2.masterProduct.family, setupKey: parameter2.setupKey };
+          const queue = queueByResource.get(resourceId);
+          const setup = parameter2.setupMinutesByResource ? { hours: ((queue?.product === source2.product ? 0 : parameter2.setupMinutesByResource[resourceId]) + (parameter2.handlingMinutes ?? 0)) / 60, label: "Operasyon rotas\u0131 haz\u0131rl\u0131\u011F\u0131" } : calculateDownstreamSetup(process2, queue, nextSetup2, seed.productionArea === "cubuk-filtre" ? void 0 : seed.flowSettings);
+          if (!Number.isFinite(setup.hours)) {
+            failedCandidates.add(cand);
+            continue;
+          }
+          const predecessorAnchor = process2 === "filter-visual" ? scheduleReadyAt2 : predecessor2?.end ?? scheduleReadyAt2;
+          const partFloor = override2?.routeMode === "priority" || override2?.routeMode === "automatic" ? scheduleReadyAt2 : part.requestedStart;
+          const start = Math.max(scheduleReadyAt2, predecessorAnchor, partFloor, queue?.tail ?? scheduleReadyAt2, resource.availableStart ?? 0);
+          const runHours = part.quantity / unitsPerShift * shiftHours;
+          const calendar = processCalendarSeed(seed, resourceId);
+          const machine = { id: resourceId, shiftFactor: resource.defaultShifts, finishOffset: 0 };
+          let timing = addMachineCapacityHours(calendar, machine, start, setup.hours + runHours);
+          if (process2 === "filter-visual" && predecessor2 && timing.end < predecessor2.end - 1e-8) {
+            const shiftedStart = Math.max(start, predecessor2.end - (timing.end - timing.start));
+            timing = addMachineCapacityHours(calendar, machine, shiftedStart, setup.hours + runHours);
+          }
+          if (resource.planEnd && timing.end > Math.floor(resource.planEnd) + 1 + 1e-8) {
+            failedCandidates.add(cand);
+            continue;
+          }
+          if (override2?.routeMode === "keep" && (Math.abs(timing.start - part.requestedStart) > 1e-6 || part.preservedEnd !== void 0 && Math.abs(timing.end - part.preservedEnd) > 1e-6)) {
+            failedCandidates.add(cand);
+            continue;
+          }
+          const sharedCharge = sourceSharedCharge(source2) ?? { id: source2.id, quantity: source2.quantity };
+          const portion = {
+            sharedCharge,
+            parallelPortion: true,
+            id: part.id,
+            batchId: source2.id,
+            product: source2.product,
+            family: source2.masterProduct.family,
+            quantity: part.quantity,
+            process: process2,
+            sequence: parameter2.sequence,
+            resourceId: resource.id,
+            resourceName: resource.name,
+            setupKey: parameter2.setupKey,
+            unitsPerShift,
+            setupHours: setup.hours,
+            runHours,
+            waitWorkdaysBefore: effectiveWaitWorkdays2,
+            waitRuleLabel: waitRuleLabel2,
+            readyAt: process2 === "filter-visual" ? readyAt2 : Math.max(readyAt2, predecessor2?.end ?? readyAt2),
+            start: timing.start,
+            end: timing.end,
+            predecessorOperationId: predecessor2?.id,
+            requiresInterruptionConfirmation: activeLotInterruptions(seed, source2.lot).length > 0,
+            manualCandidate: false,
+            source: source2.source,
+            actual: false,
+            current: false,
+            workOrder: source2.workOrder,
+            wipLotId: source2.lot?.id,
+            manualOverride: Boolean(override2)
+          };
+          placedByCandidate.set(cand, [...placedByCandidate.get(cand) ?? [], portion]);
+          queueByResource.set(resourceId, { tail: timing.end, ...nextSetup2 });
+          lastOpByResource.set(resourceId, portion);
+        }
+      }
+      for (const cand of orderedParallel) {
+        const placed = placedByCandidate.get(cand) ?? [];
+        const expectedParts = cand.override.parallelAllocations;
+        if (failedCandidates.has(cand) || placed.length !== expectedParts.length || placed.reduce((sum, part) => sum + part.quantity, 0) !== cand.source.quantity) {
+          warnings.push({ code: "placement-conflict", product: cand.source.product, batchId: cand.source.id, message: `${cand.source.product} \xB7 ${processLabelForError(process2)} ortak \u015Farj paylar\u0131 miktar veya kapasite ile uyu\u015Fmuyor. \xDCretim ak\u0131\u015F\u0131n\u0131 d\xFCzenle ile yeniden inceleyin.` });
+          continue;
+        }
+        for (const portion of placed) scheduled.push(portion);
+        const firstPart = placed[0];
+        operationsByKey.set(`${cand.source.id}:${process2}`, {
+          ...firstPart,
+          id: `${cand.source.id}:${process2}`,
+          resourceId: "",
+          quantity: cand.source.quantity,
+          start: Math.min(...placed.map((part) => part.start)),
+          end: Math.max(...placed.map((part) => part.end))
+        });
+      }
+      if (!pending.length) break;
+    }
     let index = 0;
     let continuationResource;
     const first = pending[0];
