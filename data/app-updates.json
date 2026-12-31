@@ -1,10 +1,11 @@
 [
   {
     "id": "2026-12-30-proses-kuyruk-surukleme",
-    "title": "Proses sürükleme ve başlangıç tarihi",
+    "title": "Proses sürükleme, standart şarj paneli ve başlangıç tarihi",
     "created_at": "2026-12-30T16:20:00Z",
     "bullets": [
       "GTM, Çap Taşlama, Form Taşlama ve diğer Torna sonrası proseslerde sürüklerken çizgi artık boşluklarda serbest gezmez; Torna’daki gibi işlerin önüne veya arkasına kilitlenir ve bırakınca hazır işler yapay boşluk bırakmadan sıkışır.",
+      "Torna ve tüm sonraki proseslerde seçili planlı şarj sağ paneli tek standart görünüme kavuştu (ürün başlığı, yatay durum/istasyon şeridi, ortak detay satırları ve Üretim rotası kartı); kısa ardışık Gantt çubuklarının üst üste binmesi giderildi.",
       "Aynı istasyondaki birleşik ortak şarj payları tek düz blok olarak görünür; Plan oluştur geçmişte kalan aylık başlangıç tarihini uygun olduğunda bugüne getirir ve Planla düğmesi Geri bildirimler ekranında da görünür kalır."
     ]
   },
